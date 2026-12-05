@@ -1,0 +1,40 @@
+import { apiGet, apiPost, resolveMediaUrl } from './apiClient';
+
+export interface OwnerCatalogItem {
+  id: string;
+  slug: string;
+  name: string;
+  categoryName: string;
+  priceInr: number;
+  mrpInr: number;
+  publishStatus: 'DRAFT' | 'PENDING_REVIEW' | 'PUBLISHED' | 'ARCHIVED';
+  needsSpecReview: boolean;
+  variantsCount: number;
+  thumbnailUrl: string | null;
+  makerworldModelId: string | null;
+  makerworldUrl: string | null;
+  creatorName: string | null;
+  licenseType: string | null;
+  syncStatus: string | null;
+}
+
+export const ownerCatalogService = {
+  async listProducts(signal?: AbortSignal): Promise<OwnerCatalogItem[]> {
+    const data = await apiGet<{ items: OwnerCatalogItem[] }>(
+      '/api/v1/owner/products',
+      signal
+    );
+    return data.items.map((item) => ({
+      ...item,
+      thumbnailUrl: item.thumbnailUrl ? resolveMediaUrl(item.thumbnailUrl) : null,
+    }));
+  },
+
+  async removeProduct(id: string): Promise<void> {
+    await apiPost(`/api/v1/owner/products/${encodeURIComponent(id)}/remove`);
+  },
+
+  async restoreProduct(id: string): Promise<void> {
+    await apiPost(`/api/v1/owner/products/${encodeURIComponent(id)}/restore`);
+  },
+};

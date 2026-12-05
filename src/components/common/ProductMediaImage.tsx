@@ -1,0 +1,64 @@
+import React, { useState } from 'react';
+import { Box } from 'lucide-react';
+
+interface ProductMediaImageProps {
+  src?: string;
+  alt: string;
+  className?: string;
+  loading?: 'lazy' | 'eager';
+  style?: React.CSSProperties;
+  debugContext?: string;
+}
+
+export const ProductMediaImage: React.FC<ProductMediaImageProps> = ({
+  src,
+  alt,
+  className = '',
+  loading = 'lazy',
+  style,
+  debugContext,
+}) => {
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
+
+  const cleanSrc = src?.trim() ?? '';
+  const hasError = Boolean(cleanSrc) && failedSrc === cleanSrc;
+
+  if (!cleanSrc || hasError) {
+    return (
+      <div
+        role="img"
+        aria-label={`${alt} — studio preview placeholder`}
+        className="w-full h-full flex flex-col items-center justify-center bg-[#FAF9F6] text-center px-4 select-none"
+      >
+        <div className="w-12 h-12 rounded-2xl bg-white border border-[#E6E2D8] flex items-center justify-center shadow-2xs mb-2.5">
+          <Box className="w-6 h-6 text-[#9E7722]" />
+        </div>
+        <span className="text-[11px] font-bold uppercase tracking-widest text-[#111111]">
+          Print Zilla Studio
+        </span>
+        <span className="text-[11px] text-zinc-500 mt-0.5">
+          {hasError ? 'Image Unavailable' : 'Studio Photography Pending'}
+        </span>
+      </div>
+    );
+  }
+
+  return (
+    <img
+      src={cleanSrc}
+      alt={alt}
+      loading={loading}
+      style={style}
+      onError={(e) => {
+        console.error('[PrintZilla] Product image failed to load', {
+          src: cleanSrc,
+          alt,
+          context: debugContext ?? 'storefront',
+          currentSrc: e.currentTarget.currentSrc,
+        });
+        setFailedSrc(cleanSrc);
+      }}
+      className={`w-full h-full object-contain ${className}`}
+    />
+  );
+};

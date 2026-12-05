@@ -1,0 +1,2 @@
+-- AlterEnum
+ALTER TYPE "MediaRightsStatus" ADD VALUE IF NOT EXISTS 'OWNER_APPROVED';

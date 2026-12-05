@@ -1,0 +1,50 @@
+import 'dotenv/config';
+import { z } from 'zod';
+
+export const envSchema = z.object({
+  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+  PORT: z.coerce.number().int().min(1).max(65535).default(4000),
+  HOST: z.string().min(1).default('0.0.0.0'),
+  LOG_LEVEL: z
+    .enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'])
+    .default('info'),
+  CORS_ORIGIN: z.string().default('http://localhost:5173'),
+  DATABASE_URL: z.string().min(1, 'DATABASE_URL is required'),
+  REDIS_URL: z.string().min(1).default('redis://127.0.0.1:6379'),
+  MAKERWORLD_PROVIDER: z.enum(['fetchlayer', 'apish']).default('fetchlayer'),
+  FETCHLAYER_API_KEY: z.string().optional().default(''),
+  FETCHLAYER_BASE_URL: z.string().url().default('https://api.fetchlayer.dev'),
+  MAKERWORLD_AUTO_IMAGE_POLICY: z
+    .enum(['renders_only', 'strict_manual'])
+    .default('renders_only'),
+  MAKERWORLD_ALLOW_OWNER_APPROVED_MEDIA: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((v) => v === 'true'),
+  MAKERWORLD_AUTO_PUBLISH_ALL: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((v) => v === 'true'),
+  ENABLE_RECURRING_SYNC: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((v) => v === 'true'),
+  MAKERWORLD_SYNC_CRON: z.string().default('0 */6 * * *'),
+});
+
+export type AppEnv = z.infer<typeof envSchema>;
+
+export function parseEnv(raw: Record<string, string | undefined>): AppEnv {
+  const parsed = envSchema.safeParse(raw);
+  if (!parsed.success) {
+    const details = parsed.error.issues
+      .map((issue) => `${issue.path.join('.')}: ${issue.message}`)
+      .join('; ');
+    throw new Error(`Invalid environment configuration: ${details}`);
+  }
+  return parsed.data;
+}
+
+export function loadEnv(): AppEnv {
+  return parseEnv(process.env);
+}

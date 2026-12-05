@@ -1,0 +1,170 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --pz-bg: #ffffff;
+    --pz-surface: #faf9f6;
+    --pz-surface-muted: #f4f2ed;
+    --pz-text: #111111;
+    --pz-text-secondary: #52525b;
+    --pz-border: #e6e2d8;
+    --pz-gold: #c69a3b;
+    --pz-gold-dark: #9e7722;
+    --pz-gold-light: #ebd28f;
+  }
+
+  html {
+    scroll-behavior: smooth;
+    font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    color: var(--pz-text);
+    background-color: var(--pz-bg);
+  }
+
+  body {
+    margin: 0;
+    background-color: #ffffff;
+    color: #111111;
+    overflow-x: hidden;
+  }
+}
+
+.font-editorial {
+  font-family: 'Cormorant Garamond', Georgia, serif;
+}
+
+/* Subtle metallic gold gradient */
+.gold-metallic-bg {
+  background: linear-gradient(125deg, #b38728 0%, #e4c76f 48%, #c69a3b 100%);
+}
+
+.gold-metallic-text {
+  background: linear-gradient(125deg, #9b731d 0%, #d4af37 50%, #9b731d 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.gold-shimmer-btn {
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(120deg, #b08425 0%, #dfc067 45%, #c19434 100%);
+  color: #111111;
+  transition: transform 0.2s ease, box-shadow 0.25s ease, filter 0.25s ease;
+}
+
+.gold-shimmer-btn::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: -120%;
+  width: 60%;
+  height: 100%;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    rgba(255, 255, 255, 0.45),
+    transparent
+  );
+  transform: skewX(-20deg);
+  transition: left 0.65s ease;
+}
+
+.gold-shimmer-btn:hover::after {
+  left: 150%;
+}
+
+.gold-shimmer-btn:hover {
+  box-shadow: 0 8px 22px -6px rgba(198, 154, 59, 0.45);
+  filter: brightness(1.03);
+}
+
+.product-card-add-btn {
+  background: #111111;
+  color: #ffffff;
+  border: 1px solid #111111;
+  transition: all 0.25s ease;
+}
+
+.group:hover .product-card-add-btn {
+  background: linear-gradient(120deg, #b08425 0%, #dfc067 45%, #c19434 100%);
+  color: #111111;
+  border-color: #c69a3b;
+  box-shadow: 0 8px 18px -6px rgba(198, 154, 59, 0.45);
+}
+
+.gold-outline-btn {
+  border: 1px solid #c69a3b;
+  color: #111111;
+  background: #ffffff;
+  transition: background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.gold-outline-btn:hover {
+  background: #faf6eb;
+  border-color: #9e7722;
+  box-shadow: 0 4px 14px -4px rgba(198, 154, 59, 0.25);
+}
+
+/* Subtle custom scrollbar for horizontal product rows */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* Wishlist heart pop animation */
+@keyframes heartPop {
+  0% {
+    transform: scale(1);
+  }
+  40% {
+    transform: scale(1.28);
+  }
+  70% {
+    transform: scale(0.92);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.animate-heart-pop {
+  animation: heartPop 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Subtle order success ring animation */
+@keyframes successScale {
+  0% {
+    opacity: 0;
+    transform: scale(0.75);
+  }
+  65% {
+    opacity: 1;
+    transform: scale(1.06);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.animate-success-pop {
+  animation: successScale 0.55s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes fadeSlideUp {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-fade-up {
+  animation: fadeSlideUp 0.32s ease-out forwards;
+}

@@ -1,0 +1,600 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import type { FastifyInstance } from 'fastify';
+import type { Prisma, PrismaClient } from '@prisma/client';
+import { z } from 'zod';
+import { resolveCategoryImage } from '../config/categoryImages.js';
+import { AppError } from '../middleware/errorHandler.js';
+import { getImageStorageDir } from '../services/imageCacheService.js';
+
+const queryProductsSchema = z.object({
+  q: z.string().optional(),
+  category: z.string().optional(),
+  section: z.string().optional(),
+  minPrice: z.coerce.number().nonnegative().optional(),
+  maxPrice: z.coerce.number().nonnegative().optional(),
+  minRating: z.coerce.number().min(0).max(5).optional(),
+  materials: z.string().optional(),
+  colors: z.string().optional(),
+  sizes: z.string().optional(),
+  customizableOnly: z.enum(['true', 'false']).optional(),
+  inStockOnly: z.enum(['true', 'false']).optional(),
+  sort: z
+    .enum(['popular', 'rating', 'price-asc', 'price-desc', 'newest', 'discount'])
+    .optional()
+    .default('popular'),
+  page: z.coerce.number().int().min(1).optional().default(1),
+  limit: z.coerce.number().int().min(1).max(48).optional().default(12),
+});
+
+type ProductWithRelations = Prisma.ProductGetPayload<{
+  include: {
+    category: true;
+    images: true;
+    variants: true;
+    makerworldRef: true;
+  };
+}>;
+
+function serializeProduct(p: ProductWithRelations) {
+  const approvedImages = p.images.filter(
+    (img) =>
+      img.rightsStatus === 'VERIFIED' ||
+      img.rightsStatus === 'STUDIO_CREATED' ||
+      img.rightsStatus === 'OWNER_APPROVED'
+  );
+  const sortedImages = [...approvedImages].sort((a, b) => a.sortOrder - b.sortOrder);
+  const imageUrls = sortedImages.map((img) =>
+    img.cacheStatus === 'CACHED' && img.cdnUrl ? img.cdnUrl : img.sourceUrl
+  );
+
+  const uniqueSizes = [...new Set(p.variants.map((v) => v.sizeLabel))];
+  const colorMap = new Map<string, string>();
+  for (const v of p.variants) {
+    if (!colorMap.has(v.colorName)) {
+      colorMap.set(v.colorName, v.colorHex);
+    }
+  }
+  const colors = [...colorMap.entries()].map(([name, hex]) => ({ name, hex }));
+
+  const badges: ('Bestseller' | 'New' | 'Customizable' | 'Limited')[] = [];
+  if (p.isBestseller) badges.push('Bestseller');
+  if (p.isNewArrival) badges.push('New');
+  if (p.isCustomizable) badges.push('Customizable');
+
+  const sections: ('trending' | 'bestsellers' | 'new-arrivals' | 'personalized' | 'under-500')[] = [];
+  if (p.isFeaturedTrending) sections.push('trending');
+  if (p.isBestseller) sections.push('bestsellers');
+  if (p.isNewArrival) sections.push('new-arrivals');
+  if (p.isCustomizable) sections.push('personalized');
+  if (p.sellingPricePaise <= 50000) sections.push('under-500');
+
+  const filamentG = p.makerworldRef?.estimatedFilamentG
+    ? Number(p.makerworldRef.estimatedFilamentG)
+    : null;
+  const printMin = p.makerworldRef?.estimatedPrintTimeMin ?? null;
+
+  return {
+    id: p.id,
+    slug: p.slug,
+    name: p.name,
+    shortDescription: p.shortDescription,
+    description: p.description,
+    categoryId: p.category.slug,
+    categoryName: p.category.name,
+    images: imageUrls,
+    originalPrice: Math.round(p.mrpPaise / 100),
+    price: Math.round(p.sellingPricePaise / 100),
+    discountPercent: p.discountPercent,
+    rating: Number(p.ratingAvg),
+    reviewCount: p.reviewCount,
+    externalPrintsCount: p.externalPrintsCount,
+    compatibleMaterials:
+      p.compatibleMaterials.length > 0 ? p.compatibleMaterials : [p.baseMaterial],
+    isFunctionalFit: p.isFunctionalFit,
+    badges,
+    sizes: uniqueSizes.length > 0 ? uniqueSizes : ['Standard'],
+    colors:
+      colors.length > 0
+        ? colors
+        : [{ name: 'Obsidian Black', hex: '#18181B' }],
+    variantOptions: p.variants.map((v) => ({
+      sku: v.sku,
+      sizeLabel: v.sizeLabel,
+      colorName: v.colorName,
+      colorHex: v.colorHex,
+      material: v.material,
+      price: Math.round((v.sellingPricePaise ?? p.sellingPricePaise + v.priceDeltaPaise) / 100),
+      priceDelta: Math.round(v.priceDeltaPaise / 100),
+      estimatedFilamentG: v.estimatedFilamentG ? Number(v.estimatedFilamentG) : null,
+      estimatedPrintTimeMin: v.estimatedPrintTimeMin ?? null,
+    })),
+    material: p.baseMaterial,
+    customizable: p.isCustomizable,
+    customizationHint: p.customizationHint ?? undefined,
+    inStock: p.variants.length === 0 ? true : p.variants.some((v) => v.inStock),
+    stockCount:
+      p.variants.length === 0
+        ? 25
+        : p.variants.reduce((sum, v) => sum + v.stockCount, 0),
+    deliveryDays: '3–5 business days',
+    tags: p.tags,
+    sections,
+    specifications: {
+      material:
+        p.compatibleMaterials.length > 1
+          ? `${p.baseMaterial} (${p.compatibleMaterials.join(' / ')})`
+          : p.baseMaterial,
+      dimensions: p.isFunctionalFit
+        ? '1:1 Exact Functional Print Scale'
+        : p.sourceProfileTitle || 'Standard Print Profile Scale',
+      weight: filamentG ? `${Math.round(filamentG)} g` : 'Estimated per print profile',
+      layerResolution: '0.12 mm – 0.20 mm Studio Precision',
+      finish: 'Hand-checked Satin / Matte Finish',
+      infill: printMin ? `Est. ${Math.round((printMin / 60) * 10) / 10} hrs print time` : undefined,
+      origin: 'Printed on demand in Print Zilla Studio',
+    },
+    reviews: [],
+    attribution: p.makerworldRef
+      ? {
+          creatorName: p.makerworldRef.creatorName,
+          creatorUrl: p.makerworldRef.creatorUrl ?? undefined,
+          designTitle: p.makerworldRef.designTitle,
+          makerworldUrl: p.makerworldRef.makerworldUrl,
+          licenseType: p.makerworldRef.licenseType,
+          canonicalLicenseName: p.makerworldRef.canonicalLicenseName ?? undefined,
+          licenseDeedUrl: p.makerworldRef.licenseDeedUrl ?? undefined,
+          attributionRequired:
+            !['CC0', 'CC0 1.0', 'CC0 1.0 UNIVERSAL', 'PUBLIC DOMAIN'].includes(
+              p.makerworldRef.licenseType.toUpperCase().replace(/_/g, '-').trim()
+            ),
+          isPhysicalPrint: true,
+          modificationsMade: p.isModifiedPrint,
+          modificationsNote: p.modificationsNote ?? undefined,
+          needsSpecReview: p.needsSpecReview,
+        }
+      : undefined,
+  };
+}
+
+function publishedWhereClause(): Prisma.ProductWhereInput {
+  return {
+    publishStatus: 'PUBLISHED',
+    OR: [
+      { makerworldRefId: null },
+      {
+        images: {
+          some: {
+            cacheStatus: 'CACHED',
+            cachedStorageKey: { not: null },
+            rightsStatus: { in: ['VERIFIED', 'STUDIO_CREATED', 'OWNER_APPROVED'] },
+          },
+        },
+        makerworldRef: {
+          syncStatus: 'ACTIVE',
+        },
+      },
+    ],
+  };
+}
+
+export async function registerCatalogRoutes(
+  app: FastifyInstance,
+  prisma: PrismaClient
+) {
+  app.get('/api/v1/categories', async () => {
+    const categories = await prisma.category.findMany({
+      where: { isActive: true },
+      orderBy: { displayOrder: 'asc' },
+      include: {
+        _count: {
+          select: {
+            products: {
+              where: publishedWhereClause(),
+            },
+          },
+        },
+      },
+    });
+
+    return {
+      items: categories.map((c) => ({
+        id: c.slug,
+        slug: c.slug,
+        name: c.name,
+        description: c.description ?? '',
+        image: resolveCategoryImage(c.slug, c.imageUrl),
+        itemCount: c._count.products,
+        featured: true,
+      })),
+    };
+  });
+
+  app.get('/api/v1/home', async () => {
+    const categories = await prisma.category.findMany({
+      where: { isActive: true },
+      orderBy: { displayOrder: 'asc' },
+      include: {
+        _count: {
+          select: {
+            products: { where: publishedWhereClause() },
+          },
+        },
+      },
+    });
+
+    const baseInclude = {
+      category: true,
+      images: true,
+      variants: true,
+      makerworldRef: true,
+    } as const;
+
+    const baseWhere = publishedWhereClause();
+
+    const [trending, bestsellers, newArrivals, personalized, under500] =
+      await Promise.all([
+        prisma.product.findMany({
+          where: { AND: [baseWhere, { isFeaturedTrending: true }] },
+          orderBy: { reviewCount: 'desc' },
+          take: 8,
+          include: baseInclude,
+        }),
+        prisma.product.findMany({
+          where: { AND: [baseWhere, { isBestseller: true }] },
+          orderBy: { reviewCount: 'desc' },
+          take: 8,
+          include: baseInclude,
+        }),
+        prisma.product.findMany({
+          where: { AND: [baseWhere, { isNewArrival: true }] },
+          orderBy: { createdAt: 'desc' },
+          take: 8,
+          include: baseInclude,
+        }),
+        prisma.product.findMany({
+          where: { AND: [baseWhere, { isCustomizable: true }] },
+          orderBy: { ratingAvg: 'desc' },
+          take: 8,
+          include: baseInclude,
+        }),
+        prisma.product.findMany({
+          where: { AND: [baseWhere, { sellingPricePaise: { lte: 50000 } }] },
+          orderBy: { sellingPricePaise: 'asc' },
+          take: 8,
+          include: baseInclude,
+        }),
+      ]);
+
+    return {
+      categories: categories.map((c) => ({
+        id: c.slug,
+        slug: c.slug,
+        name: c.name,
+        description: c.description ?? '',
+        image: resolveCategoryImage(c.slug, c.imageUrl),
+        itemCount: c._count.products,
+        featured: true,
+      })),
+      sections: {
+        trending: trending.map(serializeProduct),
+        bestsellers: bestsellers.map(serializeProduct),
+        newArrivals: newArrivals.map(serializeProduct),
+        personalized: personalized.map(serializeProduct),
+        under500: under500.map(serializeProduct),
+      },
+    };
+  });
+
+  app.get('/api/v1/products', async (request) => {
+    const query = queryProductsSchema.parse(request.query);
+    const andFilters: Prisma.ProductWhereInput[] = [publishedWhereClause()];
+
+    if (query.q && query.q.trim()) {
+      const term = query.q.trim();
+      andFilters.push({
+        OR: [
+          { name: { contains: term, mode: 'insensitive' } },
+          { shortDescription: { contains: term, mode: 'insensitive' } },
+          { baseMaterial: { contains: term, mode: 'insensitive' } },
+          { tags: { has: term.toLowerCase() } },
+          { category: { name: { contains: term, mode: 'insensitive' } } },
+        ],
+      });
+    }
+
+    if (query.category && query.category !== 'all') {
+      andFilters.push({
+        category: { slug: query.category },
+      });
+    }
+
+    if (query.section) {
+      switch (query.section) {
+        case 'trending':
+          andFilters.push({ isFeaturedTrending: true });
+          break;
+        case 'bestsellers':
+          andFilters.push({ isBestseller: true });
+          break;
+        case 'new-arrivals':
+          andFilters.push({ isNewArrival: true });
+          break;
+        case 'personalized':
+          andFilters.push({ isCustomizable: true });
+          break;
+        case 'under-500':
+          andFilters.push({ sellingPricePaise: { lte: 50000 } });
+          break;
+        case 'offers':
+          andFilters.push({ discountPercent: { gte: 20 } });
+          break;
+      }
+    }
+
+    if (typeof query.minPrice === 'number') {
+      andFilters.push({ sellingPricePaise: { gte: Math.round(query.minPrice * 100) } });
+    }
+    if (typeof query.maxPrice === 'number') {
+      andFilters.push({ sellingPricePaise: { lte: Math.round(query.maxPrice * 100) } });
+    }
+    if (typeof query.minRating === 'number' && query.minRating > 0) {
+      andFilters.push({ ratingAvg: { gte: query.minRating } });
+    }
+    if (query.materials) {
+      const mats = query.materials
+        .split(',')
+        .map((m) => m.trim())
+        .filter(Boolean);
+      if (mats.length > 0) {
+        andFilters.push({ baseMaterial: { in: mats } });
+      }
+    }
+    if (query.colors) {
+      const cols = query.colors
+        .split(',')
+        .map((c) => c.trim())
+        .filter(Boolean);
+      if (cols.length > 0) {
+        andFilters.push({
+          variants: { some: { colorName: { in: cols } } },
+        });
+      }
+    }
+    if (query.sizes) {
+      const szs = query.sizes
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
+      if (szs.length > 0) {
+        andFilters.push({
+          variants: { some: { sizeLabel: { in: szs } } },
+        });
+      }
+    }
+    if (query.customizableOnly === 'true') {
+      andFilters.push({ isCustomizable: true });
+    }
+    if (query.inStockOnly === 'true') {
+      andFilters.push({
+        variants: { some: { inStock: true } },
+      });
+    }
+
+    const where: Prisma.ProductWhereInput = { AND: andFilters };
+
+    let orderBy: Prisma.ProductOrderByWithRelationInput[];
+    switch (query.sort) {
+      case 'price-asc':
+        orderBy = [{ sellingPricePaise: 'asc' }];
+        break;
+      case 'price-desc':
+        orderBy = [{ sellingPricePaise: 'desc' }];
+        break;
+      case 'rating':
+        orderBy = [{ ratingAvg: 'desc' }, { reviewCount: 'desc' }];
+        break;
+      case 'newest':
+        orderBy = [{ isNewArrival: 'desc' }, { createdAt: 'desc' }];
+        break;
+      case 'discount':
+        orderBy = [{ discountPercent: 'desc' }];
+        break;
+      case 'popular':
+      default:
+        orderBy = [{ externalPrintsCount: 'desc' }, { reviewCount: 'desc' }, { createdAt: 'desc' }];
+        break;
+    }
+
+    const [total, records] = await Promise.all([
+      prisma.product.count({ where }),
+      prisma.product.findMany({
+        where,
+        orderBy,
+        skip: (query.page - 1) * query.limit,
+        take: query.limit,
+        include: {
+          category: true,
+          images: true,
+          variants: true,
+          makerworldRef: true,
+        },
+      }),
+    ]);
+
+    const totalPages = Math.max(1, Math.ceil(total / query.limit));
+
+    return {
+      items: records.map(serializeProduct),
+      total,
+      page: query.page,
+      totalPages,
+      hasMore: query.page * query.limit < total,
+    };
+  });
+
+  app.get('/api/v1/products/suggestions', async (request) => {
+    const { q } = z.object({ q: z.string().optional().default('') }).parse(request.query);
+    const term = q.trim();
+    if (!term) {
+      return { products: [], categories: [] };
+    }
+
+    const [products, categories] = await Promise.all([
+      prisma.product.findMany({
+        where: {
+          AND: [
+            publishedWhereClause(),
+            {
+              OR: [
+                { name: { contains: term, mode: 'insensitive' } },
+                { tags: { has: term.toLowerCase() } },
+              ],
+            },
+          ],
+        },
+        take: 5,
+        orderBy: { reviewCount: 'desc' },
+        include: {
+          category: true,
+          images: true,
+          variants: true,
+          makerworldRef: true,
+        },
+      }),
+      prisma.category.findMany({
+        where: {
+          isActive: true,
+          OR: [
+            { name: { contains: term, mode: 'insensitive' } },
+            { description: { contains: term, mode: 'insensitive' } },
+          ],
+        },
+        take: 4,
+      }),
+    ]);
+
+    return {
+      products: products.map(serializeProduct),
+      categories: categories.map((c) => ({
+        id: c.slug,
+        slug: c.slug,
+        name: c.name,
+        description: c.description ?? '',
+        image: resolveCategoryImage(c.slug, c.imageUrl),
+        itemCount: 0,
+      })),
+    };
+  });
+
+  app.get('/api/v1/products/:slugOrId', async (request) => {
+    const { slugOrId } = z.object({ slugOrId: z.string().min(1) }).parse(request.params);
+
+    const isUuid =
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+        slugOrId
+      );
+
+    const product = await prisma.product.findFirst({
+      where: {
+        AND: [
+          publishedWhereClause(),
+          isUuid ? { OR: [{ slug: slugOrId }, { id: slugOrId }] } : { slug: slugOrId },
+        ],
+      },
+      include: {
+        category: true,
+        images: true,
+        variants: true,
+        makerworldRef: true,
+      },
+    });
+
+    if (!product) {
+      throw new AppError('Product not found', 404, 'PRODUCT_NOT_FOUND');
+    }
+
+    const [related, alsoBought] = await Promise.all([
+      prisma.product.findMany({
+        where: {
+          AND: [
+            publishedWhereClause(),
+            { id: { not: product.id }, categoryId: product.categoryId },
+          ],
+        },
+        take: 4,
+        include: {
+          category: true,
+          images: true,
+          variants: true,
+          makerworldRef: true,
+        },
+      }),
+      prisma.product.findMany({
+        where: {
+          AND: [
+            publishedWhereClause(),
+            { id: { not: product.id }, isBestseller: true },
+          ],
+        },
+        take: 4,
+        include: {
+          category: true,
+          images: true,
+          variants: true,
+          makerworldRef: true,
+        },
+      }),
+    ]);
+
+    return {
+      product: serializeProduct(product),
+      related: related.map(serializeProduct),
+      alsoBought: alsoBought.map(serializeProduct),
+    };
+  });
+
+  app.get('/api/v1/media/:imageId', async (request, reply) => {
+    const { imageId } = z.object({ imageId: z.string().uuid() }).parse(request.params);
+    const img = await prisma.productImage.findUnique({ where: { id: imageId } });
+    if (!img) {
+      throw new AppError('Image not found', 404, 'IMAGE_NOT_FOUND');
+    }
+
+    if (
+      img.rightsStatus !== 'VERIFIED' &&
+      img.rightsStatus !== 'STUDIO_CREATED' &&
+      img.rightsStatus !== 'OWNER_APPROVED'
+    ) {
+      throw new AppError(
+        'Image media rights have not been verified for public display',
+        403,
+        'IMAGE_RIGHTS_UNVERIFIED'
+      );
+    }
+
+    if (img.cacheStatus === 'CACHED' && img.cachedStorageKey) {
+      const filePath = path.join(getImageStorageDir(), img.cachedStorageKey);
+      try {
+        const bytes = await fs.readFile(filePath);
+        const ext = path.extname(img.cachedStorageKey).toLowerCase();
+        const mime =
+          ext === '.png'
+            ? 'image/png'
+            : ext === '.webp'
+            ? 'image/webp'
+            : 'image/jpeg';
+        return reply
+          .header('Content-Type', mime)
+          .header('Cross-Origin-Resource-Policy', 'cross-origin')
+          .header('Cache-Control', 'public, max-age=86400')
+          .send(bytes);
+      } catch (err) {
+        request.log.warn({ err, imageId, filePath }, 'Cached image file missing or unreadable');
+        throw new AppError('Cached image file is unavailable', 404, 'IMAGE_FILE_MISSING');
+      }
+    }
+
+    throw new AppError('Image has not been cached yet', 404, 'IMAGE_NOT_CACHED');
+  });
+}

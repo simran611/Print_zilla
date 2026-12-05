@@ -1,0 +1,40 @@
+import type { Category } from '@prisma/client';
+
+export function resolveStoreCategory(
+  sourceCategories: string[],
+  tags: string[],
+  title: string,
+  storeCategories: Category[]
+): Category {
+  const tokens = [
+    ...sourceCategories,
+    ...tags,
+    ...title.split(/\s+/),
+  ]
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean);
+
+  // 1. Exact/substring match against Category.makerworldCategoryMap
+  for (const cat of storeCategories) {
+    const mapped = cat.makerworldCategoryMap.map((m) => m.toLowerCase());
+    for (const token of tokens) {
+      if (mapped.some((m) => token === m || token.includes(m) || m.includes(token))) {
+        return cat;
+      }
+    }
+  }
+
+  // 2. Match against Print Zilla category slug or name
+  for (const cat of storeCategories) {
+    const catName = cat.name.toLowerCase();
+    if (tokens.some((t) => catName.includes(t) || cat.slug.includes(t))) {
+      return cat;
+    }
+  }
+
+  // 3. Fallback to 'architectural' ("More & Custom") or first active category
+  return (
+    storeCategories.find((c) => c.slug === 'architectural') ??
+    storeCategories[0]
+  );
+}

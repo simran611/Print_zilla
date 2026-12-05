@@ -1,0 +1,497 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ---------------------------------------------------------------------------
+// Enums
+// ---------------------------------------------------------------------------
+
+enum UserRole {
+  CUSTOMER
+  ADMIN
+  SUPER_ADMIN
+}
+
+enum CommercialVerificationStatus {
+  VERIFIED
+  UNCERTAIN
+  PROHIBITED
+}
+
+enum MakerWorldSyncStatus {
+  ACTIVE
+  REMOVED_UPSTREAM
+  BLOCKED_LICENSE
+}
+
+enum ProductPublishStatus {
+  DRAFT
+  PENDING_REVIEW
+  PUBLISHED
+  ARCHIVED
+}
+
+enum ImageCacheStatus {
+  PENDING
+  CACHED
+  FAILED
+}
+
+enum MediaRightsStatus {
+  PENDING_REVIEW
+  VERIFIED
+  PROHIBITED
+  STUDIO_CREATED
+  OWNER_APPROVED
+}
+
+enum DescriptionSource {
+  PENDING_REVIEW
+  GENERATED_ORIGINAL
+  VERIFIED_SOURCE
+}
+
+enum OrderStatus {
+  ORDER_PLACED
+  PRINTING
+  QUALITY_INSPECTION
+  SHIPPED
+  DELIVERED
+  CANCELLED
+}
+
+enum PaymentStatus {
+  PENDING
+  PAID
+  FAILED
+  REFUNDED
+}
+
+enum PaymentMethodType {
+  UPI
+  CARD
+  COD
+  NETBANKING
+}
+
+enum SyncJobStatus {
+  RUNNING
+  SUCCEEDED
+  FAILED
+}
+
+// ---------------------------------------------------------------------------
+// Users & Addresses
+// ---------------------------------------------------------------------------
+
+model User {
+  id           String    @id @default(uuid()) @db.Uuid
+  email        String    @unique @db.VarChar(255)
+  passwordHash String    @map("password_hash") @db.VarChar(255)
+  fullName     String    @map("full_name") @db.VarChar(160)
+  phone        String?   @db.VarChar(32)
+  role         UserRole  @default(CUSTOMER)
+  tier         String    @default("Standard") @db.VarChar(64)
+  isActive     Boolean   @default(true) @map("is_active")
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
+
+  addresses           Address[]
+  cart                Cart?
+  orders              Order[]
+  statusChangesMade   OrderStatusHistory[] @relation("OrderStatusChangedBy")
+
+  @@map("users")
+}
+
+model Address {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  label     String   @default("Home") @db.VarChar(32)
+  fullName  String   @map("full_name") @db.VarChar(160)
+  phone     String   @db.VarChar(32)
+  street    String   @db.VarChar(500)
+  landmark  String?  @db.VarChar(255)
+  city      String   @db.VarChar(120)
+  state     String   @db.VarChar(120)
+  pinCode   String   @map("pin_code") @db.VarChar(16)
+  isDefault Boolean  @default(false) @map("is_default")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("addresses")
+}
+
+// ---------------------------------------------------------------------------
+// Categories & MakerWorld Design References
+// ---------------------------------------------------------------------------
+
+model Category {
+  id                    String   @id @default(uuid()) @db.Uuid
+  slug                  String   @unique @db.VarChar(120)
+  name                  String   @db.VarChar(120)
+  description           String?  @db.Text
+  imageUrl              String?  @map("image_url") @db.Text
+  parentId              String?  @map("parent_id") @db.Uuid
+  makerworldCategoryMap String[] @default([]) @map("makerworld_category_map")
+  displayOrder          Int      @default(0) @map("display_order")
+  isActive              Boolean  @default(true) @map("is_active")
+  createdAt             DateTime @default(now()) @map("created_at")
+  updatedAt             DateTime @updatedAt @map("updated_at")
+
+  parent       Category?     @relation("CategoryTree", fields: [parentId], references: [id], onDelete: SetNull)
+  children     Category[]    @relation("CategoryTree")
+  products     Product[]
+  pricingRules PricingRule[]
+
+  @@index([isActive, displayOrder])
+  @@map("categories")
+}
+
+model MakerWorldModel {
+  id                           String                       @id @default(uuid()) @db.Uuid
+  makerworldModelId            String                       @unique @map("makerworld_model_id") @db.VarChar(128)
+  providerSource               String                       @default("fetchlayer") @map("provider_source") @db.VarChar(64)
+  makerworldUrl                String                       @map("makerworld_url") @db.Text
+  designTitle                  String                       @map("design_title") @db.VarChar(500)
+  creatorName                  String                       @map("creator_name") @db.VarChar(200)
+  creatorUrl                   String?                      @map("creator_url") @db.Text
+  licenseType                  String                       @map("license_type") @db.VarChar(160)
+  canonicalLicenseName         String?                      @map("canonical_license_name") @db.VarChar(200)
+  licenseDeedUrl               String?                      @map("license_deed_url") @db.Text
+  licenseNote                  String?                      @map("license_note") @db.Text
+  allowsRemixing               Boolean?                     @map("allows_remixing")
+  originalsCount               Int                          @default(0) @map("originals_count")
+  hasContest                   Boolean                      @default(false) @map("has_contest")
+  licenseAllowsCommercial      Boolean                      @default(false) @map("license_allows_commercial")
+  commercialVerificationStatus CommercialVerificationStatus @default(UNCERTAIN) @map("commercial_verification_status")
+  imageRightsStatus            MediaRightsStatus            @default(PENDING_REVIEW) @map("image_rights_status")
+  descriptionRightsStatus      MediaRightsStatus            @default(PENDING_REVIEW) @map("description_rights_status")
+  commercialEvidence           Json?                        @map("commercial_evidence")
+  mediaRightsNote              String?                      @map("media_rights_note") @db.Text
+  isExclusiveProgram           Boolean                      @default(false) @map("is_exclusive_program")
+  selectedProfileId            String?                      @map("selected_profile_id") @db.VarChar(128)
+  estimatedFilamentG           Decimal?                     @map("estimated_filament_g") @db.Decimal(10, 2)
+  estimatedPrintTimeMin        Int?                         @map("estimated_print_time_min")
+  needsAms                     Boolean                      @default(false) @map("needs_ams")
+  downloadsCount               Int                          @default(0) @map("downloads_count")
+  likesCount                   Int                          @default(0) @map("likes_count")
+  ratingAvg                    Decimal                      @default(0) @map("rating_avg") @db.Decimal(3, 2)
+  rawPayload                   Json                         @map("raw_payload")
+  syncStatus                   MakerWorldSyncStatus         @default(ACTIVE) @map("sync_status")
+  lastSyncedAt                 DateTime                     @default(now()) @map("last_synced_at")
+  createdAt                    DateTime                     @default(now()) @map("created_at")
+  updatedAt                    DateTime                     @updatedAt @map("updated_at")
+
+  product Product?
+
+  @@index([commercialVerificationStatus, syncStatus])
+  @@index([lastSyncedAt])
+  @@map("makerworld_models")
+}
+
+// ---------------------------------------------------------------------------
+// Storefront Catalogue, Images, Variants & Pricing Engine
+// ---------------------------------------------------------------------------
+
+model Product {
+  id                  String               @id @default(uuid()) @db.Uuid
+  slug                String               @unique @db.VarChar(255)
+  makerworldRefId     String?              @unique @map("makerworld_ref_id") @db.Uuid
+  categoryId          String               @map("category_id") @db.Uuid
+  name                String               @db.VarChar(300)
+  shortDescription    String               @map("short_description") @db.VarChar(500)
+  description         String               @db.Text
+  baseMaterial        String               @default("PLA+") @map("base_material") @db.VarChar(80)
+  isCustomizable      Boolean              @default(false) @map("is_customizable")
+  customizationHint   String?              @map("customization_hint") @db.VarChar(300)
+  mrpPaise            Int                  @map("mrp_paise")
+  sellingPricePaise   Int                  @map("selling_price_paise")
+  discountPercent     Int                  @default(0) @map("discount_percent")
+  priceOverridePaise  Int?                 @map("price_override_paise")
+  isAutoPriced        Boolean              @default(true) @map("is_auto_priced")
+  needsSpecReview     Boolean              @default(false) @map("needs_spec_review")
+  specsSource         String               @default("PROFILE") @map("specs_source") @db.VarChar(40)
+  imageRightsStatus   MediaRightsStatus    @default(PENDING_REVIEW) @map("image_rights_status")
+  descriptionSource   DescriptionSource    @default(GENERATED_ORIGINAL) @map("description_source")
+  isModifiedPrint     Boolean              @default(false) @map("is_modified_print")
+  modificationsNote   String?              @map("modifications_note") @db.VarChar(300)
+  publishStatus       ProductPublishStatus @default(PENDING_REVIEW) @map("publish_status")
+  isFeaturedTrending  Boolean              @default(false) @map("is_featured_trending")
+  isBestseller        Boolean              @default(false) @map("is_bestseller")
+  isNewArrival        Boolean              @default(false) @map("is_new_arrival")
+  ratingAvg           Decimal              @default(0) @map("rating_avg") @db.Decimal(3, 2)
+  reviewCount         Int                  @default(0) @map("review_count")
+  externalPrintsCount Int                  @default(0) @map("external_prints_count")
+  isFunctionalFit     Boolean              @default(false) @map("is_functional_fit")
+  sourceProfileTitle  String?              @map("source_profile_title") @db.VarChar(300)
+  compatibleMaterials String[]             @default([]) @map("compatible_materials")
+  plateCount          Int                  @default(1) @map("plate_count")
+  filamentColorCount  Int                  @default(1) @map("filament_color_count")
+  tags                String[]             @default([])
+  createdAt           DateTime             @default(now()) @map("created_at")
+  updatedAt           DateTime             @updatedAt @map("updated_at")
+
+  makerworldRef  MakerWorldModel?       @relation(fields: [makerworldRefId], references: [id], onDelete: SetNull)
+  category       Category               @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  images         ProductImage[]
+  variants       ProductVariant[]
+  priceBreakdown ProductPriceBreakdown?
+  cartItems      CartItem[]
+  orderItems     OrderItem[]
+
+  @@index([publishStatus, categoryId])
+  @@index([sellingPricePaise])
+  @@index([isFeaturedTrending, isBestseller, isNewArrival])
+  @@map("products")
+}
+
+model ProductImage {
+  id               String           @id @default(uuid()) @db.Uuid
+  productId        String           @map("product_id") @db.Uuid
+  sourceUrl        String           @map("source_url") @db.Text
+  cachedStorageKey String?          @map("cached_storage_key") @db.Text
+  cdnUrl           String?          @map("cdn_url") @db.Text
+  sortOrder        Int               @default(0) @map("sort_order")
+  isPrimary        Boolean           @default(false) @map("is_primary")
+  cacheStatus      ImageCacheStatus  @default(PENDING) @map("cache_status")
+  rightsStatus     MediaRightsStatus @default(PENDING_REVIEW) @map("rights_status")
+  sourceType       String            @default("MAKERWORLD") @map("source_type") @db.VarChar(32)
+  rightsNote       String?           @map("rights_note") @db.Text
+  createdAt        DateTime          @default(now()) @map("created_at")
+
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@index([productId, sortOrder])
+  @@index([cacheStatus])
+  @@map("product_images")
+}
+
+model ProductVariant {
+  id              String   @id @default(uuid()) @db.Uuid
+  productId       String   @map("product_id") @db.Uuid
+  sku             String   @unique @db.VarChar(120)
+  sizeLabel       String   @map("size_label") @db.VarChar(80)
+  colorName       String   @map("color_name") @db.VarChar(80)
+  colorHex        String   @map("color_hex") @db.VarChar(16)
+  material             String   @db.VarChar(80)
+  scaleMultiplier      Decimal  @default(1.0) @map("scale_multiplier") @db.Decimal(6, 3)
+  priceDeltaPaise      Int      @default(0) @map("price_delta_paise")
+  sellingPricePaise    Int?     @map("selling_price_paise")
+  sourceProfileId      String?  @map("source_profile_id") @db.VarChar(128)
+  estimatedFilamentG   Decimal? @map("estimated_filament_g") @db.Decimal(10, 2)
+  estimatedPrintTimeMin Int?    @map("estimated_print_time_min")
+  inStock              Boolean  @default(true) @map("in_stock")
+  stockCount      Int      @default(0) @map("stock_count")
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  product    Product     @relation(fields: [productId], references: [id], onDelete: Cascade)
+  cartItems  CartItem[]
+  orderItems OrderItem[]
+
+  @@index([productId])
+  @@map("product_variants")
+}
+
+model PricingRule {
+  id                       String   @id @default(uuid()) @db.Uuid
+  name                     String   @db.VarChar(160)
+  categoryId               String?  @unique @map("category_id") @db.Uuid
+  filamentCostPerKgPaise   Int      @map("filament_cost_per_kg_paise")
+  wasteFactorPercent       Decimal  @default(10.0) @map("waste_factor_percent") @db.Decimal(5, 2)
+  machineHourlyRatePaise   Int      @map("machine_hourly_rate_paise")
+  electricityKwhRatePaise  Int      @map("electricity_kwh_rate_paise")
+  printerWattageWatts      Int      @default(150) @map("printer_wattage_watts")
+  laborBasePaise           Int      @map("labor_base_paise")
+  laborPerHourPaise        Int      @map("labor_per_hour_paise")
+  packagingCostPaise       Int      @map("packaging_cost_paise")
+  targetMarginPercent      Decimal  @map("target_margin_percent") @db.Decimal(5, 2)
+  mrpMarkupPercent         Decimal  @default(25.0) @map("mrp_markup_percent") @db.Decimal(5, 2)
+  minSellingPricePaise     Int      @map("min_selling_price_paise")
+  roundingStepPaise        Int      @default(1000) @map("rounding_step_paise")
+  fallbackFilamentG        Decimal  @default(85.0) @map("fallback_filament_g") @db.Decimal(8, 2)
+  fallbackPrintTimeMin     Int      @default(180) @map("fallback_print_time_min")
+  isDefaultGlobal          Boolean  @default(false) @map("is_default_global")
+  isActive                 Boolean  @default(true) @map("is_active")
+  createdAt                DateTime @default(now()) @map("created_at")
+  updatedAt                DateTime @updatedAt @map("updated_at")
+
+  category        Category?               @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  priceBreakdowns ProductPriceBreakdown[]
+
+  @@index([isDefaultGlobal, isActive])
+  @@map("pricing_rules")
+}
+
+model ProductPriceBreakdown {
+  productId               String   @id @map("product_id") @db.Uuid
+  pricingRuleId           String   @map("pricing_rule_id") @db.Uuid
+  materialCostPaise       Int      @map("material_cost_paise")
+  machineElectricityPaise Int      @map("machine_electricity_paise")
+  laborCostPaise          Int      @map("labor_cost_paise")
+  packagingCostPaise      Int      @map("packaging_cost_paise")
+  calculatedCostPaise     Int      @map("calculated_cost_paise")
+  calculatedSellingPaise  Int      @map("calculated_selling_paise")
+  usedFallbackSpecs       Boolean  @default(false) @map("used_fallback_specs")
+  calculatedAt            DateTime @default(now()) @map("calculated_at")
+
+  product     Product     @relation(fields: [productId], references: [id], onDelete: Cascade)
+  pricingRule PricingRule @relation(fields: [pricingRuleId], references: [id], onDelete: Restrict)
+
+  @@map("product_price_breakdowns")
+}
+
+// ---------------------------------------------------------------------------
+// Cart, Orders, Payments & Audit Logs
+// ---------------------------------------------------------------------------
+
+model Cart {
+  id         String     @id @default(uuid()) @db.Uuid
+  userId     String?    @unique @map("user_id") @db.Uuid
+  guestToken String?    @unique @map("guest_token") @db.VarChar(128)
+  createdAt  DateTime   @default(now()) @map("created_at")
+  updatedAt  DateTime   @updatedAt @map("updated_at")
+
+  user  User?      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  items CartItem[]
+
+  @@map("carts")
+}
+
+model CartItem {
+  id            String   @id @default(uuid()) @db.Uuid
+  cartId        String   @map("cart_id") @db.Uuid
+  productId     String   @map("product_id") @db.Uuid
+  variantId     String?  @map("variant_id") @db.Uuid
+  quantity      Int      @default(1)
+  customNote    String?  @map("custom_note") @db.VarChar(500)
+  savedForLater Boolean  @default(false) @map("saved_for_later")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  cart    Cart            @relation(fields: [cartId], references: [id], onDelete: Cascade)
+  product Product         @relation(fields: [productId], references: [id], onDelete: Cascade)
+  variant ProductVariant? @relation(fields: [variantId], references: [id], onDelete: SetNull)
+
+  @@index([cartId])
+  @@map("cart_items")
+}
+
+model Order {
+  id                      String            @id @default(uuid()) @db.Uuid
+  orderNumber             String            @unique @map("order_number") @db.VarChar(32)
+  userId                  String            @map("user_id") @db.Uuid
+  status                  OrderStatus       @default(ORDER_PLACED)
+  paymentStatus           PaymentStatus     @default(PENDING) @map("payment_status")
+  paymentMethod           PaymentMethodType @map("payment_method")
+  subtotalMrpPaise        Int               @map("subtotal_mrp_paise")
+  discountPaise           Int               @map("discount_paise")
+  deliveryFeePaise        Int               @map("delivery_fee_paise")
+  totalAmountPaise        Int               @map("total_amount_paise")
+  shippingAddressSnapshot Json              @map("shipping_address_snapshot")
+  estimatedDeliveryDate   DateTime?         @map("estimated_delivery_date")
+  trackingNumber          String?           @map("tracking_number") @db.VarChar(120)
+  courierName             String?           @map("courier_name") @db.VarChar(120)
+  adminNotes              String?           @map("admin_notes") @db.Text
+  createdAt               DateTime          @default(now()) @map("created_at")
+  updatedAt               DateTime          @updatedAt @map("updated_at")
+
+  user          User                 @relation(fields: [userId], references: [id], onDelete: Restrict)
+  items         OrderItem[]
+  payments      Payment[]
+  statusHistory OrderStatusHistory[]
+
+  @@index([userId, createdAt])
+  @@index([status, createdAt])
+  @@map("orders")
+}
+
+model OrderItem {
+  id                          String  @id @default(uuid()) @db.Uuid
+  orderId                     String  @map("order_id") @db.Uuid
+  productId                   String? @map("product_id") @db.Uuid
+  variantId                   String? @map("variant_id") @db.Uuid
+  productNameSnapshot         String  @map("product_name_snapshot") @db.VarChar(300)
+  imageUrlSnapshot            String? @map("image_url_snapshot") @db.Text
+  sizeSnapshot                String? @map("size_snapshot") @db.VarChar(80)
+  colorSnapshot               String? @map("color_snapshot") @db.VarChar(80)
+  materialSnapshot            String? @map("material_snapshot") @db.VarChar(80)
+  customNote                  String? @map("custom_note") @db.VarChar(500)
+  quantity                    Int
+  unitMrpPaise                Int     @map("unit_mrp_paise")
+  unitPricePaise              Int     @map("unit_price_paise")
+  makerworldModelIdSnapshot   String? @map("makerworld_model_id_snapshot") @db.VarChar(128)
+  makerworldUrlSnapshot       String? @map("makerworld_url_snapshot") @db.Text
+  makerworldProfileIdSnapshot String? @map("makerworld_profile_id_snapshot") @db.VarChar(128)
+
+  order   Order           @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  product Product?        @relation(fields: [productId], references: [id], onDelete: SetNull)
+  variant ProductVariant? @relation(fields: [variantId], references: [id], onDelete: SetNull)
+
+  @@index([orderId])
+  @@map("order_items")
+}
+
+model Payment {
+  id                String        @id @default(uuid()) @db.Uuid
+  orderId           String        @map("order_id") @db.Uuid
+  provider          String        @db.VarChar(40)
+  providerOrderId   String?       @map("provider_order_id") @db.VarChar(160)
+  providerPaymentId String?       @map("provider_payment_id") @db.VarChar(160)
+  amountPaise       Int           @map("amount_paise")
+  currency          String        @default("INR") @db.VarChar(8)
+  status            PaymentStatus @default(PENDING)
+  rawWebhookPayload Json?         @map("raw_webhook_payload")
+  createdAt         DateTime      @default(now()) @map("created_at")
+  updatedAt         DateTime      @updatedAt @map("updated_at")
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId])
+  @@index([providerOrderId])
+  @@map("payments")
+}
+
+model OrderStatusHistory {
+  id              String       @id @default(uuid()) @db.Uuid
+  orderId         String       @map("order_id") @db.Uuid
+  fromStatus      OrderStatus? @map("from_status")
+  toStatus        OrderStatus  @map("to_status")
+  changedByUserId String?      @map("changed_by_user_id") @db.Uuid
+  note            String?      @db.VarChar(500)
+  createdAt       DateTime     @default(now()) @map("created_at")
+
+  order     Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  changedBy User? @relation("OrderStatusChangedBy", fields: [changedByUserId], references: [id], onDelete: SetNull)
+
+  @@index([orderId, createdAt])
+  @@map("order_status_history")
+}
+
+model CatalogSyncLog {
+  id                    String        @id @default(uuid()) @db.Uuid
+  provider              String        @db.VarChar(64)
+  syncType              String        @map("sync_type") @db.VarChar(64)
+  queryParams           Json?         @map("query_params")
+  modelsFetched         Int           @default(0) @map("models_fetched")
+  modelsCreated         Int           @default(0) @map("models_created")
+  modelsUpdated         Int           @default(0) @map("models_updated")
+  modelsSkippedLicense  Int           @default(0) @map("models_skipped_license")
+  creditsOrRequestsUsed Int           @default(0) @map("credits_or_requests_used")
+  status                SyncJobStatus @default(RUNNING)
+  errorMessage          String?       @map("error_message") @db.Text
+  startedAt             DateTime      @default(now()) @map("started_at")
+  finishedAt            DateTime?     @map("finished_at")
+
+  @@index([provider, startedAt])
+  @@map("catalog_sync_logs")
+}
