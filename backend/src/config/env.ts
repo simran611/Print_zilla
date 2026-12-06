@@ -11,9 +11,15 @@ export const envSchema = z.object({
   CORS_ORIGIN: z.string().default('http://localhost:5173'),
   DATABASE_URL: z.string().min(1, 'DATABASE_URL is required'),
   REDIS_URL: z.string().min(1).default('redis://127.0.0.1:6379'),
-  MAKERWORLD_PROVIDER: z.enum(['fetchlayer', 'apish']).default('fetchlayer'),
+  MAKERWORLD_PROVIDER: z.enum(['fetchlayer', 'apish', 'sketchfab']).default('fetchlayer'),
+  CATALOG_PROVIDERS: z.string().default('fetchlayer,sketchfab'),
   FETCHLAYER_API_KEY: z.string().optional().default(''),
   FETCHLAYER_BASE_URL: z.string().url().default('https://api.fetchlayer.dev'),
+  SKETCHFAB_API_TOKEN: z.string().optional().default(''),
+  SYNC_FETCH_DETAILS: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((v) => v === 'true'),
   MAKERWORLD_AUTO_IMAGE_POLICY: z
     .enum(['renders_only', 'strict_manual'])
     .default('renders_only'),

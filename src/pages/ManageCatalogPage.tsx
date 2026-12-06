@@ -168,7 +168,9 @@ export const ManageCatalogPage: React.FC = () => {
                       rel="noopener noreferrer"
                       className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#9E7722] hover:underline"
                     >
-                      MakerWorld #{item.makerworldModelId}
+                      {item.makerworldModelId?.startsWith('sf-')
+                        ? `Sketchfab #${item.makerworldModelId.replace(/^sf-/, '').slice(0, 8)}`
+                        : `MakerWorld #${item.makerworldModelId}`}
                       <ExternalLink className="w-3 h-3" />
                     </a>
                   )}

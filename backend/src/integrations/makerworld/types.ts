@@ -36,7 +36,7 @@ export interface MakerWorldImageCandidate {
 }
 
 export interface MakerWorldDesignMetadata {
-  providerSource: 'fetchlayer' | 'apish';
+  providerSource: 'fetchlayer' | 'apish' | 'sketchfab';
   makerworldModelId: string;
   makerworldUrl: string;
   title: string;
@@ -95,7 +95,7 @@ export interface MakerWorldCategoryNode {
 }
 
 export interface IMakerWorldProvider {
-  readonly providerName: 'fetchlayer' | 'apish';
+  readonly providerName: 'fetchlayer' | 'apish' | 'sketchfab';
   searchModels(params: MakerWorldSearchParams): Promise<MakerWorldSearchResult>;
   getModelById(makerworldModelIdOrUrl: string): Promise<{
     model: MakerWorldDesignMetadata | null;

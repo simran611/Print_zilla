@@ -1,9 +1,11 @@
+import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { PrismaClient } from '@prisma/client';
 import { type ConnectionOptions, type Job, Queue, Worker } from 'bullmq';
 import { type AppEnv, loadEnv } from '../config/env.js';
 import { disconnectPrisma, getPrismaClient } from '../db/prisma.js';
-import { createMakerWorldProvider } from '../integrations/makerworld/providerFactory.js';
+import { createRedisClient } from '../db/redis.js';
+import { createCatalogProviders } from '../integrations/makerworld/providerFactory.js';
 import type { IMakerWorldProvider } from '../integrations/makerworld/types.js';
 import { runMakerWorldSync, type SyncRunSummary } from '../services/catalogSyncService.js';
 import type { AutoImagePolicy } from '../services/licenseVerifier.js';
@@ -17,6 +19,7 @@ export interface CatalogSyncJobPayload {
   limitPerQuery?: number;
   pagesPerQuery?: number;
   cursorsByQuery?: Record<string, string | undefined>;
+  fetchDetails?: boolean;
   cacheImages?: boolean;
   autoImagePolicy?: AutoImagePolicy;
   allowOwnerApprovedMedia?: boolean;
@@ -113,6 +116,11 @@ export async function processCatalogSyncJob(params: {
   defaultPolicy?: AutoImagePolicy;
   defaultAllowOwnerApprovedMedia?: boolean;
   defaultAutoPublishAllImported?: boolean;
+  defaultFetchDetails?: boolean;
+  cursorStore?: {
+    getAll: (providerName: string) => Promise<Record<string, string | undefined>>;
+    saveAll: (providerName: string, cursors: Record<string, string | undefined>) => Promise<void>;
+  };
 }): Promise<RecurringSyncBatchResult> {
   const {
     prisma,
@@ -121,9 +129,13 @@ export async function processCatalogSyncJob(params: {
     defaultPolicy = 'renders_only',
     defaultAllowOwnerApprovedMedia = false,
     defaultAutoPublishAllImported = false,
+    defaultFetchDetails = true,
+    cursorStore,
   } = params;
   const queryResults: Record<string, SyncRunSummary> = {};
+  const persistedCursors = cursorStore ? await cursorStore.getAll(provider.providerName) : {};
   const nextCursorsByQuery: Record<string, string | undefined> = {
+    ...persistedCursors,
     ...(payload.cursorsByQuery ?? {}),
   };
 
@@ -141,42 +153,58 @@ export async function processCatalogSyncJob(params: {
   };
 
   for (const query of payload.queries) {
-    const summary = await runMakerWorldSync({
-      prisma,
-      provider,
-      options: {
-        query,
-        licenses:
-          payload.licenses ??
-          (payload.autoPublishAllImported ?? defaultAutoPublishAllImported
-            ? undefined
-            : ['CC0', 'BY', 'BY-SA']),
-        limit: payload.limitPerQuery ?? 5,
-        pages: payload.pagesPerQuery ?? 1,
-        cursor: payload.cursorsByQuery?.[query],
-        fetchDetails: true,
-        cacheImages: payload.cacheImages ?? true,
-        autoImagePolicy: payload.autoImagePolicy ?? defaultPolicy,
-        allowOwnerApprovedMedia:
-          payload.allowOwnerApprovedMedia ?? defaultAllowOwnerApprovedMedia,
-        autoPublishAllImported:
-          payload.autoPublishAllImported ?? defaultAutoPublishAllImported,
-      },
-    });
+    try {
+      const summary = await runMakerWorldSync({
+        prisma,
+        provider,
+        options: {
+          query,
+          licenses:
+            payload.licenses ??
+            (payload.autoPublishAllImported ?? defaultAutoPublishAllImported
+              ? undefined
+              : ['CC0', 'BY', 'BY-SA']),
+          limit: payload.limitPerQuery ?? 5,
+          pages: payload.pagesPerQuery ?? 1,
+          cursor: nextCursorsByQuery[query],
+          fetchDetails: payload.fetchDetails ?? defaultFetchDetails,
+          cacheImages: payload.cacheImages ?? true,
+          autoImagePolicy: payload.autoImagePolicy ?? defaultPolicy,
+          allowOwnerApprovedMedia:
+            payload.allowOwnerApprovedMedia ?? defaultAllowOwnerApprovedMedia,
+          autoPublishAllImported:
+            payload.autoPublishAllImported ?? defaultAutoPublishAllImported,
+        },
+      });
 
-    queryResults[query] = summary;
-    nextCursorsByQuery[query] = summary.nextCursor;
+      queryResults[query] = summary;
+      nextCursorsByQuery[query] = summary.nextCursor;
 
-    totals.modelsFetched += summary.modelsFetched;
-    totals.modelsCommerciallyVerified += summary.modelsCommerciallyVerified;
-    totals.modelsRejectedLicense += summary.modelsRejectedLicense;
-    totals.modelsHeldCommercialReview += summary.modelsHeldCommercialReview;
-    totals.modelsHeldImageRights += summary.modelsHeldImageRights;
-    totals.imagesVerifiedAndCached += summary.imagesVerifiedAndCached;
-    totals.modelsCreated += summary.modelsCreated;
-    totals.modelsUpdated += summary.modelsUpdated;
-    totals.modelsPublished += summary.modelsPublished;
-    totals.creditsOrRequestsUsed += summary.creditsOrRequestsUsed;
+      totals.modelsFetched += summary.modelsFetched;
+      totals.modelsCommerciallyVerified += summary.modelsCommerciallyVerified;
+      totals.modelsRejectedLicense += summary.modelsRejectedLicense;
+      totals.modelsHeldCommercialReview += summary.modelsHeldCommercialReview;
+      totals.modelsHeldImageRights += summary.modelsHeldImageRights;
+      totals.imagesVerifiedAndCached += summary.imagesVerifiedAndCached;
+      totals.modelsCreated += summary.modelsCreated;
+      totals.modelsUpdated += summary.modelsUpdated;
+      totals.modelsPublished += summary.modelsPublished;
+      totals.creditsOrRequestsUsed += summary.creditsOrRequestsUsed;
+    } catch (err) {
+      const statusCode =
+        err && typeof err === 'object' && 'statusCode' in err
+          ? Number((err as { statusCode?: number }).statusCode)
+          : 0;
+      // Stop cycling this provider cleanly if quota or rate-limit is hit
+      if (statusCode === 402 || statusCode === 429) {
+        break;
+      }
+      throw err;
+    }
+  }
+
+  if (cursorStore) {
+    await cursorStore.saveAll(provider.providerName, nextCursorsByQuery);
   }
 
   return {
@@ -190,21 +218,39 @@ export async function processCatalogSyncJob(params: {
 export function startCatalogSyncWorker(params: {
   env: AppEnv;
   prisma: PrismaClient;
-  provider: IMakerWorldProvider;
+  provider?: IMakerWorldProvider;
+  providers?: IMakerWorldProvider[];
+  cursorStore?: {
+    getAll: (providerName: string) => Promise<Record<string, string | undefined>>;
+    saveAll: (providerName: string, cursors: Record<string, string | undefined>) => Promise<void>;
+  };
 }): Worker<CatalogSyncJobPayload, RecurringSyncBatchResult> {
-  const { env, prisma, provider } = params;
+  const { env, prisma, cursorStore } = params;
+  const activeProviders =
+    params.providers && params.providers.length > 0
+      ? params.providers
+      : params.provider
+      ? [params.provider]
+      : createCatalogProviders(env);
 
   return new Worker<CatalogSyncJobPayload, RecurringSyncBatchResult>(
     CATALOG_SYNC_QUEUE_NAME,
-    async (job: Job<CatalogSyncJobPayload>) =>
-      processCatalogSyncJob({
-        prisma,
-        provider,
-        payload: job.data,
-        defaultPolicy: env.MAKERWORLD_AUTO_IMAGE_POLICY,
-        defaultAllowOwnerApprovedMedia: env.MAKERWORLD_ALLOW_OWNER_APPROVED_MEDIA,
-        defaultAutoPublishAllImported: env.MAKERWORLD_AUTO_PUBLISH_ALL,
-      }),
+    async (job: Job<CatalogSyncJobPayload>) => {
+      let lastResult!: RecurringSyncBatchResult;
+      for (const activeProvider of activeProviders) {
+        lastResult = await processCatalogSyncJob({
+          prisma,
+          provider: activeProvider,
+          payload: job.data,
+          defaultPolicy: env.MAKERWORLD_AUTO_IMAGE_POLICY,
+          defaultAllowOwnerApprovedMedia: env.MAKERWORLD_ALLOW_OWNER_APPROVED_MEDIA,
+          defaultAutoPublishAllImported: env.MAKERWORLD_AUTO_PUBLISH_ALL,
+          defaultFetchDetails: env.SYNC_FETCH_DETAILS,
+          cursorStore,
+        });
+      }
+      return lastResult;
+    },
     {
       connection: buildBullMqConnectionOptions(env.REDIS_URL),
       concurrency: 1,
@@ -219,18 +265,53 @@ export function startCatalogSyncWorker(params: {
 async function runCliWorker() {
   const env = loadEnv();
   const prisma = getPrismaClient(env.DATABASE_URL);
-  const provider = createMakerWorldProvider(env);
+  const providers = createCatalogProviders(env);
   const queue = createCatalogSyncQueue(env.REDIS_URL);
+  const redis = createRedisClient(env.REDIS_URL);
+
+  const cursorStore = {
+    async getAll(providerName: string) {
+      try {
+        if (redis.status === 'wait') await redis.connect();
+        const raw = await redis.get(`pz:sync:cursors:${providerName}`);
+        return raw ? (JSON.parse(raw) as Record<string, string | undefined>) : {};
+      } catch {
+        return {};
+      }
+    },
+    async saveAll(providerName: string, cursors: Record<string, string | undefined>) {
+      try {
+        if (redis.status === 'wait') await redis.connect();
+        await redis.set(`pz:sync:cursors:${providerName}`, JSON.stringify(cursors));
+      } catch {
+        // Ignore non-fatal Redis cursor write errors
+      }
+    },
+  };
 
   const scheduleState = await configureRecurringCatalogSync({
     queue,
     enabled: env.ENABLE_RECURRING_SYNC,
     cronExpression: env.MAKERWORLD_SYNC_CRON,
     jobData: {
-      queries: ['desk organizer', 'voronoi lamp', 'planter'],
+      queries: [
+        'figurine',
+        'lamp',
+        'desk organizer',
+        'planter vase',
+        'keychain',
+        'miniature',
+        'toy fidget',
+        'animal sculpture',
+        'lithophane portrait',
+        'couple heart gift',
+        'personalized custom nameplate',
+        'architectural home decor',
+      ],
       licenses: env.MAKERWORLD_AUTO_PUBLISH_ALL ? undefined : ['CC0', 'BY', 'BY-SA'],
-      limitPerQuery: 5,
+      limitPerQuery: 24,
       pagesPerQuery: 1,
+      fetchDetails: env.SYNC_FETCH_DETAILS,
       cacheImages: true,
       autoImagePolicy: env.MAKERWORLD_AUTO_IMAGE_POLICY,
       allowOwnerApprovedMedia: env.MAKERWORLD_ALLOW_OWNER_APPROVED_MEDIA,
@@ -238,13 +319,17 @@ async function runCliWorker() {
     },
   });
 
-  console.log('BullMQ catalog sync worker initialized:', JSON.stringify(scheduleState));
+  console.log(
+    'BullMQ catalog sync worker initialized:',
+    JSON.stringify({ ...scheduleState, providers: providers.map((p) => p.providerName) })
+  );
 
-  const worker = startCatalogSyncWorker({ env, prisma, provider });
+  const worker = startCatalogSyncWorker({ env, prisma, providers, cursorStore });
 
   const shutdown = async () => {
     await worker.close();
     await queue.close();
+    redis.disconnect();
     await disconnectPrisma();
   };
 
@@ -261,7 +346,7 @@ if (process.argv[1] && pathResolveMatches(process.argv[1])) {
 
 function pathResolveMatches(entryArg: string): boolean {
   try {
-    return fileURLToPath(import.meta.url).toLowerCase() === entryArg.toLowerCase();
+    return fileURLToPath(import.meta.url).toLowerCase() === path.resolve(entryArg).toLowerCase();
   } catch {
     return false;
   }

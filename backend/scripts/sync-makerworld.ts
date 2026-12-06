@@ -36,7 +36,7 @@ async function main() {
       limit,
       pages,
       licenses,
-      fetchDetails: true,
+      fetchDetails: getArg('details') === 'true' ? true : env.SYNC_FETCH_DETAILS,
       cacheImages: true,
       autoImagePolicy: env.MAKERWORLD_AUTO_IMAGE_POLICY,
       allowOwnerApprovedMedia: env.MAKERWORLD_ALLOW_OWNER_APPROVED_MEDIA,
