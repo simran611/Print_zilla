@@ -246,31 +246,46 @@ export async function registerCatalogRoutes(
       await Promise.all([
         prisma.product.findMany({
           where: { AND: [baseWhere, { isFeaturedTrending: true }] },
-          orderBy: { reviewCount: 'desc' },
+          orderBy: [
+            { externalPrintsCount: 'desc' },
+            { reviewCount: 'desc' },
+            { createdAt: 'asc' },
+            { id: 'asc' },
+          ],
           take: 8,
           include: baseInclude,
         }),
         prisma.product.findMany({
           where: { AND: [baseWhere, { isBestseller: true }] },
-          orderBy: { reviewCount: 'desc' },
+          orderBy: [
+            { externalPrintsCount: 'desc' },
+            { reviewCount: 'desc' },
+            { createdAt: 'asc' },
+            { id: 'asc' },
+          ],
           take: 8,
           include: baseInclude,
         }),
         prisma.product.findMany({
           where: { AND: [baseWhere, { isNewArrival: true }] },
-          orderBy: { createdAt: 'desc' },
+          orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
           take: 8,
           include: baseInclude,
         }),
         prisma.product.findMany({
           where: { AND: [baseWhere, { isCustomizable: true }] },
-          orderBy: { ratingAvg: 'desc' },
+          orderBy: [
+            { ratingAvg: 'desc' },
+            { externalPrintsCount: 'desc' },
+            { createdAt: 'asc' },
+            { id: 'asc' },
+          ],
           take: 8,
           include: baseInclude,
         }),
         prisma.product.findMany({
           where: { AND: [baseWhere, { sellingPricePaise: { lte: 50000 } }] },
-          orderBy: { sellingPricePaise: 'asc' },
+          orderBy: [{ sellingPricePaise: 'asc' }, { externalPrintsCount: 'desc' }, { id: 'asc' }],
           take: 8,
           include: baseInclude,
         }),
@@ -412,7 +427,12 @@ export async function registerCatalogRoutes(
         break;
       case 'popular':
       default:
-        orderBy = [{ externalPrintsCount: 'desc' }, { reviewCount: 'desc' }, { createdAt: 'desc' }];
+        orderBy = [
+          { externalPrintsCount: 'desc' },
+          { reviewCount: 'desc' },
+          { createdAt: 'desc' },
+          { id: 'asc' },
+        ];
         break;
     }
 

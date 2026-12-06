@@ -75,7 +75,7 @@ export const HeroShowcase: React.FC<HeroShowcaseProps> = ({
               key={slide.id}
               src={slide.image}
               alt={slide.alt}
-              className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-1000 ease-in-out ${
+              className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-300 ease-in-out ${
                 idx === activeIndex ? 'opacity-100 z-10' : 'opacity-0 z-0 pointer-events-none'
               }`}
             />
