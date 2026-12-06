@@ -31,6 +31,8 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, layout = 'gri
     addToCart(product);
   };
 
+  const visibleBadges = product.badges.filter((badge) => badge !== 'Bestseller');
+
   const badgeStyles: Record<string, string> = {
     Bestseller: 'bg-[#111111] text-[#EAD28B]',
     New: 'bg-[#FAF9F6] text-[#111111] border border-[#E6E2D8]',
@@ -58,7 +60,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, layout = 'gri
           <div>
             <div className="flex items-start justify-between gap-2 mb-2">
               <div className="flex flex-wrap items-center gap-1.5">
-                {product.badges.map((badge) => (
+                {visibleBadges.map((badge) => (
                   <span
                     key={badge}
                     className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded ${
@@ -109,6 +111,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, layout = 'gri
               price={product.price}
               originalPrice={product.originalPrice}
               discountPercent={product.discountPercent}
+              showDiscountTag={false}
             />
             <button
               type="button"
@@ -131,7 +134,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, layout = 'gri
         {/* Dedicated Non-Overlapping Header Row (Badges + Wishlist) */}
         <div className="flex items-center justify-between gap-2 min-h-[2rem] mb-2">
           <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-            {product.badges.slice(0, 2).map((badge) => (
+            {visibleBadges.slice(0, 2).map((badge) => (
               <span
                 key={badge}
                 className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded whitespace-nowrap ${
@@ -199,6 +202,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, layout = 'gri
           originalPrice={product.originalPrice}
           discountPercent={product.discountPercent}
           size="sm"
+          showDiscountTag={false}
         />
 
         <button

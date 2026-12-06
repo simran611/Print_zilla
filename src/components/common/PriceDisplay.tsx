@@ -6,6 +6,7 @@ interface PriceDisplayProps {
   originalPrice: number;
   discountPercent: number;
   size?: 'sm' | 'md' | 'lg';
+  showDiscountTag?: boolean;
 }
 
 export const PriceDisplay: React.FC<PriceDisplayProps> = ({
@@ -13,6 +14,7 @@ export const PriceDisplay: React.FC<PriceDisplayProps> = ({
   originalPrice,
   discountPercent,
   size = 'md',
+  showDiscountTag = true,
 }) => {
   const mainClass =
     size === 'lg'
@@ -29,9 +31,11 @@ export const PriceDisplay: React.FC<PriceDisplayProps> = ({
           <span className="text-xs sm:text-sm text-zinc-400 line-through">
             {formatINR(originalPrice)}
           </span>
-          <span className="text-[11px] font-semibold tracking-wide text-[#9E7722] bg-[#FAF3DE] border border-[#E7D49A] px-1.5 py-0.5 rounded">
-            {discountPercent}% OFF
-          </span>
+          {showDiscountTag && (
+            <span className="text-[11px] font-semibold tracking-wide text-[#9E7722] bg-[#FAF3DE] border border-[#E7D49A] px-1.5 py-0.5 rounded">
+              {discountPercent}% OFF
+            </span>
+          )}
         </>
       )}
     </div>
