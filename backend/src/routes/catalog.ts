@@ -91,6 +91,10 @@ const PRODUCT_SERIALIZE_INCLUDE = {
       licenseDeedUrl: true,
       estimatedFilamentG: true,
       estimatedPrintTimeMin: true,
+      nozzleDiameterMm: true,
+      layerHeightMm: true,
+      heightMm: true,
+      dimensionsText: true,
     },
   },
 } satisfies Prisma.ProductInclude;
