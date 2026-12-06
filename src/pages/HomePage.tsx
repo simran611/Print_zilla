@@ -89,7 +89,16 @@ export const HomePage: React.FC = () => {
       ...exploreProducts,
     ];
     const seen = new Set<string>();
-    const slides: HeroSlide[] = [];
+    const slides: HeroSlide[] = [
+      {
+        id: 'studio-hero',
+        image: '/images/hero-showcase.jpg',
+        alt: 'Print Zilla 3D printed studio showcase',
+        spotlightLabel: 'Live 3D Print Catalog',
+        spotlightTitle: 'Explore Ready-to-Print Designs',
+        to: '/shop',
+      },
+    ];
     for (const product of candidates) {
       if (seen.has(product.id) || !product.images[0]) continue;
       seen.add(product.id);
