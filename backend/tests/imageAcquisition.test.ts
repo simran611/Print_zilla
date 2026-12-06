@@ -1,7 +1,7 @@
 import 'dotenv/config';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import type { Redis } from 'ioredis';
 import { buildApp } from '../src/app.js';
 import { parseEnv } from '../src/config/env.js';
@@ -202,7 +202,7 @@ describe('Image Acquisition Validation, Multi-Source API & Gallery', () => {
       url: '/api/v1/catalog/media/licensed-asset',
       payload: {
         target: 'test-acq-verified-1',
-        sourceUrl: 'https://assets.printzilla.local/licensed/detail-angle.png',
+        sourceUrl: 'https://example.com/licensed/detail-angle.png',
         licenseName: 'CC0 1.0 Universal',
         permissionEvidence: 'Commissioned studio detail texture licensed under CC0 1.0',
         dataBase64: TINY_PNG.toString('base64'),
@@ -234,6 +234,34 @@ describe('Image Acquisition Validation, Multi-Source API & Gallery', () => {
     expect(mediaRes.headers['content-type']).toBe('image/jpeg');
     expect(mediaRes.headers['cross-origin-resource-policy']).toBe('cross-origin');
     expect(mediaRes.rawPayload.byteLength).toBe(realStudioJpg.byteLength);
+
+    // Ephemeral disk recovery test: delete cached licensed file on disk and verify /api/v1/media re-fetches & re-caches it
+    const licensedImgId = licensedRes.json().image.id as string;
+    const licensedStorageKey = licensedRes.json().image.cachedStorageKey as string;
+    await fs.unlink(path.join(getImageStorageDir(), licensedStorageKey));
+
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(TINY_PNG, {
+        status: 200,
+        headers: {
+          'content-type': 'image/png',
+          'content-length': String(TINY_PNG.byteLength),
+        },
+      })
+    );
+    const recoveredMediaRes = await app.inject({
+      method: 'GET',
+      url: detailBody.product.images[1],
+    });
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(recoveredMediaRes.statusCode).toBe(200);
+    expect(recoveredMediaRes.headers['content-type']).toBe('image/png');
+    expect(recoveredMediaRes.rawPayload.byteLength).toBe(TINY_PNG.byteLength);
+    await expect(
+      fs.readFile(path.join(getImageStorageDir(), licensedStorageKey))
+    ).resolves.toBeInstanceOf(Buffer);
+    fetchSpy.mockRestore();
+    void licensedImgId;
 
     // 3) Source A: Reject MakerWorld verification without sufficient independent evidence
     const badMwRes = await app.inject({

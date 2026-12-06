@@ -4,8 +4,14 @@ import type { FastifyInstance } from 'fastify';
 import type { Prisma, PrismaClient } from '@prisma/client';
 import { z } from 'zod';
 import { resolveCategoryImage } from '../config/categoryImages.js';
+import type { IMakerWorldProvider } from '../integrations/makerworld/types.js';
 import { AppError } from '../middleware/errorHandler.js';
-import { getImageStorageDir } from '../services/imageCacheService.js';
+import {
+  getImageStorageDir,
+  mimeFromStorageKey,
+  recoverMissingProductImage,
+} from '../services/imageCacheService.js';
+import { isSafeExternalHttpUrl } from '../services/pipelineGuard.js';
 
 const queryProductsSchema = z.object({
   q: z.string().optional(),
@@ -183,7 +189,8 @@ function publishedWhereClause(): Prisma.ProductWhereInput {
 
 export async function registerCatalogRoutes(
   app: FastifyInstance,
-  prisma: PrismaClient
+  prisma: PrismaClient,
+  options?: { mediaProvider?: IMakerWorldProvider }
 ) {
   app.get('/api/v1/categories', async () => {
     const categories = await prisma.category.findMany({
@@ -580,20 +587,37 @@ export async function registerCatalogRoutes(
       const filePath = path.join(getImageStorageDir(), img.cachedStorageKey);
       try {
         const bytes = await fs.readFile(filePath);
-        const ext = path.extname(img.cachedStorageKey).toLowerCase();
-        const mime =
-          ext === '.png'
-            ? 'image/png'
-            : ext === '.webp'
-            ? 'image/webp'
-            : 'image/jpeg';
         return reply
-          .header('Content-Type', mime)
+          .header('Content-Type', mimeFromStorageKey(img.cachedStorageKey))
           .header('Cross-Origin-Resource-Policy', 'cross-origin')
           .header('Cache-Control', 'public, max-age=86400')
           .send(bytes);
       } catch (err) {
-        request.log.warn({ err, imageId, filePath }, 'Cached image file missing or unreadable');
+        if (!img.sourceUrl || !isSafeExternalHttpUrl(img.sourceUrl)) {
+          request.log.warn({ err, imageId, filePath }, 'Cached image file missing or unreadable');
+          throw new AppError('Cached image file is unavailable', 404, 'IMAGE_FILE_MISSING');
+        }
+      }
+    }
+
+    if (img.sourceUrl && isSafeExternalHttpUrl(img.sourceUrl)) {
+      try {
+        const recovered = await recoverMissingProductImage({
+          prisma,
+          imageId: img.id,
+          sourceUrl: img.sourceUrl,
+          provider: options?.mediaProvider,
+        });
+        return reply
+          .header('Content-Type', recovered.mime)
+          .header('Cross-Origin-Resource-Policy', 'cross-origin')
+          .header('Cache-Control', 'public, max-age=86400')
+          .send(recovered.bytes);
+      } catch (recoverErr) {
+        request.log.warn(
+          { err: recoverErr, imageId, sourceUrl: img.sourceUrl },
+          'Failed to recover image on demand from sourceUrl'
+        );
         throw new AppError('Cached image file is unavailable', 404, 'IMAGE_FILE_MISSING');
       }
     }

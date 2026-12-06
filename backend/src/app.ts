@@ -7,6 +7,7 @@ import type { AppEnv } from './config/env.js';
 import { buildLoggerConfig } from './config/logger.js';
 import { getPrismaClient } from './db/prisma.js';
 import { createRedisClient } from './db/redis.js';
+import { createCatalogProviders } from './integrations/makerworld/providerFactory.js';
 import { globalErrorHandler } from './middleware/errorHandler.js';
 import { registerAddressRoutes } from './routes/addresses.js';
 import { registerAuthRoutes } from './routes/auth.js';
@@ -70,7 +71,8 @@ export async function buildApp(options: BuildAppOptions): Promise<{
     subject: env.VAPID_SUBJECT,
   };
 
-  await registerCatalogRoutes(app, prisma);
+  const mediaProvider = createCatalogProviders(env).find((p) => Boolean(p.downloadMedia));
+  await registerCatalogRoutes(app, prisma, { mediaProvider });
   await registerMediaAcquisitionRoutes(app, prisma);
   await registerOwnerCatalogRoutes(app, prisma, {
     jwtSecret: env.AUTH_JWT_SECRET,

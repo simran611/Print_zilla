@@ -6,12 +6,113 @@ import { MAX_IMAGE_BYTES, validateImageBuffer } from '../utils/imageValidator.js
 import { isSafeExternalHttpUrl } from './pipelineGuard.js';
 
 const STORAGE_DIR = path.resolve(process.cwd(), 'storage', 'images');
+const inFlightRecoveries = new Map<
+  string,
+  Promise<{ bytes: Buffer; mime: string; storageKey: string }>
+>();
 
 function extFromContentType(contentType: string): string {
   const ct = contentType.toLowerCase();
   if (ct.includes('png')) return 'png';
   if (ct.includes('webp')) return 'webp';
   return 'jpg';
+}
+
+export function mimeFromStorageKey(storageKey: string): string {
+  const ext = path.extname(storageKey).toLowerCase();
+  if (ext === '.png') return 'image/png';
+  if (ext === '.webp') return 'image/webp';
+  return 'image/jpeg';
+}
+
+async function downloadValidateAndStoreImage(params: {
+  imageId: string;
+  sourceUrl: string;
+  provider?: IMakerWorldProvider;
+}): Promise<{ bytes: Buffer; mime: string; storageKey: string }> {
+  const { imageId, sourceUrl, provider } = params;
+  if (!isSafeExternalHttpUrl(sourceUrl)) {
+    throw new Error(`Blocked unsafe or private-network image URL: ${sourceUrl}`);
+  }
+
+  let buffer: Buffer | null = null;
+  let contentType = 'image/jpeg';
+
+  try {
+    const directRes = await fetch(sourceUrl, {
+      signal: AbortSignal.timeout(15_000),
+      redirect: 'follow',
+    });
+    const declaredLength = Number(directRes.headers.get('content-length') ?? '0');
+    if (directRes.ok && declaredLength <= MAX_IMAGE_BYTES) {
+      buffer = Buffer.from(await directRes.arrayBuffer());
+      contentType = directRes.headers.get('content-type') ?? 'image/jpeg';
+    }
+  } catch {
+    // Ignore direct error and try provider fallback below
+  }
+
+  if (!buffer && provider?.downloadMedia && sourceUrl.includes('makerworld')) {
+    const downloaded = await provider.downloadMedia(sourceUrl);
+    buffer = downloaded.buffer;
+    contentType = downloaded.contentType;
+  }
+
+  if (!buffer) {
+    throw new Error(`Unable to fetch image from ${sourceUrl}`);
+  }
+
+  const validated = validateImageBuffer(buffer);
+  const ext = validated.extension || extFromContentType(contentType);
+  const storageKey = `${imageId}.${ext}`;
+  await fs.mkdir(STORAGE_DIR, { recursive: true });
+  await fs.writeFile(path.join(STORAGE_DIR, storageKey), buffer);
+
+  return {
+    bytes: buffer,
+    mime: mimeFromStorageKey(storageKey),
+    storageKey,
+  };
+}
+
+/**
+ * Re-fetches and re-caches an already verified ProductImage from its safe external sourceUrl
+ * when local ephemeral disk storage (e.g. Render restart or DB migration restore) lacks the file.
+ */
+export async function recoverMissingProductImage(params: {
+  prisma: PrismaClient;
+  imageId: string;
+  sourceUrl: string;
+  provider?: IMakerWorldProvider;
+}): Promise<{ bytes: Buffer; mime: string; storageKey: string }> {
+  const existing = inFlightRecoveries.get(params.imageId);
+  if (existing) {
+    return existing;
+  }
+
+  const job = (async () => {
+    const stored = await downloadValidateAndStoreImage({
+      imageId: params.imageId,
+      sourceUrl: params.sourceUrl,
+      provider: params.provider,
+    });
+
+    await params.prisma.productImage.update({
+      where: { id: params.imageId },
+      data: {
+        cachedStorageKey: stored.storageKey,
+        cdnUrl: `/api/v1/media/${params.imageId}`,
+        cacheStatus: 'CACHED',
+      },
+    });
+
+    return stored;
+  })().finally(() => {
+    inFlightRecoveries.delete(params.imageId);
+  });
+
+  inFlightRecoveries.set(params.imageId, job);
+  return job;
 }
 
 export function getImageStorageDir(): string {
@@ -105,47 +206,16 @@ export async function cacheProductImages(params: {
     }
 
     try {
-      if (!isSafeExternalHttpUrl(sourceUrl)) {
-        throw new Error(`Blocked unsafe or private-network image URL: ${sourceUrl}`);
-      }
-
-      let buffer: Buffer | null = null;
-      let contentType = 'image/jpeg';
-
-      // Try direct CDN fetch first with SSRF + timeout + size protection; fall back to provider proxy if needed
-      try {
-        const directRes = await fetch(sourceUrl, {
-          signal: AbortSignal.timeout(15_000),
-          redirect: 'follow',
-        });
-        const declaredLength = Number(directRes.headers.get('content-length') ?? '0');
-        if (directRes.ok && declaredLength <= MAX_IMAGE_BYTES) {
-          buffer = Buffer.from(await directRes.arrayBuffer());
-          contentType = directRes.headers.get('content-type') ?? 'image/jpeg';
-        }
-      } catch {
-        // Ignore direct error and try provider fallback below
-      }
-
-      if (!buffer && provider?.downloadMedia && sourceUrl.includes('makerworld')) {
-        const downloaded = await provider.downloadMedia(sourceUrl);
-        buffer = downloaded.buffer;
-        contentType = downloaded.contentType;
-      }
-
-      if (!buffer) {
-        throw new Error(`Unable to fetch image from ${sourceUrl}`);
-      }
-
-      // Validate binary magic bytes directly (MakerWorld CDN headers can mismatch creator file extensions)
-      const validated = validateImageBuffer(buffer);
-      const storageKey = `${record.id}.${validated.extension || extFromContentType(contentType)}`;
-      await fs.writeFile(path.join(STORAGE_DIR, storageKey), buffer);
+      const stored = await downloadValidateAndStoreImage({
+        imageId: record.id,
+        sourceUrl,
+        provider,
+      });
 
       await prisma.productImage.update({
         where: { id: record.id },
         data: {
-          cachedStorageKey: storageKey,
+          cachedStorageKey: stored.storageKey,
           cdnUrl: `/api/v1/media/${record.id}`,
           cacheStatus: 'CACHED',
           rightsStatus,
