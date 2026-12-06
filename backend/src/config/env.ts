@@ -32,7 +32,7 @@ export const envSchema = z.object({
   PRINTABLES_API_URL: z.string().optional().default(''),
   SYNC_FETCH_DETAILS: z
     .enum(['true', 'false'])
-    .default('false')
+    .default('true')
     .transform((v) => v === 'true'),
   SYNC_BATCH_SIZE: z.coerce.number().int().min(1).max(50).default(5),
   MAKERWORLD_AUTO_IMAGE_POLICY: z

@@ -204,6 +204,10 @@ model MakerWorldModel {
   selectedProfileId            String?                      @map("selected_profile_id") @db.VarChar(128)
   estimatedFilamentG           Decimal?                     @map("estimated_filament_g") @db.Decimal(10, 2)
   estimatedPrintTimeMin        Int?                         @map("estimated_print_time_min")
+  nozzleDiameterMm             Decimal?                     @map("nozzle_diameter_mm") @db.Decimal(6, 2)
+  layerHeightMm                Decimal?                     @map("layer_height_mm") @db.Decimal(6, 3)
+  heightMm                     Decimal?                     @map("height_mm") @db.Decimal(10, 2)
+  dimensionsText               String?                      @map("dimensions_text") @db.VarChar(160)
   needsAms                     Boolean                      @default(false) @map("needs_ams")
   downloadsCount               Int                          @default(0) @map("downloads_count")
   likesCount                   Int                          @default(0) @map("likes_count")
@@ -402,8 +406,9 @@ model CartItem {
   cartId        String   @map("cart_id") @db.Uuid
   productId     String   @map("product_id") @db.Uuid
   variantId     String?  @map("variant_id") @db.Uuid
-  quantity      Int      @default(1)
-  customNote    String?   @map("custom_note") @db.VarChar(500)
+  quantity          Int       @default(1)
+  customWeightGrams Int?      @map("custom_weight_grams")
+  customNote        String?   @map("custom_note") @db.VarChar(500)
   savedForLater Boolean   @default(false) @map("saved_for_later")
   deletedAt     DateTime? @map("deleted_at")
   createdAt     DateTime  @default(now()) @map("created_at")
@@ -457,6 +462,7 @@ model OrderItem {
   sizeSnapshot                String? @map("size_snapshot") @db.VarChar(80)
   colorSnapshot               String? @map("color_snapshot") @db.VarChar(80)
   materialSnapshot            String? @map("material_snapshot") @db.VarChar(80)
+  customWeightGrams           Int?    @map("custom_weight_grams")
   customNote                  String? @map("custom_note") @db.VarChar(500)
   quantity                    Int
   unitMrpPaise                Int     @map("unit_mrp_paise")

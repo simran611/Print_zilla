@@ -1,5 +1,10 @@
 import type { PricingRule } from '@prisma/client';
 
+/**
+ * Standard Print Zilla per-gram pricing rate: ₹5 per gram (500 paise/gram).
+ */
+export const PRICE_PER_GRAM_PAISE = 500;
+
 export interface PricingCalculationInput {
   filamentGrams: number | null | undefined;
   printTimeMinutes: number | null | undefined;
@@ -25,6 +30,18 @@ export interface PricingCalculationResult {
   effectivePrintTimeMinutes: number;
 }
 
+/**
+ * Computes weight-based selling price at ₹5 per gram (rounded to whole ₹1).
+ * For example: 10g -> ₹50 (5000 paise), 50g -> ₹250, 73g -> ₹365.
+ */
+export function calculateWeightBasedPricePaise(
+  grams: number,
+  ratePaisePerGram = PRICE_PER_GRAM_PAISE
+): number {
+  const safeGrams = Number.isFinite(grams) && grams > 0 ? grams : 1;
+  return Math.max(ratePaisePerGram, Math.round(safeGrams) * ratePaisePerGram);
+}
+
 function roundToStep(valuePaise: number, stepPaise: number): number {
   if (stepPaise <= 1) return Math.round(valuePaise);
   return Math.round(valuePaise / stepPaise) * stepPaise;
@@ -44,7 +61,7 @@ export function calculateProductPricing(
     Number.isFinite(input.printTimeMinutes) &&
     input.printTimeMinutes > 0;
 
-  const usedFallbackSpecs = !(hasFilament && hasPrintTime);
+  const usedFallbackSpecs = !hasFilament;
   const effectiveFilamentGrams = hasFilament
     ? input.filamentGrams!
     : Number(rule.fallbackFilamentG);
@@ -55,7 +72,6 @@ export function calculateProductPricing(
   const printHours = effectivePrintTimeMinutes / 60;
   const wasteFactor = 1 + Number(rule.wasteFactorPercent) / 100;
 
-  // 1. Material cost (with waste factor & detected filament multiplier)
   const matMultiplier =
     typeof input.materialCostMultiplier === 'number' && input.materialCostMultiplier > 0
       ? input.materialCostMultiplier
@@ -67,38 +83,29 @@ export function calculateProductPricing(
       wasteFactor
   );
 
-  // 2. Machine depreciation + electricity cost
   const electricityCostPaise = Math.round(
     (rule.printerWattageWatts / 1000) * printHours * rule.electricityKwhRatePaise
   );
   const machineWearPaise = Math.round(printHours * rule.machineHourlyRatePaise);
   const machineElectricityPaise = electricityCostPaise + machineWearPaise;
 
-  // 3. Labour + handling
   const laborCostPaise = Math.round(
     rule.laborBasePaise + printHours * rule.laborPerHourPaise
   );
 
-  // 4. Packaging
   const packagingCostPaise = rule.packagingCostPaise;
 
-  // 5. Total unit cost
   const calculatedCostPaise =
     materialCostPaise + machineElectricityPaise + laborCostPaise + packagingCostPaise;
 
-  // 6. Margin formula: selling = cost / (1 - margin)
-  const marginFraction = Math.min(0.85, Math.max(0.05, Number(rule.targetMarginPercent) / 100));
-  const rawSelling = calculatedCostPaise / (1 - marginFraction);
-  const steppedSelling = roundToStep(rawSelling, rule.roundingStepPaise);
-  const calculatedSellingPaise = Math.max(rule.minSellingPricePaise, steppedSelling);
+  // Weight-based pricing: ₹5 per gram (e.g. 10g -> ₹50, 73g -> ₹365)
+  const calculatedSellingPaise = calculateWeightBasedPricePaise(effectiveFilamentGrams);
 
-  // Respect manual admin override if explicitly set
   const finalSellingPaise =
     typeof input.priceOverridePaise === 'number' && input.priceOverridePaise > 0
       ? input.priceOverridePaise
       : calculatedSellingPaise;
 
-  // 7. MRP & discount percentage
   const mrpMarkup = 1 + Number(rule.mrpMarkupPercent) / 100;
   const rawMrp = roundToStep(finalSellingPaise * mrpMarkup, rule.roundingStepPaise);
   const mrpPaise = Math.max(finalSellingPaise, rawMrp);

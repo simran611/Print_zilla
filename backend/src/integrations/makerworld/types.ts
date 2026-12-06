@@ -16,6 +16,8 @@ export interface MakerWorldPrintProfileSpec {
   plateCount?: number;
   estimatedFilamentGrams?: number;
   estimatedPrintTimeMinutes?: number;
+  dimensionsText?: string;
+  heightMm?: number;
   needsAms: boolean;
   filamentColors: string[];
   filamentTypes?: string[];
@@ -64,6 +66,11 @@ export interface MakerWorldDesignMetadata {
   likesCount: number;
   printsCount: number;
   ratingAvg: number;
+  dimensionsText?: string;
+  heightMm?: number;
+  nozzleDiameterMm?: number;
+  layerHeightMm?: number;
+  estimatedFilamentGrams?: number;
   printProfiles: MakerWorldPrintProfileSpec[];
   providerNotes: string[];
   rawPayload: unknown;

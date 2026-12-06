@@ -62,6 +62,12 @@ export interface Product {
   images: string[];
   originalPrice: number;
   price: number;
+  pricePerGramInr?: number;
+  weightGrams?: number | null;
+  heightMm?: number | null;
+  nozzleDiameterMm?: number | null;
+  layerHeightMm?: number | null;
+  dimensionsText?: string | null;
   discountPercent: number;
   rating: number;
   reviewCount: number;

@@ -59,7 +59,6 @@ function serializeProduct(p: ProductWithRelations) {
     img.cacheStatus === 'CACHED' && img.cdnUrl ? img.cdnUrl : img.sourceUrl
   );
 
-  const uniqueSizes = [...new Set(p.variants.map((v) => v.sizeLabel))];
   const colorMap = new Map<string, string>();
   for (const v of p.variants) {
     if (!colorMap.has(v.colorName)) {
@@ -84,6 +83,26 @@ function serializeProduct(p: ProductWithRelations) {
     ? Number(p.makerworldRef.estimatedFilamentG)
     : null;
   const printMin = p.makerworldRef?.estimatedPrintTimeMin ?? null;
+  const nozzleMm = p.makerworldRef?.nozzleDiameterMm
+    ? Number(p.makerworldRef.nozzleDiameterMm)
+    : null;
+  const layerMm = p.makerworldRef?.layerHeightMm
+    ? Number(p.makerworldRef.layerHeightMm)
+    : null;
+  const heightMm = p.makerworldRef?.heightMm
+    ? Number(p.makerworldRef.heightMm)
+    : null;
+  const dimensionsText = p.makerworldRef?.dimensionsText ?? null;
+  const resolvedBaseWeightG = filamentG
+    ? Math.round(filamentG)
+    : Math.max(5, Math.round(p.sellingPricePaise / 500));
+
+  const sortedVariants = [...p.variants].sort((a, b) => {
+    const wa = a.estimatedFilamentG ? Number(a.estimatedFilamentG) : 0;
+    const wb = b.estimatedFilamentG ? Number(b.estimatedFilamentG) : 0;
+    return wa - wb;
+  });
+  const uniqueSizes = [...new Set(sortedVariants.map((v) => v.sizeLabel))];
 
   return {
     id: p.id,
@@ -96,6 +115,12 @@ function serializeProduct(p: ProductWithRelations) {
     images: imageUrls,
     originalPrice: Math.round(p.mrpPaise / 100),
     price: Math.round(p.sellingPricePaise / 100),
+    pricePerGramInr: 5,
+    weightGrams: resolvedBaseWeightG,
+    heightMm,
+    nozzleDiameterMm: nozzleMm,
+    layerHeightMm: layerMm,
+    dimensionsText,
     discountPercent: p.discountPercent,
     rating: Number(p.ratingAvg),
     reviewCount: p.reviewCount,
@@ -104,12 +129,12 @@ function serializeProduct(p: ProductWithRelations) {
       p.compatibleMaterials.length > 0 ? p.compatibleMaterials : [p.baseMaterial],
     isFunctionalFit: p.isFunctionalFit,
     badges,
-    sizes: uniqueSizes.length > 0 ? uniqueSizes : ['Standard'],
+    sizes: uniqueSizes.length > 0 ? uniqueSizes : [`${resolvedBaseWeightG}g`],
     colors:
       colors.length > 0
         ? colors
         : [{ name: 'Obsidian Black', hex: '#18181B' }],
-    variantOptions: p.variants.map((v) => ({
+    variantOptions: sortedVariants.map((v) => ({
       sku: v.sku,
       sizeLabel: v.sizeLabel,
       colorName: v.colorName,
@@ -136,11 +161,21 @@ function serializeProduct(p: ProductWithRelations) {
         p.compatibleMaterials.length > 1
           ? `${p.baseMaterial} (${p.compatibleMaterials.join(' / ')})`
           : p.baseMaterial,
-      dimensions: p.isFunctionalFit
-        ? '1:1 Exact Functional Print Scale'
-        : p.sourceProfileTitle || 'Standard Print Profile Scale',
-      weight: filamentG ? `${Math.round(filamentG)} g` : 'Estimated per print profile',
-      layerResolution: '0.12 mm – 0.20 mm Studio Precision',
+      dimensions:
+        dimensionsText ||
+        (heightMm ? `${heightMm} mm Height` : null) ||
+        (p.isFunctionalFit
+          ? '1:1 Exact Functional Print Scale'
+          : p.sourceProfileTitle || 'Standard Print Profile Scale'),
+      weight: `${resolvedBaseWeightG} g`,
+      layerResolution:
+        nozzleMm && layerMm
+          ? `${nozzleMm} mm nozzle • ${layerMm} mm layer`
+          : nozzleMm
+          ? `${nozzleMm} mm nozzle`
+          : layerMm
+          ? `${layerMm} mm layer height`
+          : '0.4 mm nozzle • 0.2 mm layer',
       finish: 'Hand-checked Satin / Matte Finish',
       infill: printMin ? `Est. ${Math.round((printMin / 60) * 10) / 10} hrs print time` : undefined,
       origin: 'Printed on demand in Print Zilla Studio',

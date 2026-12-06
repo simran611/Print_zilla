@@ -1,4 +1,8 @@
 import { AppError } from '../../middleware/errorHandler.js';
+import {
+  extractDimensionsAndHeight,
+  extractWeightAndNozzleFromText,
+} from '../../services/makerworldSpecExtractor.js';
 import type {
   IMakerWorldProvider,
   MakerWorldCategoryNode,
@@ -330,14 +334,20 @@ export class FetchLayerMakerWorldProvider implements IMakerWorldProvider {
       .map((c) => (typeof c === 'string' ? c : readString(asRecord(c), 'name', 'title')))
       .filter((c): c is string => Boolean(c));
 
+    const summaryText = readString(item, 'summary', 'subtitle');
+    const descText = readString(item, 'description');
+    const titleText = readString(item, 'title', 'name') ?? `MakerWorld Model ${modelId}`;
+    const dimSpecs = extractDimensionsAndHeight([titleText, summaryText, descText], item);
+    const fallbackSpecs = extractWeightAndNozzleFromText([titleText, summaryText, descText]);
+
     return {
       providerSource: 'fetchlayer',
       makerworldModelId: modelId,
       makerworldUrl:
         readString(item, 'modelUrl', 'url') ?? `https://makerworld.com/en/models/${modelId}`,
-      title: readString(item, 'title', 'name') ?? `MakerWorld Model ${modelId}`,
-      summary: readString(item, 'summary', 'subtitle'),
-      description: readString(item, 'description'),
+      title: titleText,
+      summary: summaryText,
+      description: descText,
       creatorName: readString(designer, 'name', 'handle', 'username') ?? 'MakerWorld Designer',
       creatorUrl: readString(designer, 'profileUrl', 'url'),
       categories,
@@ -356,6 +366,11 @@ export class FetchLayerMakerWorldProvider implements IMakerWorldProvider {
       likesCount: readNumber(stats, 'likeCount', 'likes') ?? 0,
       printsCount: readNumber(stats, 'printCount', 'prints') ?? 0,
       ratingAvg: readNumber(stats, 'rating', 'ratingAvg') ?? 0,
+      dimensionsText: dimSpecs.dimensionsText,
+      heightMm: dimSpecs.heightMm,
+      nozzleDiameterMm: fallbackSpecs.nozzleDiameterMm,
+      layerHeightMm: fallbackSpecs.layerHeightMm,
+      estimatedFilamentGrams: fallbackSpecs.estimatedFilamentGrams,
       printProfiles: [],
       providerNotes: asArray(envelope.notes).filter((n): n is string => typeof n === 'string'),
       rawPayload: item,
@@ -398,6 +413,14 @@ export class FetchLayerMakerWorldProvider implements IMakerWorldProvider {
       'fileUrl'
     );
 
+    const modelTitle = readString(modelObj, 'title', 'name') ?? `MakerWorld Model ${modelId}`;
+    const dimSpecs = extractDimensionsAndHeight(
+      [modelTitle, cleanDesc, ...printProfiles.map((p) => p.title)],
+      modelObj
+    );
+    const textSpecs = extractWeightAndNozzleFromText([modelTitle, cleanDesc]);
+    const primarySpec = printProfiles.find((p) => (p.estimatedFilamentGrams ?? 0) > 0) ?? printProfiles[0];
+
     return {
       providerSource: 'fetchlayer',
       makerworldModelId: modelId,
@@ -405,7 +428,7 @@ export class FetchLayerMakerWorldProvider implements IMakerWorldProvider {
         readString(raw, 'requestedUrl') ??
         readString(modelObj, 'modelUrl', 'url') ??
         `https://makerworld.com/en/models/${modelId}`,
-      title: readString(modelObj, 'title', 'name') ?? `MakerWorld Model ${modelId}`,
+      title: modelTitle,
       summary: cleanDesc ? cleanDesc.slice(0, 220) : undefined,
       description: cleanDesc || undefined,
       creatorName: readString(designer, 'name', 'handle', 'username') ?? 'MakerWorld Designer',
@@ -429,6 +452,11 @@ export class FetchLayerMakerWorldProvider implements IMakerWorldProvider {
       likesCount: readNumber(stats, 'likeCount', 'likes') ?? 0,
       printsCount: readNumber(stats, 'printCount', 'prints') ?? 0,
       ratingAvg: readNumber(stats, 'rating', 'ratingAvg') ?? profileRating ?? 0,
+      dimensionsText: primarySpec?.dimensionsText ?? dimSpecs.dimensionsText,
+      heightMm: primarySpec?.heightMm ?? dimSpecs.heightMm,
+      nozzleDiameterMm: primarySpec?.nozzleDiameterMm ?? textSpecs.nozzleDiameterMm,
+      layerHeightMm: primarySpec?.layerHeightMm ?? textSpecs.layerHeightMm,
+      estimatedFilamentGrams: primarySpec?.estimatedFilamentGrams ?? textSpecs.estimatedFilamentGrams,
       printProfiles,
       providerNotes: asArray(raw.notes).filter((n): n is string => typeof n === 'string'),
       rawPayload: raw,
@@ -466,12 +494,21 @@ export class FetchLayerMakerWorldProvider implements IMakerWorldProvider {
       readNumber(profile, 'estimatedPrintTimeMinutes', 'printTimeMinutes', 'printTime') ??
       (rawTimeSeconds !== undefined ? Math.round(rawTimeSeconds / 60) : undefined);
 
+    const profileDesc = readString(profile, 'description')
+      ? stripHtml(readString(profile, 'description')!)
+      : undefined;
+    const profileTitle = readString(profile, 'title', 'name') ?? `Print Profile ${idx + 1}`;
+    const textSpecs = extractWeightAndNozzleFromText([profileTitle, profileDesc]);
+    const dimSpecs = extractDimensionsAndHeight([profileTitle, profileDesc], profile);
+
     return {
       profileId: readString(profile, 'profileId', 'id') ?? `profile-${idx + 1}`,
-      title: readString(profile, 'title', 'name') ?? `Print Profile ${idx + 1}`,
+      title: profileTitle,
       printerModel: readString(profile, 'printerModel', 'printer'),
-      nozzleDiameterMm: readNumber(profile, 'nozzleDiameter', 'nozzleDiameterMm'),
-      layerHeightMm: readNumber(profile, 'layerHeight', 'layerHeightMm'),
+      nozzleDiameterMm:
+        readNumber(profile, 'nozzleDiameter', 'nozzleDiameterMm') ?? textSpecs.nozzleDiameterMm,
+      layerHeightMm:
+        readNumber(profile, 'layerHeight', 'layerHeightMm') ?? textSpecs.layerHeightMm,
       infillPercent: Number.isFinite(parsedInfill) ? parsedInfill : undefined,
       plateCount: readNumber(profile, 'plateCount', 'plates'),
       estimatedFilamentGrams:
@@ -482,7 +519,11 @@ export class FetchLayerMakerWorldProvider implements IMakerWorldProvider {
           'weightGrams',
           'weight',
           'usedG'
-        ) ?? (filamentListGrams > 0 ? filamentListGrams : undefined),
+        ) ??
+        (filamentListGrams > 0 ? filamentListGrams : undefined) ??
+        textSpecs.estimatedFilamentGrams,
+      dimensionsText: dimSpecs.dimensionsText,
+      heightMm: dimSpecs.heightMm,
       estimatedPrintTimeMinutes: rawTimeMinutes,
       needsAms: readBoolean(profile, 'needsAms', 'needAms') ?? false,
       filamentColors,

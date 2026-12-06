@@ -6,6 +6,7 @@ export interface CartItem {
   product: Product;
   selectedSize: string;
   selectedColor: string;
+  customWeightGrams?: number;
   customNote?: string;
   quantity: number;
 }

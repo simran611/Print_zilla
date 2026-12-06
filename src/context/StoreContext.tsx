@@ -59,7 +59,13 @@ interface StoreContextValue {
   cartSummary: CartSummary;
   addToCart: (
     product: Product,
-    options?: { size?: string; color?: string; customNote?: string; quantity?: number }
+    options?: {
+      size?: string;
+      color?: string;
+      customWeightGrams?: number;
+      customNote?: string;
+      quantity?: number;
+    }
   ) => boolean;
   updateCartQuantity: (itemId: string, quantity: number) => void;
   removeFromCart: (itemId: string) => void;
@@ -237,6 +243,7 @@ interface BackendCartLine {
   unitPriceInr: number;
   unitMrpInr: number;
   quantity: number;
+  customWeightGrams?: number;
   customNote?: string | null;
 }
 
@@ -342,6 +349,7 @@ function mapBackendCartLine(line: BackendCartLine): CartItem {
     product: placeholderProduct,
     selectedSize: line.selectedSize,
     selectedColor: line.selectedColor,
+    customWeightGrams: line.customWeightGrams,
     customNote: line.customNote ?? undefined,
     quantity: line.quantity,
   };
@@ -658,6 +666,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             sizeLabel: item.selectedSize,
             colorName: item.selectedColor,
             quantity: item.quantity,
+            customWeightGrams: item.customWeightGrams,
             customNote: item.customNote || undefined,
           }).catch(() => {});
         }
@@ -791,20 +800,34 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   };
 
   const addToCart: StoreContextValue['addToCart'] = (product, options) => {
-    const size = options?.size ?? product.sizes[0] ?? 'Standard';
+    const customWeight =
+      typeof options?.customWeightGrams === 'number' &&
+      Number.isFinite(options.customWeightGrams) &&
+      options.customWeightGrams >= 5 &&
+      options.customWeightGrams <= 5000
+        ? Math.round(options.customWeightGrams)
+        : undefined;
+    const size = customWeight ? `${customWeight}g (Custom)` : options?.size ?? product.sizes[0] ?? 'Standard';
     const color = options?.color ?? product.colors[0]?.name ?? 'Obsidian Black';
     const qty = Math.max(1, options?.quantity ?? 1);
     const note = options?.customNote?.trim() || undefined;
     const matchingVariant = product.variantOptions?.find(
-      (v) => v.sizeLabel === size && v.colorName === color
+      (v) => v.sizeLabel === (options?.size ?? product.sizes[0]) && v.colorName === color
     );
+    const effectiveProduct = customWeight
+      ? {
+          ...product,
+          price: customWeight * (product.pricePerGramInr ?? 5),
+        }
+      : product;
 
     void apiPost<BackendCartResponse>('/api/v1/cart/items', {
       productId: product.id,
       variantSku: matchingVariant?.sku,
-      sizeLabel: size,
+      sizeLabel: options?.size ?? product.sizes[0] ?? 'Standard',
       colorName: color,
       quantity: qty,
+      customWeightGrams: customWeight,
       customNote: note,
     })
       .then((res) => {
@@ -823,6 +846,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
               item.productId === product.id &&
               item.selectedSize === size &&
               item.selectedColor === color &&
+              item.customWeightGrams === customWeight &&
               (item.customNote ?? undefined) === note
           );
           const nextCart =
@@ -837,9 +861,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
                   {
                     id: `local-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
                     productId: product.id,
-                    product,
+                    product: effectiveProduct,
                     selectedSize: size,
                     selectedColor: color,
+                    customWeightGrams: customWeight,
                     customNote: note,
                     quantity: qty,
                   },

@@ -144,29 +144,35 @@ export async function runMakerWorldSync(params: {
         try {
           let enriched = summaryItem;
           if (fetchDetails) {
-            const detailRes = await provider.getModelById(summaryItem.makerworldModelId);
-            creditsOrRequestsUsed += detailRes.creditsOrRequestsUsed;
-            if (detailRes.model) {
-              enriched = {
-                ...summaryItem,
-                ...detailRes.model,
-                imageUrls:
-                  detailRes.model.imageUrls.length > 0
-                    ? detailRes.model.imageUrls
-                    : summaryItem.imageUrls,
-                imageCandidates:
-                  detailRes.model.imageCandidates && detailRes.model.imageCandidates.length > 0
-                    ? detailRes.model.imageCandidates
-                    : summaryItem.imageCandidates,
-                categories:
-                  detailRes.model.categories.length > 0
-                    ? detailRes.model.categories
-                    : summaryItem.categories,
-                tags:
-                  detailRes.model.tags.length > 0
-                    ? detailRes.model.tags
-                    : summaryItem.tags,
-              };
+            try {
+              const detailRes = await provider.getModelById(summaryItem.makerworldModelId);
+              creditsOrRequestsUsed += detailRes.creditsOrRequestsUsed;
+              if (detailRes.model) {
+                enriched = {
+                  ...summaryItem,
+                  ...detailRes.model,
+                  imageUrls:
+                    detailRes.model.imageUrls.length > 0
+                      ? detailRes.model.imageUrls
+                      : summaryItem.imageUrls,
+                  imageCandidates:
+                    detailRes.model.imageCandidates && detailRes.model.imageCandidates.length > 0
+                      ? detailRes.model.imageCandidates
+                      : summaryItem.imageCandidates,
+                  categories:
+                    detailRes.model.categories.length > 0
+                      ? detailRes.model.categories
+                      : summaryItem.categories,
+                  tags:
+                    detailRes.model.tags.length > 0
+                      ? detailRes.model.tags
+                      : summaryItem.tags,
+                };
+              }
+            } catch (detailErr) {
+              allNotes.push(
+                `${summaryItem.makerworldModelId}: detail fetch skipped (${detailErr instanceof Error ? detailErr.message : 'unavailable'})`
+              );
             }
           }
 
@@ -232,6 +238,17 @@ export async function runMakerWorldSync(params: {
             existingMw?.product?.publishStatus === 'ARCHIVED' ||
             existingMw?.syncStatus === 'REMOVED_UPSTREAM';
 
+          const resolvedFilamentG =
+            primaryProfile?.estimatedFilamentGrams ?? enriched.estimatedFilamentGrams;
+          const resolvedNozzleMm =
+            primaryProfile?.nozzleDiameterMm ?? enriched.nozzleDiameterMm;
+          const resolvedLayerMm =
+            primaryProfile?.layerHeightMm ?? enriched.layerHeightMm;
+          const resolvedHeightMm =
+            primaryProfile?.heightMm ?? enriched.heightMm;
+          const resolvedDimensionsText =
+            primaryProfile?.dimensionsText ?? enriched.dimensionsText;
+
           const resolvedSyncStatus = isRemovedByOwner
             ? 'REMOVED_UPSTREAM'
             : licenseCheck.status === 'PROHIBITED' && !autoPublishAllImported
@@ -262,8 +279,12 @@ export async function runMakerWorldSync(params: {
             mediaRightsNote: licenseCheck.mediaRightsNote,
             isExclusiveProgram: enriched.isExclusiveProgram,
             selectedProfileId: primaryProfile?.profileId,
-            estimatedFilamentG: primaryProfile?.estimatedFilamentGrams,
+            estimatedFilamentG: resolvedFilamentG,
             estimatedPrintTimeMin: primaryProfile?.estimatedPrintTimeMinutes,
+            nozzleDiameterMm: resolvedNozzleMm,
+            layerHeightMm: resolvedLayerMm,
+            heightMm: resolvedHeightMm,
+            dimensionsText: resolvedDimensionsText?.slice(0, 160),
             needsAms: primaryProfile?.needsAms ?? false,
             downloadsCount: enriched.downloadsCount,
             likesCount: enriched.likesCount,
@@ -292,8 +313,12 @@ export async function runMakerWorldSync(params: {
             mediaRightsNote: licenseCheck.mediaRightsNote,
             isExclusiveProgram: enriched.isExclusiveProgram,
             selectedProfileId: primaryProfile?.profileId,
-            estimatedFilamentG: primaryProfile?.estimatedFilamentGrams,
+            estimatedFilamentG: resolvedFilamentG,
             estimatedPrintTimeMin: primaryProfile?.estimatedPrintTimeMinutes,
+            nozzleDiameterMm: resolvedNozzleMm,
+            layerHeightMm: resolvedLayerMm,
+            heightMm: resolvedHeightMm,
+            dimensionsText: resolvedDimensionsText?.slice(0, 160),
             needsAms: primaryProfile?.needsAms ?? false,
             downloadsCount: enriched.downloadsCount,
             likesCount: enriched.likesCount,
@@ -306,7 +331,7 @@ export async function runMakerWorldSync(params: {
 
         const rule = pickPricingRule(targetCategory.id, pricingRules);
         const pricing = calculateProductPricing({
-          filamentGrams: primaryProfile?.estimatedFilamentGrams,
+          filamentGrams: resolvedFilamentG,
           printTimeMinutes: primaryProfile?.estimatedPrintTimeMinutes,
           rule,
           priceOverridePaise: existingMw?.product?.priceOverridePaise,
@@ -459,6 +484,7 @@ export async function runMakerWorldSync(params: {
           makerworldModelId: enriched.makerworldModelId,
           categorySlug: targetCategory.slug,
           baseMaterial,
+          baseWeightGrams: pricing.effectiveFilamentGrams,
           baseSellingPaise: pricing.finalSellingPaise,
           rule,
           validCustomerProfiles: profileSelection.validCustomerProfiles,

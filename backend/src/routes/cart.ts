@@ -2,6 +2,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { PrismaClient } from '@prisma/client';
 import { z } from 'zod';
 import { AppError } from '../middleware/errorHandler.js';
+import { calculateWeightBasedPricePaise } from '../services/pricingEngine.js';
 import { rejectTamperedPayloadFields } from '../services/securityGuard.js';
 import { extractBearerToken, requireActiveSession } from '../utils/auth.js';
 
@@ -18,12 +19,14 @@ const addItemSchema = z.object({
   sizeLabel: z.string().trim().max(80).optional(),
   colorName: z.string().trim().max(80).optional(),
   quantity: z.coerce.number().int().min(1).max(20).default(1),
+  customWeightGrams: z.coerce.number().int().min(5).max(5000).optional(),
   customNote: z.string().trim().max(500).optional(),
 });
 
 const patchItemSchema = z.object({
   quantity: z.coerce.number().int().min(1).max(20).optional(),
   savedForLater: z.boolean().optional(),
+  customWeightGrams: z.coerce.number().int().min(5).max(5000).nullable().optional(),
   customNote: z.string().trim().max(500).nullable().optional(),
 });
 
@@ -117,9 +120,12 @@ async function buildCartResponse(prisma: PrismaClient, cartId: string | null) {
       continue;
     }
 
-    const unitSellingPaise =
-      row.variant?.sellingPricePaise ??
-      (row.variant ? row.product.sellingPricePaise + row.variant.priceDeltaPaise : row.product.sellingPricePaise);
+    const unitSellingPaise = row.customWeightGrams
+      ? calculateWeightBasedPricePaise(row.customWeightGrams)
+      : row.variant?.sellingPricePaise ??
+        (row.variant
+          ? row.product.sellingPricePaise + row.variant.priceDeltaPaise
+          : row.product.sellingPricePaise);
     const unitMrpPaise = Math.max(unitSellingPaise, row.product.mrpPaise);
     const primaryImg =
       row.product.images.find((i) => i.cacheStatus === 'CACHED' && i.cdnUrl) ??
@@ -134,9 +140,12 @@ async function buildCartResponse(prisma: PrismaClient, cartId: string | null) {
       imageUrl: primaryImg?.cdnUrl ?? primaryImg?.sourceUrl ?? null,
       variantId: row.variantId,
       variantSku: row.variant?.sku ?? null,
-      selectedSize: row.variant?.sizeLabel ?? 'Standard',
+      selectedSize: row.customWeightGrams
+        ? `${row.customWeightGrams}g (Custom)`
+        : row.variant?.sizeLabel ?? 'Standard',
       selectedColor: row.variant?.colorName ?? 'Obsidian Black',
       material: row.variant?.material ?? row.product.baseMaterial,
+      customWeightGrams: row.customWeightGrams ?? undefined,
       unitPriceInr: Math.round(unitSellingPaise / 100),
       unitMrpInr: Math.round(unitMrpPaise / 100),
       quantity: row.quantity,
@@ -242,6 +251,7 @@ export async function registerCartRoutes(
         cartId: cart.id,
         productId: product.id,
         variantId: matchedVariant?.id ?? null,
+        customWeightGrams: body.customWeightGrams ?? null,
         customNote: body.customNote ?? null,
         savedForLater: false,
         deletedAt: null,
@@ -260,6 +270,7 @@ export async function registerCartRoutes(
           productId: product.id,
           variantId: matchedVariant?.id ?? null,
           quantity: body.quantity,
+          customWeightGrams: body.customWeightGrams ?? null,
           customNote: body.customNote ?? null,
           savedForLater: false,
         },
@@ -302,6 +313,7 @@ export async function registerCartRoutes(
       data: {
         ...(body.quantity !== undefined ? { quantity: body.quantity } : {}),
         ...(body.savedForLater !== undefined ? { savedForLater: body.savedForLater } : {}),
+        ...(body.customWeightGrams !== undefined ? { customWeightGrams: body.customWeightGrams } : {}),
         ...(body.customNote !== undefined ? { customNote: body.customNote } : {}),
       },
     });

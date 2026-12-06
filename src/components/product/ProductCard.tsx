@@ -179,9 +179,10 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, layout = 'gri
 
         {/* Product Info */}
         <div className="mt-3 space-y-1.5">
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400 truncate">
-            {product.categoryName}
-          </p>
+          <div className="flex items-center justify-between gap-2 text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+            <span className="truncate">{product.categoryName}</span>
+            <span className="shrink-0 text-[#9E7722]">{product.specifications.weight}</span>
+          </div>
           <Link
             to={`/product/${product.slug}`}
             className="block text-sm font-bold text-[#111111] leading-snug line-clamp-2 min-h-[2.5rem] group-hover:text-[#9E7722] transition-colors"

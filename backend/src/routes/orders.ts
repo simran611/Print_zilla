@@ -4,6 +4,7 @@ import type { OrderStatus, PaymentMethodType, PrismaClient } from '@prisma/clien
 import { z } from 'zod';
 import { AppError } from '../middleware/errorHandler.js';
 import { dispatchUserNotification, type VapidConfig } from '../services/notificationService.js';
+import { calculateWeightBasedPricePaise } from '../services/pricingEngine.js';
 import { recordTamperAttempt, rejectTamperedPayloadFields } from '../services/securityGuard.js';
 import {
   getOptionalAuthUser,
@@ -38,6 +39,7 @@ const placeOrderSchema = z.object({
         sizeLabel: z.string().trim().max(80).optional(),
         colorName: z.string().trim().max(80).optional(),
         quantity: z.coerce.number().int().min(1).max(20),
+        customWeightGrams: z.coerce.number().int().min(5).max(5000).optional(),
         customNote: z.string().trim().max(500).optional(),
       })
     )
@@ -97,6 +99,7 @@ function serializeOrder(order: {
     sizeSnapshot: string | null;
     colorSnapshot: string | null;
     materialSnapshot: string | null;
+    customWeightGrams?: number | null;
     customNote: string | null;
     quantity: number;
     unitMrpPaise: number;
@@ -139,6 +142,7 @@ function serializeOrder(order: {
       selectedSize: item.sizeSnapshot ?? 'Standard',
       selectedColor: item.colorSnapshot ?? 'Obsidian Black',
       material: item.materialSnapshot ?? 'PLA+',
+      customWeightGrams: item.customWeightGrams ?? undefined,
       customNote: item.customNote ?? undefined,
       quantity: item.quantity,
       unitPriceInr: Math.round(item.unitPricePaise / 100),
@@ -306,6 +310,7 @@ export async function registerOrderRoutes(
         productId: ci.productId,
         variantSku: ci.variant?.sku,
         quantity: ci.quantity,
+        customWeightGrams: ci.customWeightGrams ?? undefined,
         customNote: ci.customNote ?? undefined,
       }));
     }
@@ -322,6 +327,7 @@ export async function registerOrderRoutes(
         sizeSnapshot: string;
         colorSnapshot: string;
         materialSnapshot: string;
+        customWeightGrams: number | null;
         customNote: string | null;
         quantity: number;
         unitMrpPaise: number;
@@ -362,9 +368,11 @@ export async function registerOrderRoutes(
           product.variants[0] ??
           null;
 
-        const unitPricePaise =
-          variant?.sellingPricePaise ??
-          (variant ? product.sellingPricePaise + variant.priceDeltaPaise : product.sellingPricePaise);
+        const customWeightG = line.customWeightGrams ?? null;
+        const unitPricePaise = customWeightG
+          ? calculateWeightBasedPricePaise(customWeightG)
+          : variant?.sellingPricePaise ??
+            (variant ? product.sellingPricePaise + variant.priceDeltaPaise : product.sellingPricePaise);
         const unitMrpPaise = Math.max(unitPricePaise, product.mrpPaise);
 
         subtotalSellingPaise += unitPricePaise * line.quantity;
@@ -379,9 +387,12 @@ export async function registerOrderRoutes(
           variantId: variant?.id ?? null,
           productNameSnapshot: product.name,
           imageUrlSnapshot: primaryImg?.cdnUrl ?? primaryImg?.sourceUrl ?? null,
-          sizeSnapshot: variant?.sizeLabel ?? line.sizeLabel ?? 'Standard',
+          sizeSnapshot: customWeightG
+            ? `${customWeightG}g (Custom)`
+            : variant?.sizeLabel ?? line.sizeLabel ?? 'Standard',
           colorSnapshot: variant?.colorName ?? line.colorName ?? 'Obsidian Black',
           materialSnapshot: variant?.material ?? product.baseMaterial,
+          customWeightGrams: customWeightG,
           customNote: line.customNote ?? null,
           quantity: line.quantity,
           unitMrpPaise,

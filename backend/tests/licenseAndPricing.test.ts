@@ -3,7 +3,13 @@ import type { PricingRule } from '@prisma/client';
 import type { MakerWorldDesignMetadata } from '../src/integrations/makerworld/types.js';
 import { buildProductDescription } from '../src/services/descriptionGenerator.js';
 import { verifyCommercialLicense } from '../src/services/licenseVerifier.js';
-import { calculateProductPricing } from '../src/services/pricingEngine.js';
+import { extractSpecsFromStoredRawPayload } from '../src/services/makerworldSpecExtractor.js';
+import {
+  PRICE_PER_GRAM_PAISE,
+  calculateProductPricing,
+  calculateWeightBasedPricePaise,
+} from '../src/services/pricingEngine.js';
+import { buildWeightOptionTiers } from '../src/services/variantSyncService.js';
 
 function makeModel(overrides: Partial<MakerWorldDesignMetadata> = {}): MakerWorldDesignMetadata {
   return {
@@ -263,32 +269,72 @@ describe('Generated Original Descriptions & Pricing Engine', () => {
     expect(desc.description).toContain('AtelierDesigner');
   });
 
-  it('calculates deterministic cost breakdown and respects minimum selling price', () => {
+  it('calculates strict ₹5/gram weight-based prices (10g = ₹50, 73g = ₹365)', () => {
     const rule = makeRule();
-    const tiny = calculateProductPricing({
-      filamentGrams: 15,
+    expect(PRICE_PER_GRAM_PAISE).toBe(500);
+    expect(calculateWeightBasedPricePaise(10)).toBe(5000);
+
+    const tenGram = calculateProductPricing({
+      filamentGrams: 10,
       printTimeMinutes: 30,
       rule,
     });
+    expect(tenGram.usedFallbackSpecs).toBe(false);
+    expect(tenGram.needsSpecReview).toBe(false);
+    expect(tenGram.specsSource).toBe('PROFILE');
+    expect(tenGram.finalSellingPaise).toBe(5000);
+    expect(tenGram.mrpPaise).toBeGreaterThanOrEqual(tenGram.finalSellingPaise);
 
-    expect(tiny.usedFallbackSpecs).toBe(false);
-    expect(tiny.needsSpecReview).toBe(false);
-    expect(tiny.specsSource).toBe('PROFILE');
-    expect(tiny.finalSellingPaise).toBeGreaterThanOrEqual(rule.minSellingPricePaise);
-    expect(tiny.mrpPaise).toBeGreaterThanOrEqual(tiny.finalSellingPaise);
+    const tray = calculateProductPricing({
+      filamentGrams: 73,
+      printTimeMinutes: 120,
+      rule,
+    });
+    expect(tray.finalSellingPaise).toBe(36500);
 
     const large = calculateProductPricing({
       filamentGrams: 280,
       printTimeMinutes: 480,
       rule,
     });
-    expect(large.finalSellingPaise).toBeGreaterThan(tiny.finalSellingPaise);
+    expect(large.finalSellingPaise).toBe(140000);
+    expect(large.finalSellingPaise).toBeGreaterThan(tenGram.finalSellingPaise);
     expect(large.calculatedCostPaise).toBe(
       large.materialCostPaise +
         large.machineElectricityPaise +
         large.laborCostPaise +
         large.packagingCostPaise
     );
+  });
+
+  it('extracts MakerWorld weight, nozzle, layer height, height/dimensions, and builds weight options', () => {
+    const extracted = extractSpecsFromStoredRawPayload({
+      model: {
+        title: 'Under Desk Drawer 7.5cm height',
+        description: '<p>Compact tray 120 x 80 x 75 mm</p>',
+        printProfiles: [
+          {
+            profileId: 'p-1',
+            title: 'Standard 0.2mm layer, 73g',
+            nozzleDiameterMm: 0.4,
+            layerHeightMm: '0.2',
+            printTimeSeconds: 7200,
+            filaments: [{ type: 'PLA', usedGrams: 73 }],
+          },
+        ],
+      },
+    });
+
+    expect(extracted.estimatedFilamentGrams).toBe(73);
+    expect(extracted.nozzleDiameterMm).toBe(0.4);
+    expect(extracted.layerHeightMm).toBe(0.2);
+    expect(extracted.heightMm).toBe(75);
+    expect(extracted.dimensionsText).toBe('120 × 80 × 75 mm');
+
+    const tiers = buildWeightOptionTiers(73);
+    expect(tiers).toContain(50);
+    expect(tiers).toContain(60);
+    expect(tiers).toContain(73);
   });
 
   it('flags needsSpecReview and uses fallback estimates when profile specs are missing', () => {

@@ -128,8 +128,8 @@ describe('Phase 1: Intelligent Profile Selection, Materials & Functional-Fit', (
       printTimeMinutes: 2931,
       rule,
     });
-    expect(standardPrice.finalSellingPaise).toBeLessThan(120000);
-    expect(jumboPrice.finalSellingPaise).toBe(878000);
+    expect(standardPrice.finalSellingPaise).toBe(30000);
+    expect(jumboPrice.finalSellingPaise).toBe(394000);
   });
 
   it('flags suspiciously low filament weight on lamps without fabricating specs', () => {
