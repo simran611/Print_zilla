@@ -279,34 +279,233 @@ async function resolveBestCategoryThumbnails(
 }
 
 const ANIME_SERIES_EXPANSIONS: Record<string, string[]> = {
-  'attack on titan': ['attack on titan', 'shingeki no kyojin', 'eren yeager', 'levi ackerman', 'mikasa', 'colossal titan'],
+  'attack on titan': ['attack on titan', 'shingeki no kyojin', 'eren yeager', 'levi ackerman', 'mikasa ackerman', 'colossal titan'],
   'death note': ['death note', 'ryuk', 'light yagami', 'misa amane', 'l death note'],
-  'black clover': ['black clover', 'asta', 'yami sukehiro', 'liebe', 'nero black clover'],
-  naruto: ['naruto', 'sasuke', 'kakashi', 'itachi', 'akatsuki'],
-  'one piece': ['one piece', 'luffy', 'zoro', 'nami', 'sanji', 'chopper'],
-  'dragon ball': ['dragon ball', 'goku', 'vegeta', 'gohan', 'shenron'],
-  'jujutsu kaisen': ['jujutsu kaisen', 'gojo', 'sukuna', 'yuji itadori', 'megumi'],
+  'black clover': ['black clover', 'asta black clover', 'yami sukehiro', 'demon dweller', 'nero black clover'],
+  naruto: ['naruto', 'sasuke uchiha', 'kakashi hatake', 'itachi uchiha', 'akatsuki'],
+  'one piece': ['one piece', 'monkey d luffy', 'luffy', 'roronoa zoro', 'tony tony chopper'],
+  'dragon ball': ['dragon ball', 'son goku', 'goku', 'vegeta', 'shenron'],
+  'jujutsu kaisen': ['jujutsu kaisen', 'gojo satoru', 'sukuna', 'yuji itadori', 'megumi fushiguro'],
   'demon slayer': ['demon slayer', 'tanjiro', 'nezuko', 'zenitsu', 'rengoku'],
-  'chainsaw man': ['chainsaw man', 'denji', 'pochita', 'makima'],
-  'solo leveling': ['solo leveling', 'sung jinwoo', 'igris', 'beru'],
-  bleach: ['bleach', 'ichigo', 'rukia', 'zaraki'],
-  'my hero academia': ['my hero academia', 'deku', 'bakugo', 'all might'],
-  'hunter x hunter': ['hunter x hunter', 'gon freecss', 'killua', 'hisoka'],
+  'chainsaw man': ['chainsaw man', 'denji chainsaw', 'pochita', 'makima'],
+  'solo leveling': ['solo leveling', 'sung jinwoo', 'igris', 'kasaka'],
+  bleach: ['bleach anime', 'ichigo kurosaki', 'rukia kuchiki', 'kenpachi zaraki'],
+  'my hero academia': ['my hero academia', 'izuku midoriya', 'bakugo', 'all might'],
+  'hunter x hunter': ['hunter x hunter', 'gon freecss', 'killua zoldyck', 'hisoka'],
   'spy x family': ['spy x family', 'anya forger', 'yor forger'],
   pokemon: ['pokemon', 'pikachu', 'charizard', 'mewtwo', 'gengar'],
-  gundam: ['gundam', 'gunpla', 'mecha', 'zaku'],
-  evangelion: ['evangelion', 'eva-01', 'rei ayanami', 'asuka'],
+  gundam: ['gundam', 'gunpla', 'rx-78', 'barbatos'],
+  evangelion: ['evangelion', 'eva-01', 'rei ayanami', 'asuka langley'],
 };
 
-function expandSearchTerms(term: string): string[] {
+function matchAnimeSeries(term: string): { series: string; aliases: string[] } | null {
   const lower = term.trim().toLowerCase();
   const matched = Object.entries(ANIME_SERIES_EXPANSIONS).find(
     ([series, aliases]) => lower.includes(series) || aliases.some((a) => lower === a)
   );
+  return matched ? { series: matched[0], aliases: matched[1] } : null;
+}
+
+function expandSearchTerms(term: string): string[] {
+  const matched = matchAnimeSeries(term);
   if (matched) {
-    return [...new Set([term.trim(), ...matched[1]])];
+    return [...new Set([term.trim(), ...matched.aliases])];
   }
   return [term.trim()];
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function hasWordBoundaryMatch(textLower: string, phraseLower: string): boolean {
+  if (!phraseLower) return false;
+  const pattern = new RegExp(`(^|[^a-z0-9])${escapeRegExp(phraseLower)}([^a-z0-9]|$)`, 'i');
+  return pattern.test(textLower);
+}
+
+const MECHANICAL_PRINT_KEYWORDS = [
+  'blaster',
+  'excavator',
+  'tractor',
+  'compliant mechanism',
+  'washer',
+  'strainer',
+  'organizer',
+  'bracket',
+  'clamp',
+  'hinge',
+  'skadis',
+];
+
+const ONE_PIECE_ANIME_KEYWORDS = [
+  'luffy',
+  'zoro',
+  'nami',
+  'sanji',
+  'chopper',
+  'usopp',
+  'robin',
+  'franky',
+  'brook',
+  'jinbe',
+  'shanks',
+  'ace',
+  'law',
+  'straw hat',
+  'pirate',
+  'sunny',
+  'merry',
+  'devil fruit',
+  'gomu',
+  'anime',
+  'manga',
+  'figurine',
+  'chibi',
+];
+
+interface SearchFilterContext {
+  primaryTerm: string;
+  terms: string[];
+  matchedSeries: string | null;
+  whereClause: Prisma.ProductWhereInput;
+}
+
+function buildSearchFilter(rawTerm: string): SearchFilterContext {
+  const term = rawTerm.trim();
+  const lowerTerm = term.toLowerCase();
+  const matchedAnime = matchAnimeSeries(term);
+  const terms = matchedAnime ? [...new Set([term, ...matchedAnime.aliases])] : [term];
+
+  const orClauses: Prisma.ProductWhereInput[] = [];
+  for (const t of terms) {
+    const lower = t.toLowerCase();
+    const hyphenated = lower.replace(/\s+/g, '-');
+    const isPrimaryTerm = lower === lowerTerm;
+
+    orClauses.push(
+      { name: { contains: t, mode: 'insensitive' } },
+      { tags: { has: lower } },
+      { tags: { has: hyphenated } }
+    );
+
+    if (isPrimaryTerm && term.length >= 3 && !matchedAnime) {
+      orClauses.push(
+        { shortDescription: { contains: t, mode: 'insensitive' } },
+        { category: { name: { contains: t, mode: 'insensitive' } } }
+      );
+    }
+  }
+
+  const queryTokens = lowerTerm
+    .split(/\s+/)
+    .map((tok) => tok.trim())
+    .filter((tok) => tok.length >= 3);
+
+  if (!matchedAnime && queryTokens.length >= 2) {
+    orClauses.push({
+      AND: queryTokens.map((tok) => ({
+        name: { contains: tok, mode: 'insensitive' },
+      })),
+    });
+  }
+
+  const andParts: Prisma.ProductWhereInput[] = [{ OR: orClauses }];
+  if (lowerTerm === 'one piece') {
+    andParts.push(
+      { NOT: { name: { contains: 'in one piece', mode: 'insensitive' } } },
+      { NOT: { name: { contains: 'printed in one', mode: 'insensitive' } } },
+      { NOT: { name: { contains: 'compliant mechanism', mode: 'insensitive' } } }
+    );
+  }
+
+  return {
+    primaryTerm: term,
+    terms,
+    matchedSeries: matchedAnime?.series ?? null,
+    whereClause: andParts.length === 1 ? andParts[0] : { AND: andParts },
+  };
+}
+
+function scoreSearchResult(
+  p: ProductWithRelations,
+  ctx: SearchFilterContext
+): number {
+  const primaryLower = ctx.primaryTerm.toLowerCase();
+  const primaryHyphenated = primaryLower.replace(/\s+/g, '-');
+  const nameLower = p.name.toLowerCase();
+  const tagsLower = p.tags.map((t) => t.toLowerCase());
+  const categorySlug = p.category.slug;
+
+  let score = 0;
+
+  if (nameLower === primaryLower) {
+    score += 1000;
+  } else if (hasWordBoundaryMatch(nameLower, primaryLower)) {
+    score += 500;
+  } else if (nameLower.includes(primaryLower)) {
+    score += 220;
+  }
+
+  const queryTokens = primaryLower
+    .split(/\s+/)
+    .map((tok) => tok.trim())
+    .filter((tok) => tok.length >= 2);
+  if (queryTokens.length >= 2 && queryTokens.every((tok) => hasWordBoundaryMatch(nameLower, tok))) {
+    score += 120;
+  }
+
+  for (const alias of ctx.terms) {
+    const aliasLower = alias.toLowerCase();
+    if (aliasLower === primaryLower) continue;
+    if (hasWordBoundaryMatch(nameLower, aliasLower)) {
+      score += 360;
+      break;
+    }
+    if (nameLower.includes(aliasLower)) {
+      score += 180;
+      break;
+    }
+  }
+
+  if (tagsLower.includes(primaryLower) || tagsLower.includes(primaryHyphenated)) {
+    score += 220;
+  } else if (
+    ctx.terms.some((alias) => {
+      const a = alias.toLowerCase();
+      return tagsLower.includes(a) || tagsLower.includes(a.replace(/\s+/g, '-'));
+    })
+  ) {
+    score += 140;
+  }
+
+  if (ctx.matchedSeries) {
+    if (
+      categorySlug === 'anime-figures' ||
+      categorySlug === 'figurines' ||
+      categorySlug === 'miniatures'
+    ) {
+      score += 250;
+    }
+
+    if (ctx.matchedSeries === 'one piece') {
+      const hasAnimeSignal =
+        categorySlug === 'anime-figures' ||
+        ONE_PIECE_ANIME_KEYWORDS.some(
+          (kw) => nameLower.includes(kw) || tagsLower.some((t) => t.includes(kw))
+        );
+      const hasMechanicalWord = MECHANICAL_PRINT_KEYWORDS.some((kw) => nameLower.includes(kw));
+      if (!hasAnimeSignal && hasMechanicalWord) {
+        score -= 500;
+      }
+    }
+  }
+
+  const popularityBonus = Math.min(
+    80,
+    Math.log10((p.externalPrintsCount ?? 0) + 1) * 16 + Math.min(20, p.reviewCount ?? 0)
+  );
+  return score + popularityBonus;
 }
 
 const liveSearchCooldown = new Map<string, number>();
@@ -502,24 +701,10 @@ export async function registerCatalogRoutes(
     const query = queryProductsSchema.parse(request.query);
     const andFilters: Prisma.ProductWhereInput[] = [publishedWhereClause()];
 
+    let searchContext: SearchFilterContext | null = null;
     if (query.q && query.q.trim()) {
-      const term = query.q.trim();
-      const terms = expandSearchTerms(term);
-      const orClauses: Prisma.ProductWhereInput[] = [];
-      for (const t of terms) {
-        const lower = t.toLowerCase();
-        const hyphenated = lower.replace(/\s+/g, '-');
-        orClauses.push(
-          { name: { contains: t, mode: 'insensitive' } },
-          { shortDescription: { contains: t, mode: 'insensitive' } },
-          { description: { contains: t, mode: 'insensitive' } },
-          { baseMaterial: { contains: t, mode: 'insensitive' } },
-          { tags: { has: lower } },
-          { tags: { has: hyphenated } },
-          { category: { name: { contains: t, mode: 'insensitive' } } }
-        );
-      }
-      andFilters.push({ OR: orClauses });
+      searchContext = buildSearchFilter(query.q);
+      andFilters.push(searchContext.whereClause);
     }
 
     if (query.category && query.category !== 'all') {
@@ -630,21 +815,51 @@ export async function registerCatalogRoutes(
         break;
     }
 
-    let [total, records] = await Promise.all([
-      prisma.product.count({ where }),
-      prisma.product.findMany({
-        where,
-        orderBy,
-        skip: (query.page - 1) * query.limit,
-        take: query.limit,
-        include: {
-          category: true,
-          images: true,
-          variants: true,
-          makerworldRef: true,
-        },
-      }),
-    ]);
+    const useRelevanceSort = Boolean(searchContext && query.sort === 'popular');
+    const skip = (query.page - 1) * query.limit;
+
+    const loadProductsPage = async () => {
+      if (useRelevanceSort && searchContext) {
+        const poolTake = Math.min(240, Math.max(80, query.page * query.limit * 2));
+        const [count, pool] = await Promise.all([
+          prisma.product.count({ where }),
+          prisma.product.findMany({
+            where,
+            orderBy,
+            take: poolTake,
+            include: {
+              category: true,
+              images: true,
+              variants: true,
+              makerworldRef: true,
+            },
+          }),
+        ]);
+        const ctx = searchContext;
+        const ranked = [...pool].sort(
+          (a, b) => scoreSearchResult(b, ctx) - scoreSearchResult(a, ctx)
+        );
+        return [count, ranked.slice(skip, skip + query.limit)] as const;
+      }
+
+      return Promise.all([
+        prisma.product.count({ where }),
+        prisma.product.findMany({
+          where,
+          orderBy,
+          skip,
+          take: query.limit,
+          include: {
+            category: true,
+            images: true,
+            variants: true,
+            makerworldRef: true,
+          },
+        }),
+      ]);
+    };
+
+    let [total, records] = await loadProductsPage();
 
     // On-demand live sync from Printables / Sketchfab / MakerWorld when a user searches
     // an anime or model name that has few or no local matches yet
@@ -658,21 +873,7 @@ export async function registerCatalogRoutes(
     ) {
       const synced = await syncMissingSearchResults(prisma, options.env, query.q.trim());
       if (synced) {
-        [total, records] = await Promise.all([
-          prisma.product.count({ where }),
-          prisma.product.findMany({
-            where,
-            orderBy,
-            skip: (query.page - 1) * query.limit,
-            take: query.limit,
-            include: {
-              category: true,
-              images: true,
-              variants: true,
-              makerworldRef: true,
-            },
-          }),
-        ]);
+        [total, records] = await loadProductsPage();
       }
     }
 
@@ -694,21 +895,14 @@ export async function registerCatalogRoutes(
       return { products: [], categories: [] };
     }
 
-    const suggestionOr: Prisma.ProductWhereInput[] = [];
-    for (const t of expandSearchTerms(term)) {
-      suggestionOr.push(
-        { name: { contains: t, mode: 'insensitive' } },
-        { tags: { has: t.toLowerCase() } },
-        { tags: { has: t.toLowerCase().replace(/\s+/g, '-') } }
-      );
-    }
+    const searchContext = buildSearchFilter(term);
 
-    const [products, categories] = await Promise.all([
+    const [candidateProducts, categories] = await Promise.all([
       prisma.product.findMany({
         where: {
-          AND: [publishedWhereClause(), { OR: suggestionOr }],
+          AND: [publishedWhereClause(), searchContext.whereClause],
         },
-        take: 6,
+        take: 24,
         orderBy: [{ externalPrintsCount: 'desc' }, { reviewCount: 'desc' }],
         include: {
           category: true,
@@ -728,6 +922,10 @@ export async function registerCatalogRoutes(
         take: 4,
       }),
     ]);
+
+    const products = [...candidateProducts]
+      .sort((a, b) => scoreSearchResult(b, searchContext) - scoreSearchResult(a, searchContext))
+      .slice(0, 6);
 
     return {
       products: products.map(serializeProduct),

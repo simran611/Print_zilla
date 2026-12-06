@@ -56,10 +56,20 @@ export const ShopPage: React.FC = () => {
     return () => controller.abort();
   }, []);
 
+  const searchKey = `${searchParams.get('q') ?? ''}|${searchParams.get('category') ?? ''}|${searchParams.get('section') ?? ''}|${searchParams.get('sort') ?? ''}`;
+
+  useEffect(() => {
+    setLocalFilters((prev) => (prev.page === 1 ? prev : { ...prev, page: 1 }));
+    setItems([]);
+  }, [searchKey]);
+
   const fetchCatalog = useCallback(
     async (signal?: AbortSignal) => {
       setLoading(true);
       setError(null);
+      if ((filters.page ?? 1) === 1) {
+        setItems([]);
+      }
       try {
         const res = await productService.queryProducts(filters, signal);
         if (!signal?.aborted) {

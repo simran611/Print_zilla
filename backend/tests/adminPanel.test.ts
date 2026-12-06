@@ -244,4 +244,84 @@ describe('Admin Panel APIs, STL Print-File Download & Multi-Site Sync', () => {
     );
     expect(cat.slug).toBe('figurines');
   });
+
+  it('ranks relevant anime figures ahead of mechanical parts and excludes single-piece print false positives', async () => {
+    const baseProduct = {
+      shortDescription: '3D printed statue',
+      description: 'Detailed model',
+      mrpPaise: 128_000,
+      sellingPricePaise: 102_000,
+      discountPercent: 20,
+      ratingAvg: 4.8,
+      reviewCount: 4,
+      compatibleMaterials: ['PLA+'],
+      baseMaterial: 'PLA+',
+      isFunctionalFit: false,
+      isFeaturedTrending: false,
+      isBestseller: false,
+      isNewArrival: true,
+      isCustomizable: false,
+      customizationHint: null,
+      sourceProfileTitle: null,
+      images: [{ sourceUrl: 'https://example.com/a.jpg', cdnUrl: null, cacheStatus: 'REMOTE', isPrimary: true }],
+      variants: [],
+      makerworldRef: null,
+      createdAt: new Date(),
+    };
+
+    const countMock = vi.fn().mockResolvedValue(2);
+    const findManyMock = vi.fn().mockResolvedValue([
+      {
+        ...baseProduct,
+        id: 'prod-unrelated-holder',
+        slug: 'one-piece-holder',
+        name: 'One Piece Desk Holder',
+        externalPrintsCount: 50_000,
+        reviewCount: 40,
+        tags: ['organizer'],
+        category: { id: 'cat-desk', slug: 'desk-accessories', name: 'Desk Accessories' },
+      },
+      {
+        ...baseProduct,
+        id: 'prod-luffy',
+        slug: 'monkey-d-luffy-gear-5',
+        name: 'Monkey D Luffy Gear 5 Figure',
+        externalPrintsCount: 120,
+        reviewCount: 2,
+        tags: ['one piece', 'luffy', 'anime'],
+        category: { id: 'cat-anime', slug: 'anime-figures', name: 'Anime & Action Figures' },
+      },
+    ]);
+
+    const mockPrisma = {
+      product: {
+        count: countMock,
+        findMany: findManyMock,
+      },
+    } as unknown as PrismaClient;
+
+    const { app } = await buildApp({
+      env: testEnv,
+      prisma: mockPrisma,
+      redis: createMockRedis(),
+      logger: false,
+    });
+
+    const res = await app.inject({
+      method: 'GET',
+      url: '/api/v1/products?q=one%20piece&sort=popular',
+    });
+
+    expect(res.statusCode).toBe(200);
+    const body = res.json();
+    expect(body.items).toHaveLength(2);
+    expect(body.items[0].name).toBe('Monkey D Luffy Gear 5 Figure');
+
+    const whereSerialized = JSON.stringify(findManyMock.mock.calls[0]?.[0]?.where ?? {});
+    expect(whereSerialized).toContain('in one piece');
+    expect(whereSerialized).toContain('printed in one');
+    expect(whereSerialized).toContain('compliant mechanism');
+
+    await app.close();
+  });
 });
