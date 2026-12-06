@@ -6,8 +6,15 @@ export const INITIAL_CATEGORIES = [
     slug: 'figurines',
     name: 'Figurines',
     description: 'Collector-grade resin & silk PLA character sculptures',
-    makerworldCategoryMap: ['Art', 'Characters', 'Sculptures', '3D Prints'],
+    makerworldCategoryMap: ['Art', 'Characters', 'Sculptures'],
     displayOrder: 1,
+  },
+  {
+    slug: 'anime-figures',
+    name: 'Anime & Action Figures',
+    description: 'Poseable action figures, anime collectibles, mecha & cosplay props',
+    makerworldCategoryMap: ['Anime', 'Action Figures', 'Manga', 'Mecha', 'Cosplay'],
+    displayOrder: 2,
   },
   {
     slug: 'lamps-lighting',

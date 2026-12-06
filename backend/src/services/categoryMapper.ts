@@ -8,22 +8,59 @@ export function resolveStoreCategory(
 ): Category {
   const combinedText = `${title} ${sourceCategories.join(' ')} ${tags.join(' ')}`.toLowerCase();
 
-  // Prioritize Action Figures & Character Sculptures into 'figurines'
-  const actionFigureKeywords = [
+  // Prioritize Anime & Action Figures into 'anime-figures' (falling back to 'figurines')
+  const animeAndActionKeywords = [
     'action figure',
     'articulated figure',
     'dummy 13',
     'lucky 13',
     'mecha',
-    'anime figure',
+    'gundam',
+    'anime',
+    'manga',
+    'chibi',
+    'death note',
+    'ryuk',
+    'black clover',
+    'asta',
+    'naruto',
+    'sasuke',
+    'kakashi',
+    'one piece',
+    'luffy',
+    'zoro',
+    'dragon ball',
+    'goku',
+    'vegeta',
+    'jujutsu',
+    'gojo',
+    'sukuna',
+    'demon slayer',
+    'tanjiro',
+    'nezuko',
+    'attack on titan',
+    'chainsaw man',
+    'solo leveling',
+    'bleach',
+    'ichigo',
+    'hunter x hunter',
+    'spy x family',
+    'evangelion',
+    'pokemon',
+    'pikachu',
     'superhero',
     'samurai',
     'collectible figure',
-    'figurine',
-    'statue',
-    'gundam',
   ];
-  if (actionFigureKeywords.some((kw) => combinedText.includes(kw))) {
+  if (animeAndActionKeywords.some((kw) => combinedText.includes(kw))) {
+    const animeCat = storeCategories.find((c) => c.slug === 'anime-figures');
+    if (animeCat) return animeCat;
+    const figurinesCat = storeCategories.find((c) => c.slug === 'figurines');
+    if (figurinesCat) return figurinesCat;
+  }
+
+  const figurineKeywords = ['figurine', 'statue', 'bust', 'sculpture'];
+  if (figurineKeywords.some((kw) => combinedText.includes(kw))) {
     const figurinesCat = storeCategories.find((c) => c.slug === 'figurines');
     if (figurinesCat) return figurinesCat;
   }

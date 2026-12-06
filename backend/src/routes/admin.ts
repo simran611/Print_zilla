@@ -731,19 +731,26 @@ export async function registerAdminRoutes(
         providers: z
           .array(z.enum(['fetchlayer', 'printables', 'sketchfab', 'thingiverse']))
           .optional(),
+        queries: z.array(z.string().trim().min(1).max(120)).max(25).optional(),
         limitPerQuery: z.coerce.number().int().min(1).max(24).default(24),
         pagesPerQuery: z.coerce.number().int().min(1).max(3).default(1),
       })
       .parse(request.body ?? {});
 
-    const targetProviders = body.providers ?? ['sketchfab', 'fetchlayer', 'printables'];
-    const queries = [
+    const targetProviders = body.providers ?? ['printables', 'sketchfab', 'fetchlayer'];
+    const queries = body.queries ?? [
       'action figure',
-      'articulated action figure',
+      'anime figure',
+      'death note',
+      'black clover',
+      'naruto',
+      'one piece',
+      'dragon ball',
+      'jujutsu kaisen',
+      'demon slayer',
+      'chainsaw man',
       'mecha robot figure',
-      'anime action figure',
-      'samurai figure',
-      'superhero figure',
+      'solo leveling',
     ];
 
     const results: Array<{

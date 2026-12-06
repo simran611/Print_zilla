@@ -1,5 +1,6 @@
 export const CATEGORY_IMAGES_BY_SLUG: Record<string, string> = {
   figurines: '/images/products/dragon-figurine.jpg',
+  'anime-figures': '/images/products/dragon-figurine.jpg',
   'lamps-lighting': '/images/products/voronoi-lamp.jpg',
   portraits: '/images/products/lithophane-portrait.jpg',
   miniatures: '/images/products/miniature-knight.jpg',

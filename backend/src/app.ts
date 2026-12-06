@@ -73,7 +73,7 @@ export async function buildApp(options: BuildAppOptions): Promise<{
   };
 
   const mediaProvider = createCatalogProviders(env).find((p) => Boolean(p.downloadMedia));
-  await registerCatalogRoutes(app, prisma, { mediaProvider });
+  await registerCatalogRoutes(app, prisma, { mediaProvider, env });
   await registerMediaAcquisitionRoutes(app, prisma);
   await registerOwnerCatalogRoutes(app, prisma, {
     jwtSecret: env.AUTH_JWT_SECRET,

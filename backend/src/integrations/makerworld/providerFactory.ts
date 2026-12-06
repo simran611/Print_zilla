@@ -89,6 +89,8 @@ export function createCatalogProviders(env: AppEnv): IMakerWorldProvider[] {
           baseUrl: env.FETCHLAYER_BASE_URL,
         })
       );
+    } else if (name === 'printables') {
+      providers.push(new PrintablesCatalogProvider({ apiUrl: env.PRINTABLES_API_URL }));
     } else if (name === 'sketchfab') {
       providers.push(new SketchfabCatalogProvider({ apiToken: env.SKETCHFAB_API_TOKEN }));
     } else if (name === 'thingiverse' && env.THINGIVERSE_API_TOKEN?.trim()) {

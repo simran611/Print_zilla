@@ -4,8 +4,13 @@ import type { FastifyInstance } from 'fastify';
 import type { Prisma, PrismaClient } from '@prisma/client';
 import { z } from 'zod';
 import { resolveCategoryImage } from '../config/categoryImages.js';
+import type { AppEnv } from '../config/env.js';
+import { FetchLayerMakerWorldProvider } from '../integrations/makerworld/fetchlayer.provider.js';
 import type { IMakerWorldProvider } from '../integrations/makerworld/types.js';
+import { PrintablesCatalogProvider } from '../integrations/printables/printables.provider.js';
+import { SketchfabCatalogProvider } from '../integrations/sketchfab/sketchfab.provider.js';
 import { AppError } from '../middleware/errorHandler.js';
+import { runMakerWorldSync } from '../services/catalogSyncService.js';
 import {
   getImageStorageDir,
   mimeFromStorageKey,
@@ -188,7 +193,8 @@ function publishedWhereClause(): Prisma.ProductWhereInput {
 }
 
 const CATEGORY_IMAGE_KEYWORDS: Record<string, string[]> = {
-  figurines: ['action figure', 'figure', 'figurine', 'dragon', 'statue', 'hero', 'samurai', 'mecha', 'anime'],
+  figurines: ['figure', 'figurine', 'dragon', 'statue', 'hero', 'samurai', 'sculpture'],
+  'anime-figures': ['anime', 'action figure', 'death note', 'black clover', 'naruto', 'one piece', 'goku', 'gojo', 'luffy', 'mecha', 'chibi'],
   'lamps-lighting': ['lamp', 'moon', 'lantern', 'light', 'voronoi', 'led', 'shade'],
   portraits: ['lithophane', 'portrait', 'frame', 'bust', 'relief'],
   miniatures: ['mini', 'miniature', 'knight', 'capybara', 'cat', 'tabletop', 'rpg'],
@@ -272,10 +278,65 @@ async function resolveBestCategoryThumbnails(
   return result;
 }
 
+const liveSearchCooldown = new Map<string, number>();
+const LIVE_SEARCH_COOLDOWN_MS = 10 * 60 * 1000;
+
+async function syncMissingSearchResults(
+  prisma: PrismaClient,
+  env: AppEnv,
+  term: string
+): Promise<boolean> {
+  const key = term.trim().toLowerCase();
+  if (key.length < 2) return false;
+  const lastAt = liveSearchCooldown.get(key) ?? 0;
+  if (Date.now() - lastAt < LIVE_SEARCH_COOLDOWN_MS) {
+    return false;
+  }
+  liveSearchCooldown.set(key, Date.now());
+
+  const providers: IMakerWorldProvider[] = [
+    new PrintablesCatalogProvider({ apiUrl: env.PRINTABLES_API_URL, timeoutMs: 8_000 }),
+    new SketchfabCatalogProvider({ apiToken: env.SKETCHFAB_API_TOKEN, timeoutMs: 8_000 }),
+  ];
+  if (env.FETCHLAYER_API_KEY?.trim()) {
+    providers.push(
+      new FetchLayerMakerWorldProvider({
+        apiKey: env.FETCHLAYER_API_KEY.trim(),
+        baseUrl: env.FETCHLAYER_BASE_URL,
+        timeoutMs: 8_000,
+        maxRetries: 0,
+      })
+    );
+  }
+
+  const syncBatch = Promise.allSettled(
+    providers.map((provider) =>
+      runMakerWorldSync({
+        prisma,
+        provider,
+        options: {
+          query: term,
+          limit: 10,
+          pages: 1,
+          fetchDetails: false,
+          cacheImages: true,
+          autoImagePolicy: env.MAKERWORLD_AUTO_IMAGE_POLICY,
+          allowOwnerApprovedMedia: true,
+          autoPublishAllImported: true,
+        },
+      })
+    )
+  );
+
+  const timeout = new Promise<null>((resolve) => setTimeout(() => resolve(null), 9_000));
+  await Promise.race([syncBatch, timeout]);
+  return true;
+}
+
 export async function registerCatalogRoutes(
   app: FastifyInstance,
   prisma: PrismaClient,
-  options?: { mediaProvider?: IMakerWorldProvider }
+  options?: { mediaProvider?: IMakerWorldProvider; env?: AppEnv }
 ) {
   app.get('/api/v1/categories', async () => {
     const categories = await prisma.category.findMany({
@@ -524,7 +585,7 @@ export async function registerCatalogRoutes(
         break;
     }
 
-    const [total, records] = await Promise.all([
+    let [total, records] = await Promise.all([
       prisma.product.count({ where }),
       prisma.product.findMany({
         where,
@@ -539,6 +600,36 @@ export async function registerCatalogRoutes(
         },
       }),
     ]);
+
+    // On-demand live sync from Printables / Sketchfab / MakerWorld when a user searches
+    // an anime or model name that has few or no local matches yet
+    if (
+      query.q &&
+      query.q.trim().length >= 2 &&
+      query.page === 1 &&
+      total < 6 &&
+      options?.env &&
+      options.env.NODE_ENV !== 'test'
+    ) {
+      const synced = await syncMissingSearchResults(prisma, options.env, query.q.trim());
+      if (synced) {
+        [total, records] = await Promise.all([
+          prisma.product.count({ where }),
+          prisma.product.findMany({
+            where,
+            orderBy,
+            skip: (query.page - 1) * query.limit,
+            take: query.limit,
+            include: {
+              category: true,
+              images: true,
+              variants: true,
+              makerworldRef: true,
+            },
+          }),
+        ]);
+      }
+    }
 
     const totalPages = Math.max(1, Math.ceil(total / query.limit));
 

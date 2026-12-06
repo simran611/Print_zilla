@@ -24,7 +24,7 @@ export const envSchema = z.object({
   MAKERWORLD_PROVIDER: z
     .enum(['fetchlayer', 'apish', 'sketchfab', 'thingiverse', 'printables', 'custom_site'])
     .default('fetchlayer'),
-  CATALOG_PROVIDERS: z.string().default('fetchlayer,sketchfab'),
+  CATALOG_PROVIDERS: z.string().default('fetchlayer,printables,sketchfab'),
   FETCHLAYER_API_KEY: z.string().optional().default(''),
   FETCHLAYER_BASE_URL: z.string().url().default('https://api.fetchlayer.dev'),
   SKETCHFAB_API_TOKEN: z.string().optional().default(''),
