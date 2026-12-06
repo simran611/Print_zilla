@@ -33,7 +33,7 @@ export const ShopPage: React.FC = () => {
     Omit<ProductFilterState, 'search' | 'category' | 'section' | 'sort'>
   >({
     page: 1,
-    limit: 12,
+    limit: 24,
   });
 
   const filters: ProductFilterState = useMemo(

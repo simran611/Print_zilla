@@ -731,10 +731,10 @@ export async function registerAdminRoutes(
         providers: z
           .array(z.enum(['fetchlayer', 'printables', 'sketchfab', 'thingiverse']))
           .optional(),
-        queries: z.array(z.string().trim().min(0).max(120)).max(60).optional(),
+        queries: z.array(z.string().trim().min(0).max(120)).max(80).optional(),
         categoryIds: z.array(z.string().trim().min(1).max(32)).max(10).optional(),
         limitPerQuery: z.coerce.number().int().min(1).max(24).default(24),
-        pagesPerQuery: z.coerce.number().int().min(1).max(3).default(1),
+        pagesPerQuery: z.coerce.number().int().min(1).max(5).default(1),
       })
       .parse(request.body ?? {});
 

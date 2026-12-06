@@ -621,17 +621,14 @@ async function syncMissingSearchResults(
     apiToken: env.SKETCHFAB_API_TOKEN,
     timeoutMs: 12_000,
   });
-  const extraProviders: IMakerWorldProvider[] = [sketchfabProvider];
-  if (env.FETCHLAYER_API_KEY?.trim()) {
-    extraProviders.push(
-      new FetchLayerMakerWorldProvider({
+  const fetchLayerProvider = env.FETCHLAYER_API_KEY?.trim()
+    ? new FetchLayerMakerWorldProvider({
         apiKey: env.FETCHLAYER_API_KEY.trim(),
         baseUrl: env.FETCHLAYER_BASE_URL,
         timeoutMs: 10_000,
         maxRetries: 0,
       })
-    );
-  }
+    : null;
 
   const trimmed = term.trim();
   const lower = trimmed.toLowerCase();
@@ -658,6 +655,26 @@ async function syncMissingSearchResults(
       },
     }),
   ];
+
+  // Spend at most 1 FetchLayer credit per unknown search term to conserve credits
+  if (fetchLayerProvider) {
+    tasks.push(
+      runMakerWorldSync({
+        prisma,
+        provider: fetchLayerProvider,
+        options: {
+          query: trimmed,
+          limit: 24,
+          pages: 1,
+          fetchDetails: false,
+          cacheImages: true,
+          autoImagePolicy: env.MAKERWORLD_AUTO_IMAGE_POLICY,
+          allowOwnerApprovedMedia: true,
+          autoPublishAllImported: true,
+        },
+      })
+    );
+  }
 
   if (!hasFigureWord) {
     tasks.push(
@@ -695,26 +712,22 @@ async function syncMissingSearchResults(
           allowOwnerApprovedMedia: true,
           autoPublishAllImported: true,
         },
+      }),
+      runMakerWorldSync({
+        prisma,
+        provider: sketchfabProvider,
+        options: {
+          query: q,
+          limit: 16,
+          pages: 1,
+          fetchDetails: false,
+          cacheImages: true,
+          autoImagePolicy: env.MAKERWORLD_AUTO_IMAGE_POLICY,
+          allowOwnerApprovedMedia: true,
+          autoPublishAllImported: true,
+        },
       })
     );
-    for (const provider of extraProviders) {
-      tasks.push(
-        runMakerWorldSync({
-          prisma,
-          provider,
-          options: {
-            query: q,
-            limit: 16,
-            pages: 1,
-            fetchDetails: false,
-            cacheImages: true,
-            autoImagePolicy: env.MAKERWORLD_AUTO_IMAGE_POLICY,
-            allowOwnerApprovedMedia: true,
-            autoPublishAllImported: true,
-          },
-        })
-      );
-    }
   }
 
   const syncBatch = Promise.allSettled(tasks);
