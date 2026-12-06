@@ -24,6 +24,7 @@
     "worker:sync": "tsx src/workers/catalogSyncWorker.ts"
   },
   "dependencies": {
+    "@fastify/compress": "^9.3.1",
     "@fastify/cors": "^11.0.1",
     "@fastify/helmet": "^13.0.1",
     "@prisma/client": "^6.16.2",

@@ -48,6 +48,7 @@ export const ProductMediaImage: React.FC<ProductMediaImageProps> = ({
       src={cleanSrc}
       alt={alt}
       loading={loading}
+      decoding="async"
       style={style}
       onError={(e) => {
         console.error('[PrintZilla] Product image failed to load', {

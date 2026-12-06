@@ -18,6 +18,7 @@ export const CategoryCard: React.FC<CategoryCardProps> = ({ category }) => {
           src={category.image}
           alt={category.name}
           loading="lazy"
+          decoding="async"
           className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.04]"
         />
         <span className="absolute top-2 right-2 w-6 h-6 rounded-full bg-white/90 border border-[#E6E2D8] flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">

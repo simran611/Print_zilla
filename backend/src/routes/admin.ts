@@ -10,6 +10,7 @@ import { AppError } from '../middleware/errorHandler.js';
 import { runMakerWorldSync } from '../services/catalogSyncService.js';
 import { isSafeExternalHttpUrl } from '../services/pipelineGuard.js';
 import { requireAdminUser } from '../utils/auth.js';
+import { invalidateAllCatalogCaches } from '../utils/responseCache.js';
 
 const PRODUCT_MODEL_DIR = path.resolve(process.cwd(), 'storage', 'product-models');
 const CUSTOM_MODEL_DIR = path.resolve(process.cwd(), 'storage', 'custom-models');
@@ -721,6 +722,7 @@ export async function registerAdminRoutes(
       });
     }
 
+    invalidateAllCatalogCaches();
     return { summary };
   });
 
@@ -866,6 +868,7 @@ export async function registerAdminRoutes(
       }
     }
 
+    invalidateAllCatalogCaches();
     return {
       recategorizedMisplaced,
       totals: {

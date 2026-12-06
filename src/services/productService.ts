@@ -24,6 +24,7 @@ export interface HomeCatalogResponse {
     personalized: Product[];
     under500: Product[];
   };
+  explore?: PaginatedResult<Product>;
 }
 
 export interface ProductDetailResponse {
@@ -32,15 +33,45 @@ export interface ProductDetailResponse {
   alsoBought: Product[];
 }
 
+const CLIENT_CACHE_TTL_MS = 30_000;
+const clientCache = new Map<string, { value: unknown; expiresAt: number }>();
+
+function getClientCached<T>(key: string): T | undefined {
+  const entry = clientCache.get(key);
+  if (!entry) return undefined;
+  if (Date.now() > entry.expiresAt) {
+    clientCache.delete(key);
+    return undefined;
+  }
+  return entry.value as T;
+}
+
+function setClientCached<T>(key: string, value: T): T {
+  if (clientCache.size >= 80) {
+    const oldest = clientCache.keys().next().value;
+    if (oldest !== undefined) clientCache.delete(oldest);
+  }
+  clientCache.set(key, { value, expiresAt: Date.now() + CLIENT_CACHE_TTL_MS });
+  return value;
+}
+
 export const productService = {
   async getCategories(signal?: AbortSignal): Promise<Category[]> {
+    const cacheKey = 'categories';
+    const hit = getClientCached<Category[]>(cacheKey);
+    if (hit) return hit;
+
     const data = await apiGet<{ items: Category[] }>('/api/v1/categories', signal);
-    return data.items.map(normalizeCategory);
+    return setClientCached(cacheKey, data.items.map(normalizeCategory));
   },
 
   async getHomeData(signal?: AbortSignal): Promise<HomeCatalogResponse> {
+    const cacheKey = 'home';
+    const hit = getClientCached<HomeCatalogResponse>(cacheKey);
+    if (hit) return hit;
+
     const data = await apiGet<HomeCatalogResponse>('/api/v1/home', signal);
-    return {
+    const normalized: HomeCatalogResponse = {
       categories: data.categories.map(normalizeCategory),
       sections: {
         trending: data.sections.trending.map(normalizeProduct),
@@ -49,22 +80,33 @@ export const productService = {
         personalized: data.sections.personalized.map(normalizeProduct),
         under500: data.sections.under500.map(normalizeProduct),
       },
+      explore: data.explore
+        ? {
+            ...data.explore,
+            items: data.explore.items.map(normalizeProduct),
+          }
+        : undefined,
     };
+    return setClientCached(cacheKey, normalized);
   },
 
   async getProductBySlugOrId(
     slugOrId: string,
     signal?: AbortSignal
   ): Promise<ProductDetailResponse> {
+    const cacheKey = `product:${slugOrId}`;
+    const hit = getClientCached<ProductDetailResponse>(cacheKey);
+    if (hit) return hit;
+
     const data = await apiGet<ProductDetailResponse>(
       `/api/v1/products/${encodeURIComponent(slugOrId)}`,
       signal
     );
-    return {
+    return setClientCached(cacheKey, {
       product: normalizeProduct(data.product),
       related: data.related.map(normalizeProduct),
       alsoBought: data.alsoBought.map(normalizeProduct),
-    };
+    });
   },
 
   async queryProducts(
@@ -101,14 +143,19 @@ export const productService = {
     params.set('page', String(filters.page ?? 1));
     params.set('limit', String(filters.limit ?? 12));
 
+    const queryString = params.toString();
+    const cacheKey = `products:${queryString}`;
+    const hit = getClientCached<PaginatedResult<Product>>(cacheKey);
+    if (hit) return hit;
+
     const data = await apiGet<PaginatedResult<Product>>(
-      `/api/v1/products?${params.toString()}`,
+      `/api/v1/products?${queryString}`,
       signal
     );
-    return {
+    return setClientCached(cacheKey, {
       ...data,
       items: data.items.map(normalizeProduct),
-    };
+    });
   },
 
   async searchSuggestions(

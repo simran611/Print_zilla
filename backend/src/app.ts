@@ -1,3 +1,4 @@
+import compress from '@fastify/compress';
 import cors from '@fastify/cors';
 import helmet from '@fastify/helmet';
 import Fastify, { type FastifyInstance } from 'fastify';
@@ -41,6 +42,10 @@ export async function buildApp(options: BuildAppOptions): Promise<{
     logger: buildLoggerConfig(env, options.logger !== false),
   });
 
+  await app.register(compress, {
+    global: true,
+    threshold: 1024,
+  });
   await app.register(helmet, {
     crossOriginResourcePolicy: { policy: 'cross-origin' },
   });

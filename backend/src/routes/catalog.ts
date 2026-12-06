@@ -17,6 +17,12 @@ import {
   recoverMissingProductImage,
 } from '../services/imageCacheService.js';
 import { isSafeExternalHttpUrl } from '../services/pipelineGuard.js';
+import {
+  invalidateAllCatalogCaches,
+  MediaByteCache,
+  registerCatalogCache,
+  TtlLruCache,
+} from '../utils/responseCache.js';
 
 const queryProductsSchema = z.object({
   q: z.string().optional(),
@@ -38,16 +44,62 @@ const queryProductsSchema = z.object({
   limit: z.coerce.number().int().min(1).max(48).optional().default(12),
 });
 
+const PRODUCT_SERIALIZE_INCLUDE = {
+  category: {
+    select: {
+      id: true,
+      slug: true,
+      name: true,
+    },
+  },
+  images: {
+    where: { deletedAt: null },
+    select: {
+      id: true,
+      sourceUrl: true,
+      cdnUrl: true,
+      cacheStatus: true,
+      rightsStatus: true,
+      sortOrder: true,
+      isPrimary: true,
+    },
+  },
+  variants: {
+    select: {
+      sku: true,
+      sizeLabel: true,
+      colorName: true,
+      colorHex: true,
+      material: true,
+      sellingPricePaise: true,
+      priceDeltaPaise: true,
+      estimatedFilamentG: true,
+      estimatedPrintTimeMin: true,
+      inStock: true,
+      stockCount: true,
+    },
+  },
+  makerworldRef: {
+    select: {
+      providerSource: true,
+      creatorName: true,
+      creatorUrl: true,
+      designTitle: true,
+      makerworldUrl: true,
+      licenseType: true,
+      canonicalLicenseName: true,
+      licenseDeedUrl: true,
+      estimatedFilamentG: true,
+      estimatedPrintTimeMin: true,
+    },
+  },
+} satisfies Prisma.ProductInclude;
+
 type ProductWithRelations = Prisma.ProductGetPayload<{
-  include: {
-    category: true;
-    images: true;
-    variants: true;
-    makerworldRef: true;
-  };
+  include: typeof PRODUCT_SERIALIZE_INCLUDE;
 }>;
 
-function serializeProduct(p: ProductWithRelations) {
+function serializeProduct(p: ProductWithRelations, compact = false) {
   const approvedImages = p.images.filter(
     (img) =>
       img.rightsStatus === 'VERIFIED' ||
@@ -109,10 +161,10 @@ function serializeProduct(p: ProductWithRelations) {
     slug: p.slug,
     name: p.name,
     shortDescription: p.shortDescription,
-    description: p.description,
+    description: compact ? p.shortDescription : p.description,
     categoryId: p.category.slug,
     categoryName: p.category.name,
-    images: imageUrls,
+    images: compact ? imageUrls.slice(0, 2) : imageUrls,
     originalPrice: Math.round(p.mrpPaise / 100),
     price: Math.round(p.sellingPricePaise / 100),
     pricePerGramInr: 5,
@@ -203,6 +255,9 @@ function serializeProduct(p: ProductWithRelations) {
   };
 }
 
+const serializeCompactProduct = (p: ProductWithRelations) => serializeProduct(p, true);
+const serializeFullProduct = (p: ProductWithRelations) => serializeProduct(p, false);
+
 function publishedWhereClause(): Prisma.ProductWhereInput {
   return {
     publishStatus: 'PUBLISHED',
@@ -273,7 +328,7 @@ async function resolveBestCategoryThumbnails(
           { reviewCount: 'desc' },
           { createdAt: 'desc' },
         ],
-        take: 25,
+        take: 10,
         select: {
           name: true,
           images: {
@@ -797,6 +852,7 @@ async function syncMissingSearchResults(
   const syncBatch = Promise.allSettled(tasks);
   const timeout = new Promise<null>((resolve) => setTimeout(() => resolve(null), 16_000));
   await Promise.race([syncBatch, timeout]);
+  invalidateAllCatalogCaches();
   return true;
 }
 
@@ -805,60 +861,99 @@ export async function registerCatalogRoutes(
   prisma: PrismaClient,
   options?: { mediaProvider?: IMakerWorldProvider; env?: AppEnv }
 ) {
-  app.get('/api/v1/categories', async () => {
-    const categories = await prisma.category.findMany({
-      where: { isActive: true, deletedAt: null },
-      orderBy: { displayOrder: 'asc' },
-      include: {
-        _count: {
-          select: {
-            products: {
-              where: publishedWhereClause(),
+  const isTestEnv = options?.env?.NODE_ENV === 'test';
+  const catalogCache = new TtlLruCache(250);
+  const mediaCache = new MediaByteCache();
+  if (!isTestEnv) {
+    registerCatalogCache(catalogCache);
+  }
+
+  const cachedCompute = async <T>(
+    key: string,
+    ttlMs: number,
+    compute: () => Promise<T>,
+    shouldCache?: (val: T) => boolean
+  ): Promise<T> => {
+    if (isTestEnv) {
+      return compute();
+    }
+    return catalogCache.getOrCompute(key, ttlMs, compute, shouldCache);
+  };
+
+  app.get('/api/v1/categories', async (_request, reply) => {
+    reply.header('Cache-Control', 'public, max-age=30, stale-while-revalidate=120');
+    return cachedCompute('categories:all', 60_000, async () => {
+      const categories = await prisma.category.findMany({
+        where: { isActive: true, deletedAt: null },
+        orderBy: { displayOrder: 'asc' },
+        include: {
+          _count: {
+            select: {
+              products: {
+                where: publishedWhereClause(),
+              },
             },
           },
         },
-      },
+      });
+
+      const bestThumbnails = await resolveBestCategoryThumbnails(prisma, categories);
+
+      return {
+        items: categories.map((c) => ({
+          id: c.slug,
+          slug: c.slug,
+          name: c.name,
+          description: c.description ?? '',
+          image: bestThumbnails.get(c.id) ?? resolveCategoryImage(c.slug, c.imageUrl),
+          itemCount: c._count.products,
+          featured: true,
+        })),
+      };
     });
-
-    const bestThumbnails = await resolveBestCategoryThumbnails(prisma, categories);
-
-    return {
-      items: categories.map((c) => ({
-        id: c.slug,
-        slug: c.slug,
-        name: c.name,
-        description: c.description ?? '',
-        image: bestThumbnails.get(c.id) ?? resolveCategoryImage(c.slug, c.imageUrl),
-        itemCount: c._count.products,
-        featured: true,
-      })),
-    };
   });
 
-  app.get('/api/v1/home', async () => {
-    const categories = await prisma.category.findMany({
-      where: { isActive: true, deletedAt: null },
-      orderBy: { displayOrder: 'asc' },
-      include: {
-        _count: {
-          select: {
-            products: { where: publishedWhereClause() },
+  app.get('/api/v1/home', async (_request, reply) => {
+    reply.header('Cache-Control', 'public, max-age=30, stale-while-revalidate=120');
+    return cachedCompute('home:v2', 60_000, async () => {
+      const categories = await prisma.category.findMany({
+        where: { isActive: true, deletedAt: null },
+        orderBy: { displayOrder: 'asc' },
+        include: {
+          _count: {
+            select: {
+              products: { where: publishedWhereClause() },
+            },
           },
         },
-      },
-    });
+      });
 
-    const baseInclude = {
-      category: true,
-      images: true,
-      variants: true,
-      makerworldRef: true,
-    } as const;
+      const baseWhere = publishedWhereClause();
+      const makerworldExploreWhere: Prisma.ProductWhereInput = {
+        AND: [
+          baseWhere,
+          {
+            makerworldRef: {
+              OR: [
+                { providerSource: { in: ['fetchlayer', 'apish'] } },
+                { makerworldUrl: { contains: 'makerworld.com', mode: 'insensitive' } },
+              ],
+            },
+          },
+        ],
+      };
 
-    const baseWhere = publishedWhereClause();
-
-    const [bestThumbnails, trending, bestsellers, newArrivals, personalized, under500] =
-      await Promise.all([
+      const [
+        bestThumbnails,
+        trending,
+        bestsellers,
+        newArrivals,
+        personalized,
+        under500,
+        totalExplore,
+        exploreMakerWorld,
+        exploreGeneral,
+      ] = await Promise.all([
         resolveBestCategoryThumbnails(prisma, categories),
         prisma.product.findMany({
           where: { AND: [baseWhere, { isFeaturedTrending: true }] },
@@ -869,7 +964,7 @@ export async function registerCatalogRoutes(
             { id: 'asc' },
           ],
           take: 8,
-          include: baseInclude,
+          include: PRODUCT_SERIALIZE_INCLUDE,
         }),
         prisma.product.findMany({
           where: { AND: [baseWhere, { isBestseller: true }] },
@@ -880,13 +975,13 @@ export async function registerCatalogRoutes(
             { id: 'asc' },
           ],
           take: 8,
-          include: baseInclude,
+          include: PRODUCT_SERIALIZE_INCLUDE,
         }),
         prisma.product.findMany({
           where: { AND: [baseWhere, { isNewArrival: true }] },
           orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
           take: 8,
-          include: baseInclude,
+          include: PRODUCT_SERIALIZE_INCLUDE,
         }),
         prisma.product.findMany({
           where: { AND: [baseWhere, { isCustomizable: true }] },
@@ -897,38 +992,71 @@ export async function registerCatalogRoutes(
             { id: 'asc' },
           ],
           take: 8,
-          include: baseInclude,
+          include: PRODUCT_SERIALIZE_INCLUDE,
         }),
         prisma.product.findMany({
           where: { AND: [baseWhere, { sellingPricePaise: { lte: 50000 } }] },
           orderBy: [{ sellingPricePaise: 'asc' }, { externalPrintsCount: 'desc' }, { id: 'asc' }],
           take: 8,
-          include: baseInclude,
+          include: PRODUCT_SERIALIZE_INCLUDE,
+        }),
+        prisma.product.count({ where: baseWhere }),
+        prisma.product.findMany({
+          where: makerworldExploreWhere,
+          orderBy: [{ externalPrintsCount: 'desc' }, { reviewCount: 'desc' }, { id: 'asc' }],
+          take: 24,
+          include: PRODUCT_SERIALIZE_INCLUDE,
+        }),
+        prisma.product.findMany({
+          where: baseWhere,
+          orderBy: [{ externalPrintsCount: 'desc' }, { reviewCount: 'desc' }, { id: 'asc' }],
+          take: 36,
+          include: PRODUCT_SERIALIZE_INCLUDE,
         }),
       ]);
 
-    return {
-      categories: categories.map((c) => ({
-        id: c.slug,
-        slug: c.slug,
-        name: c.name,
-        description: c.description ?? '',
-        image: bestThumbnails.get(c.id) ?? resolveCategoryImage(c.slug, c.imageUrl),
-        itemCount: c._count.products,
-        featured: true,
-      })),
-      sections: {
-        trending: trending.map(serializeProduct),
-        bestsellers: bestsellers.map(serializeProduct),
-        newArrivals: newArrivals.map(serializeProduct),
-        personalized: personalized.map(serializeProduct),
-        under500: under500.map(serializeProduct),
-      },
-    };
+      const exploreMap = new Map<string, ProductWithRelations>();
+      for (const item of [...exploreMakerWorld, ...exploreGeneral]) {
+        exploreMap.set(item.id, item);
+      }
+      const exploreTop = [...exploreMap.values()]
+        .sort((a, b) => scoreCollectorFigureQuality(b) - scoreCollectorFigureQuality(a))
+        .slice(0, 24);
+
+      return {
+        categories: categories.map((c) => ({
+          id: c.slug,
+          slug: c.slug,
+          name: c.name,
+          description: c.description ?? '',
+          image: bestThumbnails.get(c.id) ?? resolveCategoryImage(c.slug, c.imageUrl),
+          itemCount: c._count.products,
+          featured: true,
+        })),
+        sections: {
+          trending: trending.map(serializeCompactProduct),
+          bestsellers: bestsellers.map(serializeCompactProduct),
+          newArrivals: newArrivals.map(serializeCompactProduct),
+          personalized: personalized.map(serializeCompactProduct),
+          under500: under500.map(serializeCompactProduct),
+        },
+        explore: {
+          items: exploreTop.map(serializeCompactProduct),
+          total: totalExplore,
+          page: 1,
+          totalPages: Math.max(1, Math.ceil(totalExplore / 24)),
+          hasMore: 24 < totalExplore,
+        },
+      };
+    });
   });
 
-  app.get('/api/v1/products', async (request) => {
+  app.get('/api/v1/products', async (request, reply) => {
     const query = queryProductsSchema.parse(request.query);
+    reply.header('Cache-Control', 'public, max-age=25, stale-while-revalidate=90');
+
+    const cacheKey = `products:${JSON.stringify(query)}`;
+    return cachedCompute(cacheKey, 45_000, async () => {
     const andFilters: Prisma.ProductWhereInput[] = [publishedWhereClause()];
 
     let searchContext: SearchFilterContext | null = null;
@@ -1058,7 +1186,7 @@ export async function registerCatalogRoutes(
 
     const loadProductsPage = async () => {
       if (usePrioritizedPopular && skip + query.limit <= 240) {
-        const poolTake = Math.min(240, Math.max(96, query.page * query.limit * 2));
+        const poolTake = Math.min(120, Math.max(48, query.page * query.limit + 24));
         const makerworldWhere: Prisma.ProductWhereInput = {
           AND: [
             where,
@@ -1078,24 +1206,14 @@ export async function registerCatalogRoutes(
           prisma.product.findMany({
             where: makerworldWhere,
             orderBy,
-            take: Math.min(120, poolTake),
-            include: {
-              category: true,
-              images: true,
-              variants: true,
-              makerworldRef: true,
-            },
+            take: Math.min(48, poolTake),
+            include: PRODUCT_SERIALIZE_INCLUDE,
           }),
           prisma.product.findMany({
             where,
             orderBy,
             take: poolTake,
-            include: {
-              category: true,
-              images: true,
-              variants: true,
-              makerworldRef: true,
-            },
+            include: PRODUCT_SERIALIZE_INCLUDE,
           }),
         ]);
 
@@ -1119,12 +1237,7 @@ export async function registerCatalogRoutes(
           orderBy,
           skip,
           take: query.limit,
-          include: {
-            category: true,
-            images: true,
-            variants: true,
-            makerworldRef: true,
-          },
+          include: PRODUCT_SERIALIZE_INCLUDE,
         }),
       ]);
     };
@@ -1150,135 +1263,136 @@ export async function registerCatalogRoutes(
     const totalPages = Math.max(1, Math.ceil(total / query.limit));
 
     return {
-      items: records.map(serializeProduct),
+      items: records.map(serializeCompactProduct),
       total,
       page: query.page,
       totalPages,
       hasMore: query.page * query.limit < total,
     };
+    });
   });
 
-  app.get('/api/v1/products/suggestions', async (request) => {
+  app.get('/api/v1/products/suggestions', async (request, reply) => {
     const { q } = z.object({ q: z.string().optional().default('') }).parse(request.query);
     const term = q.trim();
     if (!term) {
       return { products: [], categories: [] };
     }
 
-    const searchContext = buildSearchFilter(term);
+    reply.header('Cache-Control', 'public, max-age=30, stale-while-revalidate=90');
+    return cachedCompute(`suggestions:${term.toLowerCase()}`, 45_000, async () => {
+      const searchContext = buildSearchFilter(term);
 
-    const [candidateProducts, categories] = await Promise.all([
-      prisma.product.findMany({
-        where: {
-          AND: [publishedWhereClause(), searchContext.whereClause],
-        },
-        take: 24,
-        orderBy: [{ externalPrintsCount: 'desc' }, { reviewCount: 'desc' }],
-        include: {
-          category: true,
-          images: true,
-          variants: true,
-          makerworldRef: true,
-        },
-      }),
-      prisma.category.findMany({
-        where: {
-          isActive: true,
-          OR: [
-            { name: { contains: term, mode: 'insensitive' } },
-            { description: { contains: term, mode: 'insensitive' } },
-          ],
-        },
-        take: 4,
-      }),
-    ]);
+      const [candidateProducts, categories] = await Promise.all([
+        prisma.product.findMany({
+          where: {
+            AND: [publishedWhereClause(), searchContext.whereClause],
+          },
+          take: 24,
+          orderBy: [{ externalPrintsCount: 'desc' }, { reviewCount: 'desc' }],
+          include: PRODUCT_SERIALIZE_INCLUDE,
+        }),
+        prisma.category.findMany({
+          where: {
+            isActive: true,
+            OR: [
+              { name: { contains: term, mode: 'insensitive' } },
+              { description: { contains: term, mode: 'insensitive' } },
+            ],
+          },
+          take: 4,
+        }),
+      ]);
 
-    const products = [...candidateProducts]
-      .sort((a, b) => scoreSearchResult(b, searchContext) - scoreSearchResult(a, searchContext))
-      .slice(0, 6);
+      const products = [...candidateProducts]
+        .sort((a, b) => scoreSearchResult(b, searchContext) - scoreSearchResult(a, searchContext))
+        .slice(0, 6);
 
-    return {
-      products: products.map(serializeProduct),
-      categories: categories.map((c) => ({
-        id: c.slug,
-        slug: c.slug,
-        name: c.name,
-        description: c.description ?? '',
-        image: resolveCategoryImage(c.slug, c.imageUrl),
-        itemCount: 0,
-      })),
-    };
+      return {
+        products: products.map(serializeCompactProduct),
+        categories: categories.map((c) => ({
+          id: c.slug,
+          slug: c.slug,
+          name: c.name,
+          description: c.description ?? '',
+          image: resolveCategoryImage(c.slug, c.imageUrl),
+          itemCount: 0,
+        })),
+      };
+    });
   });
 
-  app.get('/api/v1/products/:slugOrId', async (request) => {
+  app.get('/api/v1/products/:slugOrId', async (request, reply) => {
     const { slugOrId } = z.object({ slugOrId: z.string().min(1) }).parse(request.params);
+    reply.header('Cache-Control', 'public, max-age=60, stale-while-revalidate=180');
 
-    const isUuid =
-      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
-        slugOrId
-      );
+    return cachedCompute(`product:${slugOrId}`, 60_000, async () => {
+      const isUuid =
+        /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+          slugOrId
+        );
 
-    const product = await prisma.product.findFirst({
-      where: {
-        AND: [
-          publishedWhereClause(),
-          isUuid ? { OR: [{ slug: slugOrId }, { id: slugOrId }] } : { slug: slugOrId },
-        ],
-      },
-      include: {
-        category: true,
-        images: true,
-        variants: true,
-        makerworldRef: true,
-      },
+      const product = await prisma.product.findFirst({
+        where: {
+          AND: [
+            publishedWhereClause(),
+            isUuid ? { OR: [{ slug: slugOrId }, { id: slugOrId }] } : { slug: slugOrId },
+          ],
+        },
+        include: PRODUCT_SERIALIZE_INCLUDE,
+      });
+
+      if (!product) {
+        throw new AppError('Product not found', 404, 'PRODUCT_NOT_FOUND');
+      }
+
+      const [related, alsoBought] = await Promise.all([
+        prisma.product.findMany({
+          where: {
+            AND: [
+              publishedWhereClause(),
+              { id: { not: product.id }, categoryId: product.categoryId },
+            ],
+          },
+          take: 4,
+          include: PRODUCT_SERIALIZE_INCLUDE,
+        }),
+        prisma.product.findMany({
+          where: {
+            AND: [
+              publishedWhereClause(),
+              { id: { not: product.id }, isBestseller: true },
+            ],
+          },
+          take: 4,
+          include: PRODUCT_SERIALIZE_INCLUDE,
+        }),
+      ]);
+
+      return {
+        product: serializeFullProduct(product),
+        related: related.map(serializeCompactProduct),
+        alsoBought: alsoBought.map(serializeCompactProduct),
+      };
     });
-
-    if (!product) {
-      throw new AppError('Product not found', 404, 'PRODUCT_NOT_FOUND');
-    }
-
-    const [related, alsoBought] = await Promise.all([
-      prisma.product.findMany({
-        where: {
-          AND: [
-            publishedWhereClause(),
-            { id: { not: product.id }, categoryId: product.categoryId },
-          ],
-        },
-        take: 4,
-        include: {
-          category: true,
-          images: true,
-          variants: true,
-          makerworldRef: true,
-        },
-      }),
-      prisma.product.findMany({
-        where: {
-          AND: [
-            publishedWhereClause(),
-            { id: { not: product.id }, isBestseller: true },
-          ],
-        },
-        take: 4,
-        include: {
-          category: true,
-          images: true,
-          variants: true,
-          makerworldRef: true,
-        },
-      }),
-    ]);
-
-    return {
-      product: serializeProduct(product),
-      related: related.map(serializeProduct),
-      alsoBought: alsoBought.map(serializeProduct),
-    };
   });
 
   app.get('/api/v1/media/:imageId', async (request, reply) => {
     const { imageId } = z.object({ imageId: z.string().uuid() }).parse(request.params);
+
+    const cachedMedia = isTestEnv ? undefined : mediaCache.get(imageId);
+    if (cachedMedia) {
+      if (request.headers['if-none-match'] === cachedMedia.etag) {
+        return reply.code(304).send();
+      }
+      return reply
+        .header('Content-Type', cachedMedia.mime)
+        .header('ETag', cachedMedia.etag)
+        .header('Cross-Origin-Resource-Policy', 'cross-origin')
+        .header('Cache-Control', 'public, max-age=604800, stale-while-revalidate=86400, immutable')
+        .send(cachedMedia.bytes);
+    }
+
     const img = await prisma.productImage.findUnique({ where: { id: imageId } });
     if (!img) {
       throw new AppError('Image not found', 404, 'IMAGE_NOT_FOUND');
@@ -1296,15 +1410,27 @@ export async function registerCatalogRoutes(
       );
     }
 
+    const sendWithCache = (bytes: Buffer, mime: string) => {
+      const etag = `"pz-${imageId}-${bytes.byteLength}"`;
+      if (!isTestEnv) {
+        mediaCache.set(imageId, { bytes, mime, etag });
+      }
+      if (request.headers['if-none-match'] === etag) {
+        return reply.code(304).send();
+      }
+      return reply
+        .header('Content-Type', mime)
+        .header('ETag', etag)
+        .header('Cross-Origin-Resource-Policy', 'cross-origin')
+        .header('Cache-Control', 'public, max-age=604800, stale-while-revalidate=86400, immutable')
+        .send(bytes);
+    };
+
     if (img.cacheStatus === 'CACHED' && img.cachedStorageKey) {
       const filePath = path.join(getImageStorageDir(), img.cachedStorageKey);
       try {
         const bytes = await fs.readFile(filePath);
-        return reply
-          .header('Content-Type', mimeFromStorageKey(img.cachedStorageKey))
-          .header('Cross-Origin-Resource-Policy', 'cross-origin')
-          .header('Cache-Control', 'public, max-age=86400')
-          .send(bytes);
+        return sendWithCache(bytes, mimeFromStorageKey(img.cachedStorageKey));
       } catch (err) {
         if (!img.sourceUrl || !isSafeExternalHttpUrl(img.sourceUrl)) {
           request.log.warn({ err, imageId, filePath }, 'Cached image file missing or unreadable');
@@ -1321,11 +1447,7 @@ export async function registerCatalogRoutes(
           sourceUrl: img.sourceUrl,
           provider: options?.mediaProvider,
         });
-        return reply
-          .header('Content-Type', recovered.mime)
-          .header('Cross-Origin-Resource-Policy', 'cross-origin')
-          .header('Cache-Control', 'public, max-age=86400')
-          .send(recovered.bytes);
+        return sendWithCache(recovered.bytes, recovered.mime);
       } catch (recoverErr) {
         request.log.warn(
           { err: recoverErr, imageId, sourceUrl: img.sourceUrl },

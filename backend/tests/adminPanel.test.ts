@@ -8,6 +8,7 @@ import { parseEnv } from '../src/config/env.js';
 import { CustomSiteCatalogProvider } from '../src/integrations/customSite/customSite.provider.js';
 import { PrintablesCatalogProvider } from '../src/integrations/printables/printables.provider.js';
 import { resolveStoreCategory } from '../src/services/categoryMapper.js';
+import { MediaByteCache, TtlLruCache } from '../src/utils/responseCache.js';
 
 const testEnv = parseEnv({
   NODE_ENV: 'test',
@@ -517,5 +518,27 @@ describe('Admin Panel APIs, STL Print-File Download & Multi-Site Sync', () => {
       'Sketchfab Voronoi Lamp',
     ]);
     await app.close();
+  });
+
+  it('coalesces 100 concurrent cache misses into one compute call and evicts oversized media RAM entries cleanly', async () => {
+    const cache = new TtlLruCache<{ ok: boolean }>(10);
+    let computeCount = 0;
+    const compute = async () => {
+      computeCount += 1;
+      await new Promise((r) => setTimeout(r, 15));
+      return { ok: true };
+    };
+
+    const batch = await Promise.all(
+      Array.from({ length: 100 }, () => cache.getOrCompute('home:v2', 10_000, compute))
+    );
+    expect(computeCount).toBe(1);
+    expect(batch.every((x) => x.ok)).toBe(true);
+
+    const media = new MediaByteCache(10, 5, 6);
+    media.set('img-1', { bytes: Buffer.alloc(6), mime: 'image/jpeg', etag: '"1"' });
+    media.set('img-2', { bytes: Buffer.alloc(6), mime: 'image/jpeg', etag: '"2"' });
+    expect(media.get('img-1')).toBeUndefined();
+    expect(media.get('img-2')?.etag).toBe('"2"');
   });
 });

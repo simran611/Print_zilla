@@ -30,10 +30,13 @@ export const HomePage: React.FC = () => {
     setLoading(true);
     setError(null);
     try {
-      const [data, prodPage] = await Promise.all([
-        productService.getHomeData(signal),
-        productService.queryProducts({ limit: 24, page: 1, sort: 'popular' }, signal),
-      ]);
+      const data = await productService.getHomeData(signal);
+      if (signal?.aborted) return;
+
+      const prodPage =
+        data.explore ??
+        (await productService.queryProducts({ limit: 24, page: 1, sort: 'popular' }, signal));
+
       if (!signal?.aborted) {
         setHomeData(data);
         setExploreProducts(prodPage.items);
