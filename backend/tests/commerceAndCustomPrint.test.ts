@@ -63,16 +63,19 @@ describe('Full E-Commerce Backend: Soft Deletes, Login Gating, Phone OTP, 6-Mont
       where: { publishStatus: 'PUBLISHED', deletedAt: null },
     });
 
-    // 1. Users CAN browse products without login, CANNOT add to cart / order / custom quote without login
+    // 1. Users CAN browse products & manage a guest cart without login, while custom quote & checkout still require login
     const browseRes = await app.inject({ method: 'GET', url: '/api/v1/products?limit=2' });
     expect(browseRes.statusCode).toBe(200);
 
-    const anonCartRes = await app.inject({
+    const guestToken = `guest-${Date.now()}-test`;
+    const guestCartRes = await app.inject({
       method: 'POST',
       url: '/api/v1/cart/items',
+      headers: { 'x-guest-token': guestToken },
       payload: { productId: sampleProduct.id, quantity: 1 },
     });
-    expect(anonCartRes.statusCode).toBe(401);
+    expect(guestCartRes.statusCode).toBe(201);
+    expect(guestCartRes.json().summary.itemCount).toBe(1);
 
     const anonQuoteRes = await app.inject({
       method: 'POST',
@@ -171,12 +174,21 @@ describe('Full E-Commerce Backend: Soft Deletes, Login Gating, Phone OTP, 6-Mont
     });
     const homeAddressId = addrRes2.json().address.id;
 
-    // 4. Add item to cart, verify notifications & place order
+    // 4. Merge guest cart into authenticated user cart, add item, verify notifications & place order
+    const mergeRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/cart/merge',
+      headers: { authorization: `Bearer ${token}`, 'x-guest-token': guestToken },
+      payload: {},
+    });
+    expect(mergeRes.statusCode).toBe(200);
+    expect(mergeRes.json().summary.itemCount).toBe(1);
+
     const cartAddRes = await app.inject({
       method: 'POST',
       url: '/api/v1/cart/items',
       headers: { authorization: `Bearer ${token}` },
-      payload: { productId: sampleProduct.id, quantity: 2 },
+      payload: { productId: sampleProduct.id, quantity: 1 },
     });
     expect(cartAddRes.statusCode).toBe(201);
     expect(cartAddRes.json().summary.itemCount).toBe(2);

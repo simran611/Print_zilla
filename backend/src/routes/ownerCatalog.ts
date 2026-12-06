@@ -89,9 +89,13 @@ export async function registerOwnerCatalogRoutes(
           thumbnailUrl: readyImg?.cdnUrl ?? readyImg?.sourceUrl ?? null,
           makerworldModelId: p.makerworldRef?.makerworldModelId ?? null,
           makerworldUrl: p.makerworldRef?.makerworldUrl ?? null,
+          providerSource: p.makerworldRef?.providerSource ?? 'studio',
           creatorName: p.makerworldRef?.creatorName ?? null,
           licenseType: p.makerworldRef?.licenseType ?? null,
           syncStatus: p.makerworldRef?.syncStatus ?? null,
+          printFileName: p.printFileName ?? null,
+          printFileUrl: p.printFileUrl ?? null,
+          hasLocalPrintFile: Boolean(p.printFileStorageKey),
         };
       }),
     };

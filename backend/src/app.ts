@@ -10,6 +10,7 @@ import { createRedisClient } from './db/redis.js';
 import { createCatalogProviders } from './integrations/makerworld/providerFactory.js';
 import { globalErrorHandler } from './middleware/errorHandler.js';
 import { registerAddressRoutes } from './routes/addresses.js';
+import { registerAdminRoutes } from './routes/admin.js';
 import { registerAuthRoutes } from './routes/auth.js';
 import { registerCartRoutes } from './routes/cart.js';
 import { registerCatalogRoutes } from './routes/catalog.js';
@@ -100,6 +101,7 @@ export async function buildApp(options: BuildAppOptions): Promise<{
     jwtSecret: env.AUTH_JWT_SECRET,
     vapid,
   });
+  await registerAdminRoutes(app, prisma, env);
 
   return { app, prisma, redis };
 }

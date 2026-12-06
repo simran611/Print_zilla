@@ -385,6 +385,8 @@ export async function runMakerWorldSync(params: {
             ratingAvg: enriched.ratingAvg,
             reviewCount: 0,
             externalPrintsCount: enriched.printsCount,
+            printFileName: enriched.printFileName ?? null,
+            printFileUrl: enriched.printFileUrl ?? null,
             tags: enriched.tags.slice(0, 15),
           },
           update: {
@@ -410,6 +412,8 @@ export async function runMakerWorldSync(params: {
             isBestseller: enriched.printsCount >= 100 || enriched.downloadsCount >= 1000,
             ratingAvg: enriched.ratingAvg,
             externalPrintsCount: enriched.printsCount,
+            ...(enriched.printFileName ? { printFileName: enriched.printFileName } : {}),
+            ...(enriched.printFileUrl ? { printFileUrl: enriched.printFileUrl } : {}),
             tags: enriched.tags.slice(0, 15),
           },
         });

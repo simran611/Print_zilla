@@ -3,6 +3,7 @@ import { ErrorState } from './components/common/EmptyState';
 import { Layout } from './components/layout/Layout';
 import { StoreProvider } from './context/StoreContext';
 import { AccountPage } from './pages/AccountPage';
+import { AdminPage } from './pages/AdminPage';
 import { CartPage } from './pages/CartPage';
 import { CheckoutPage } from './pages/CheckoutPage';
 import { CustomPrintPage } from './pages/CustomPrintPage';
@@ -30,6 +31,7 @@ export function App() {
             <Route path="/wishlist" element={<WishlistPage />} />
             <Route path="/account" element={<AccountPage defaultTab="orders" />} />
             <Route path="/manage" element={<ManageCatalogPage />} />
+            <Route path="/admin" element={<AdminPage />} />
             <Route path="/track-order" element={<AccountPage defaultTab="track" />} />
             <Route path="/info/:topic" element={<StaticInfoPage />} />
             <Route

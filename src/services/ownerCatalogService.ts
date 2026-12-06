@@ -13,9 +13,13 @@ export interface OwnerCatalogItem {
   thumbnailUrl: string | null;
   makerworldModelId: string | null;
   makerworldUrl: string | null;
+  providerSource?: string | null;
   creatorName: string | null;
   licenseType: string | null;
   syncStatus: string | null;
+  printFileName?: string | null;
+  printFileUrl?: string | null;
+  hasLocalPrintFile?: boolean;
 }
 
 export const ownerCatalogService = {

@@ -260,6 +260,9 @@ model Product {
   compatibleMaterials String[]             @default([]) @map("compatible_materials")
   plateCount          Int                  @default(1) @map("plate_count")
   filamentColorCount  Int                  @default(1) @map("filament_color_count")
+  printFileName       String?              @map("print_file_name") @db.VarChar(255)
+  printFileStorageKey String?              @map("print_file_storage_key") @db.Text
+  printFileUrl        String?              @map("print_file_url") @db.Text
   tags                String[]             @default([])
   deletedAt           DateTime?            @map("deleted_at")
   createdAt           DateTime             @default(now()) @map("created_at")
@@ -461,6 +464,8 @@ model OrderItem {
   makerworldModelIdSnapshot   String? @map("makerworld_model_id_snapshot") @db.VarChar(128)
   makerworldUrlSnapshot       String? @map("makerworld_url_snapshot") @db.Text
   makerworldProfileIdSnapshot String? @map("makerworld_profile_id_snapshot") @db.VarChar(128)
+  printFileNameSnapshot       String? @map("print_file_name_snapshot") @db.VarChar(255)
+  printFileUrlSnapshot        String? @map("print_file_url_snapshot") @db.Text
 
   order   Order           @relation(fields: [orderId], references: [id], onDelete: Cascade)
   product Product?        @relation(fields: [productId], references: [id], onDelete: SetNull)
@@ -523,6 +528,21 @@ model CatalogSyncLog {
 
   @@index([provider, startedAt])
   @@map("catalog_sync_logs")
+}
+
+model SyncSource {
+  id           String    @id @default(uuid()) @db.Uuid
+  name         String    @db.VarChar(120)
+  providerType String    @map("provider_type") @db.VarChar(64)
+  baseUrl      String?   @map("base_url") @db.Text
+  defaultQuery String    @default("3d print") @map("default_query") @db.VarChar(200)
+  isEnabled    Boolean   @default(true) @map("is_enabled")
+  lastSyncedAt DateTime? @map("last_synced_at")
+  lastSyncNote String?   @map("last_sync_note") @db.Text
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
+
+  @@map("sync_sources")
 }
 
 model CustomPrintQuote {

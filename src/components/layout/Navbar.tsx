@@ -71,6 +71,9 @@ export const Navbar: React.FC = () => {
             <Link to="/custom-printing" className="hover:text-[#EAD28B] transition">
               Custom STL Quote
             </Link>
+            <Link to="/admin" className="text-[#EAD28B] hover:underline transition font-semibold">
+              Admin Panel
+            </Link>
           </div>
         </div>
       </div>

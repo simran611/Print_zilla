@@ -1,0 +1,1640 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ArrowLeft,
+  ArrowUpRight,
+  Box,
+  CheckCircle2,
+  Download,
+  ExternalLink,
+  FileCode2,
+  Globe,
+  Home,
+  Layers,
+  Package,
+  Plus,
+  Printer,
+  RefreshCw,
+  RotateCcw,
+  Search,
+  ShoppingBag,
+  Trash2,
+  Upload,
+  Users,
+} from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { useStore } from '../context/StoreContext';
+import {
+  adminService,
+  downloadAdminFile,
+  type AdminCustomQuote,
+  type AdminCustomer,
+  type AdminOrder,
+  type AdminOrderItem,
+  type AdminOverviewResponse,
+  type AdminSyncLog,
+  type AdminSyncSource,
+} from '../services/adminService';
+import { ownerCatalogService, type OwnerCatalogItem } from '../services/ownerCatalogService';
+import { formatINR } from '../utils/format';
+
+type AdminTab = 'home' | 'orders' | 'quotes' | 'products' | 'customers' | 'sync';
+type OrderFilterTab = 'ALL' | 'UNFULFILLED' | 'PAID' | 'PENDING_PAYMENT' | 'CANCELLED';
+
+function fileToBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result ?? ''));
+    reader.onerror = () => reject(new Error('Failed to read file'));
+    reader.readAsDataURL(file);
+  });
+}
+
+function formatDateTime(iso: string): string {
+  const d = new Date(iso);
+  return d.toLocaleString('en-IN', {
+    day: 'numeric',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
+function statusPillClass(status: string): string {
+  switch (status) {
+    case 'DELIVERED':
+    case 'PAID':
+    case 'COMPLETED':
+    case 'SUCCEEDED':
+      return 'bg-emerald-50 text-emerald-700 border-emerald-200';
+    case 'PRINTING':
+    case 'QUALITY_INSPECTION':
+    case 'SHIPPED':
+    case 'IN_PRODUCTION':
+      return 'bg-sky-50 text-sky-700 border-sky-200';
+    case 'CANCELLED':
+    case 'FAILED':
+      return 'bg-red-50 text-red-700 border-red-200';
+    default:
+      return 'bg-amber-50 text-amber-800 border-amber-200';
+  }
+}
+
+export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'home' }) => {
+  const { pushToast, isAuthenticated, openAuthModal, logout, user } = useStore();
+
+  const [tab, setTab] = useState<AdminTab>(initialTab);
+  const [globalSearch, setGlobalSearch] = useState('');
+  const searchInputRef = useRef<HTMLInputElement>(null);
+
+  const [overview, setOverview] = useState<AdminOverviewResponse | null>(null);
+  const [orders, setOrders] = useState<AdminOrder[]>([]);
+  const [orderFilter, setOrderFilter] = useState<OrderFilterTab>('ALL');
+  const [orderSearch, setOrderSearch] = useState('');
+  const [selectedOrder, setSelectedOrder] = useState<AdminOrder | null>(null);
+
+  const [quotes, setQuotes] = useState<AdminCustomQuote[]>([]);
+  const [products, setProducts] = useState<OwnerCatalogItem[]>([]);
+  const [productTab, setProductTab] = useState<'active' | 'removed'>('active');
+  const [customers, setCustomers] = useState<AdminCustomer[]>([]);
+  const [syncSources, setSyncSources] = useState<AdminSyncSource[]>([]);
+  const [syncLogs, setSyncLogs] = useState<AdminSyncLog[]>([]);
+
+  const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [busyKey, setBusyKey] = useState<string | null>(null);
+
+  // Order fulfillment editor state
+  const [nextStatus, setNextStatus] = useState('PRINTING');
+  const [courierName, setCourierName] = useState('');
+  const [trackingNumber, setTrackingNumber] = useState('');
+  const [statusNote, setStatusNote] = useState('');
+
+  // Sync trigger & add-website state
+  const [syncQueryBySource, setSyncQueryBySource] = useState<Record<string, string>>({});
+  const [newSiteName, setNewSiteName] = useState('');
+  const [newSiteUrl, setNewSiteUrl] = useState('');
+  const [newSiteQuery, setNewSiteQuery] = useState('3d print');
+
+  const loadAll = useCallback(async () => {
+    setLoading(true);
+    setErrorMsg(null);
+    try {
+      const [ov, ordList, quoteList, prodList, custList, syncData] = await Promise.all([
+        adminService.getOverview(),
+        adminService.listOrders(),
+        adminService.listCustomQuotes(),
+        ownerCatalogService.listProducts(),
+        adminService.listCustomers(),
+        adminService.getSyncSources(),
+      ]);
+      setOverview(ov);
+      setOrders(ordList);
+      setQuotes(quoteList);
+      setProducts(prodList);
+      setCustomers(custList);
+      setSyncSources(syncData.sources);
+      setSyncLogs(syncData.logs);
+      setSelectedOrder((prev) =>
+        prev ? ordList.find((o) => o.id === prev.id) ?? null : null
+      );
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to load admin data.');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadAll();
+  }, [loadAll]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  const openOrderDetail = (order: AdminOrder) => {
+    setSelectedOrder(order);
+    setNextStatus(order.status === 'ORDER_PLACED' ? 'PRINTING' : order.status);
+    setCourierName(order.courierName ?? '');
+    setTrackingNumber(order.trackingNumber ?? '');
+    setStatusNote('');
+    setTab('orders');
+  };
+
+  const handleUpdateOrder = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedOrder) return;
+    setBusyKey(`order-${selectedOrder.id}`);
+    try {
+      await adminService.updateOrderStatus(selectedOrder.id, {
+        status: nextStatus,
+        courierName: courierName.trim() || undefined,
+        trackingNumber: trackingNumber.trim() || undefined,
+        note: statusNote.trim() || undefined,
+      });
+      pushToast({
+        title: `Order ${selectedOrder.orderNumber} updated`,
+        description: `Status set to ${nextStatus.replace('_', ' ')}`,
+        variant: 'gold',
+      });
+      await loadAll();
+    } catch (err) {
+      pushToast({
+        title: 'Update failed',
+        description: err instanceof Error ? err.message : 'Unable to update order',
+        variant: 'error',
+      });
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const handleDownloadOrderStl = async (item: AdminOrderItem) => {
+    if (!item.printFileDownloadPath) {
+      if (item.makerworldUrl) {
+        window.open(item.makerworldUrl, '_blank', 'noopener,noreferrer');
+      }
+      return;
+    }
+    setBusyKey(`dl-${item.id}`);
+    try {
+      await downloadAdminFile(
+        item.printFileDownloadPath,
+        item.printFileName ?? `${item.name.replace(/\s+/g, '-').toLowerCase()}.stl`
+      );
+      pushToast({ title: 'Print file downloaded', description: item.printFileName ?? item.name, variant: 'gold' });
+    } catch (err) {
+      pushToast({
+        title: 'Download failed',
+        description: err instanceof Error ? err.message : 'Could not download file',
+        variant: 'error',
+      });
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const handleAttachProductPrintFile = async (productId: string, file: File) => {
+    setBusyKey(`upload-${productId}`);
+    try {
+      const dataBase64 = await fileToBase64(file);
+      await adminService.attachProductPrintFile(productId, {
+        fileName: file.name,
+        dataBase64,
+      });
+      pushToast({
+        title: '3D Print File Attached',
+        description: `${file.name} is now ready to download for all orders of this product.`,
+        variant: 'gold',
+      });
+      await loadAll();
+    } catch (err) {
+      pushToast({
+        title: 'Upload failed',
+        description: err instanceof Error ? err.message : 'Failed to attach STL/3MF file',
+        variant: 'error',
+      });
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const handleRunSync = async (source: AdminSyncSource) => {
+    const query = (syncQueryBySource[source.id] ?? source.defaultQuery ?? 'figurine').trim();
+    setBusyKey(`sync-${source.id}`);
+    try {
+      const res = await adminService.runSync({
+        providerType: source.providerType,
+        query,
+        limit: 8,
+        pages: 1,
+        sourceId: source.builtIn ? undefined : source.id,
+        feedUrl: !source.builtIn ? source.baseUrl ?? undefined : undefined,
+        siteName: !source.builtIn ? source.name : undefined,
+      });
+      pushToast({
+        title: `${source.name} Synced`,
+        description: `Fetched ${res.summary.modelsFetched} • Created ${res.summary.modelsCreated} • Published ${res.summary.modelsPublished}`,
+        variant: 'gold',
+      });
+      await loadAll();
+    } catch (err) {
+      pushToast({
+        title: `${source.name} Sync Error`,
+        description: err instanceof Error ? err.message : 'Sync failed',
+        variant: 'error',
+      });
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const handleAddWebsiteSource = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newSiteName.trim() || !newSiteUrl.trim()) return;
+    setBusyKey('add-source');
+    try {
+      await adminService.addSyncSource({
+        name: newSiteName.trim(),
+        providerType: 'custom_site',
+        baseUrl: newSiteUrl.trim(),
+        defaultQuery: newSiteQuery.trim() || '3d print',
+      });
+      setNewSiteName('');
+      setNewSiteUrl('');
+      setNewSiteQuery('3d print');
+      pushToast({ title: 'Website sync source added', variant: 'gold' });
+      await loadAll();
+    } catch (err) {
+      pushToast({
+        title: 'Could not add website',
+        description: err instanceof Error ? err.message : 'Check URL format',
+        variant: 'error',
+      });
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const exportOrdersCsv = () => {
+    const headers = [
+      'OrderNumber',
+      'Date',
+      'Customer',
+      'Phone',
+      'TotalINR',
+      'PaymentMethod',
+      'PaymentStatus',
+      'FulfillmentStatus',
+      'ItemsCount',
+    ];
+    const rows = orders.map((o) => [
+      o.orderNumber,
+      o.createdAt,
+      o.customer.name,
+      o.customer.phone ?? '',
+      String(o.totalAmountInr),
+      o.paymentMethod,
+      o.paymentStatus,
+      o.status,
+      String(o.itemsCount),
+    ]);
+    const csv = [headers, ...rows]
+      .map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(','))
+      .join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `print-zilla-orders-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const filteredOrders = useMemo(() => {
+    const searchQ = (orderSearch || globalSearch).trim().toLowerCase();
+    return orders.filter((o) => {
+      if (orderFilter === 'UNFULFILLED') {
+        if (o.status === 'SHIPPED' || o.status === 'DELIVERED' || o.status === 'CANCELLED') {
+          return false;
+        }
+      } else if (orderFilter === 'PAID' && o.paymentStatus !== 'PAID') {
+        return false;
+      } else if (orderFilter === 'PENDING_PAYMENT' && o.paymentStatus !== 'PENDING') {
+        return false;
+      } else if (orderFilter === 'CANCELLED' && o.status !== 'CANCELLED') {
+        return false;
+      }
+
+      if (searchQ) {
+        const hay = `${o.orderNumber} ${o.customer.name} ${o.customer.phone ?? ''} ${o.items.map((i) => i.name).join(' ')}`.toLowerCase();
+        if (!hay.includes(searchQ)) return false;
+      }
+      return true;
+    });
+  }, [orders, orderFilter, orderSearch, globalSearch]);
+
+  const activeProducts = products.filter((p) => p.publishStatus !== 'ARCHIVED');
+  const removedProducts = products.filter((p) => p.publishStatus === 'ARCHIVED');
+  const visibleProducts = useMemo(() => {
+    const list = productTab === 'active' ? activeProducts : removedProducts;
+    const q = globalSearch.trim().toLowerCase();
+    if (!q) return list;
+    return list.filter((p) =>
+      `${p.name} ${p.categoryName} ${p.creatorName ?? ''}`.toLowerCase().includes(q)
+    );
+  }, [activeProducts, removedProducts, productTab, globalSearch]);
+
+  const navItems: Array<{
+    id: AdminTab;
+    label: string;
+    icon: React.ReactNode;
+    badge?: number;
+  }> = [
+    { id: 'home', label: 'Home', icon: <Home className="w-4 h-4" /> },
+    {
+      id: 'orders',
+      label: 'Orders',
+      icon: <ShoppingBag className="w-4 h-4" />,
+      badge: overview?.metrics.unfulfilledOrdersCount ?? 0,
+    },
+    {
+      id: 'quotes',
+      label: 'Custom STL Quotes',
+      icon: <FileCode2 className="w-4 h-4" />,
+      badge: quotes.length,
+    },
+    { id: 'products', label: 'Products', icon: <Package className="w-4 h-4" /> },
+    { id: 'customers', label: 'Customers', icon: <Users className="w-4 h-4" /> },
+    { id: 'sync', label: 'Sync Sources', icon: <Globe className="w-4 h-4" /> },
+  ];
+
+  return (
+    <div className="min-h-screen flex flex-col bg-[#F4F4F5] text-zinc-900">
+      {/* Top Dark Shopify-Style Admin Bar */}
+      <header className="h-13 bg-[#18181B] text-white border-b border-zinc-800 px-4 flex items-center justify-between gap-4 sticky top-0 z-30">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="w-7 h-7 rounded-lg bg-[#C69A3B] text-[#111111] font-black text-xs flex items-center justify-center shrink-0">
+            PZ
+          </div>
+          <span className="font-bold text-sm tracking-wide truncate">PRINT ZILLA ADMIN</span>
+        </div>
+
+        <div className="flex-1 max-w-md hidden sm:block">
+          <div className="relative">
+            <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-3 top-2.5" />
+            <input
+              ref={searchInputRef}
+              type="text"
+              value={globalSearch}
+              onChange={(e) => setGlobalSearch(e.target.value)}
+              placeholder="Search orders, STL files, products..."
+              className="w-full h-8 pl-8 pr-14 rounded-lg bg-zinc-800/90 border border-zinc-700 text-xs text-white placeholder:text-zinc-400 focus:outline-none focus:border-[#C69A3B]"
+            />
+            <span className="absolute right-2 top-1.5 text-[10px] text-zinc-400 bg-zinc-900 px-1.5 py-0.5 rounded border border-zinc-700">
+              Ctrl K
+            </span>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2.5 shrink-0">
+          <span className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-950/80 border border-emerald-700/60 text-emerald-300 text-[11px] font-semibold">
+            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+            Cloud Sync Live
+          </span>
+          <Link
+            to="/shop"
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs font-medium text-zinc-100 transition"
+          >
+            Store
+            <ArrowUpRight className="w-3.5 h-3.5" />
+          </Link>
+          {isAuthenticated ? (
+            <button
+              type="button"
+              onClick={() => void logout()}
+              className="text-xs text-zinc-300 hover:text-white px-2 py-1 cursor-pointer"
+            >
+              Sign out ({user.name.split(' ')[0]})
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => openAuthModal('Sign in as store admin if RBAC is enabled.')}
+              className="text-xs text-[#EAD28B] hover:underline px-2 py-1 cursor-pointer"
+            >
+              Admin Sign In
+            </button>
+          )}
+        </div>
+      </header>
+
+      <div className="flex-1 flex flex-col lg:flex-row min-h-0">
+        {/* Dark Sidebar Navigation */}
+        <aside className="lg:w-60 bg-[#18181B] text-zinc-300 border-b lg:border-b-0 lg:border-r border-zinc-800 p-3 flex lg:flex-col justify-between gap-2 overflow-x-auto">
+          <nav className="flex lg:flex-col gap-1 min-w-max lg:min-w-0">
+            {navItems.map((item) => {
+              const active = tab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => {
+                    setTab(item.id);
+                    if (item.id !== 'orders') setSelectedOrder(null);
+                  }}
+                  className={`flex items-center justify-between gap-3 px-3 py-2 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                    active
+                      ? 'bg-zinc-800 text-white'
+                      : 'text-zinc-400 hover:bg-zinc-800/60 hover:text-zinc-100'
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5">
+                    {item.icon}
+                    {item.label}
+                  </span>
+                  {typeof item.badge === 'number' && item.badge > 0 && (
+                    <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-zinc-700 text-zinc-100">
+                      {item.badge}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </nav>
+
+          <div className="hidden lg:block pt-4 border-t border-zinc-800 px-2">
+            <div className="flex items-center justify-between text-[11px] text-zinc-400">
+              <span>Print Zilla Studio</span>
+              <span className="w-2 h-2 rounded-full bg-emerald-400" />
+            </div>
+            <p className="text-[10px] text-zinc-500 mt-1">
+              Bambu Lab MakerWorld + Multi-Site Sync
+            </p>
+          </div>
+        </aside>
+
+        {/* Main Light Workspace */}
+        <main className="flex-1 p-4 sm:p-6 lg:p-8 overflow-y-auto space-y-6">
+          {errorMsg && (
+            <div className="bg-red-50 border border-red-200 rounded-xl p-4 flex items-center justify-between gap-4">
+              <p className="text-xs text-red-700 font-medium">{errorMsg}</p>
+              <button
+                type="button"
+                onClick={() => void loadAll()}
+                className="px-3 py-1.5 rounded-lg bg-red-600 text-white text-xs font-bold cursor-pointer"
+              >
+                Retry
+              </button>
+            </div>
+          )}
+
+          {/* HOME TAB */}
+          {tab === 'home' && (
+            <div className="max-w-5xl mx-auto space-y-6">
+              <div className="text-center space-y-1 py-2">
+                <h1 className="text-2xl sm:text-3xl font-extrabold text-zinc-900">Hey there!</h1>
+                <p className="text-xs sm:text-sm text-zinc-500">
+                  Manage live 3D print orders, download STL/3MF files, and sync Bambu Lab MakerWorld &amp; external stores.
+                </p>
+              </div>
+
+              {/* Quick Action Pills matching reference */}
+              <div className="flex flex-wrap items-center justify-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOrderFilter('UNFULFILLED');
+                    setTab('orders');
+                  }}
+                  className="px-3.5 py-2 rounded-full bg-white border border-zinc-200 shadow-2xs text-xs font-semibold text-zinc-800 hover:border-zinc-400 inline-flex items-center gap-2 cursor-pointer"
+                >
+                  Fulfill orders
+                  <span className="px-1.5 py-0.5 rounded-full bg-zinc-100 text-[10px] font-bold">
+                    {overview?.metrics.unfulfilledOrdersCount ?? 0}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTab('quotes')}
+                  className="px-3.5 py-2 rounded-full bg-white border border-zinc-200 shadow-2xs text-xs font-semibold text-zinc-800 hover:border-zinc-400 inline-flex items-center gap-2 cursor-pointer"
+                >
+                  Custom STL Quotes
+                  <span className="px-1.5 py-0.5 rounded-full bg-zinc-100 text-[10px] font-bold">
+                    {quotes.length}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTab('sync')}
+                  className="px-3.5 py-2 rounded-full bg-white border border-zinc-200 shadow-2xs text-xs font-semibold text-zinc-800 hover:border-zinc-400 inline-flex items-center gap-2 cursor-pointer"
+                >
+                  <RefreshCw className="w-3.5 h-3.5 text-emerald-600" />
+                  Sync Bambu Lab &amp; Sites
+                </button>
+                <button
+                  type="button"
+                  onClick={exportOrdersCsv}
+                  className="px-3.5 py-2 rounded-full bg-white border border-zinc-200 shadow-2xs text-xs font-semibold text-zinc-800 hover:border-zinc-400 inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  Export Orders CSV
+                </button>
+              </div>
+
+              {/* 4 KPI Cards */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                <div className="bg-white rounded-xl border border-zinc-200 p-4 shadow-2xs">
+                  <p className="text-xs font-medium text-zinc-500">Total Revenue</p>
+                  <p className="text-2xl font-extrabold text-zinc-900 mt-1">
+                    {formatINR(overview?.metrics.totalRevenueInr ?? 0)}
+                  </p>
+                  <p className="text-[11px] text-zinc-400 mt-1">All non-cancelled orders</p>
+                </div>
+                <div className="bg-white rounded-xl border border-zinc-200 p-4 shadow-2xs">
+                  <p className="text-xs font-medium text-zinc-500">Total Orders</p>
+                  <p className="text-2xl font-extrabold text-zinc-900 mt-1">
+                    {overview?.metrics.totalOrders ?? 0}
+                  </p>
+                  <p className="text-[11px] text-zinc-400 mt-1">
+                    {overview?.metrics.unfulfilledOrdersCount ?? 0} waiting to print/ship
+                  </p>
+                </div>
+                <div className="bg-white rounded-xl border border-zinc-200 p-4 shadow-2xs">
+                  <p className="text-xs font-medium text-zinc-500">Average Order Value</p>
+                  <p className="text-2xl font-extrabold text-zinc-900 mt-1">
+                    {formatINR(overview?.metrics.averageOrderValueInr ?? 0)}
+                  </p>
+                  <p className="text-[11px] text-zinc-400 mt-1">Average checkout value</p>
+                </div>
+                <div className="bg-white rounded-xl border border-zinc-200 p-4 shadow-2xs">
+                  <p className="text-xs font-medium text-zinc-500">Synced Store Products</p>
+                  <p className="text-2xl font-extrabold text-zinc-900 mt-1">
+                    {overview?.metrics.activeProductsCount ?? activeProducts.length}
+                  </p>
+                  <p className="text-[11px] text-zinc-400 mt-1">
+                    {overview?.metrics.syncSourcesCount ?? syncSources.length} connected sources
+                  </p>
+                </div>
+              </div>
+
+              {/* Recent Orders Stream */}
+              <div className="bg-white rounded-xl border border-zinc-200 shadow-2xs overflow-hidden">
+                <div className="px-5 py-4 border-b border-zinc-100 flex items-center justify-between">
+                  <div>
+                    <h2 className="text-sm font-bold text-zinc-900">Recent Orders</h2>
+                    <p className="text-xs text-zinc-500">
+                      Click any order to inspect items and download STL / 3MF print files
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setTab('orders')}
+                    className="text-xs font-semibold text-zinc-700 hover:text-zinc-900 cursor-pointer"
+                  >
+                    View all orders →
+                  </button>
+                </div>
+
+                {loading ? (
+                  <div className="p-6 text-xs text-zinc-400">Loading recent orders...</div>
+                ) : orders.length === 0 ? (
+                  <div className="p-8 text-center text-xs text-zinc-500">
+                    No customer orders placed yet. Once a customer places an order, it appears here immediately.
+                  </div>
+                ) : (
+                  <div className="divide-y divide-zinc-100">
+                    {orders.slice(0, 6).map((ord) => (
+                      <button
+                        key={ord.id}
+                        type="button"
+                        onClick={() => openOrderDetail(ord)}
+                        className="w-full px-5 py-3.5 flex items-center justify-between gap-4 hover:bg-zinc-50 text-left transition cursor-pointer"
+                      >
+                        <div className="flex items-center gap-4 min-w-0">
+                          <span className="text-xs font-bold text-zinc-900 shrink-0">
+                            {ord.orderNumber}
+                          </span>
+                          <div className="min-w-0">
+                            <p className="text-xs font-semibold text-zinc-900 truncate">
+                              {ord.customer.name}
+                            </p>
+                            <p className="text-[11px] text-zinc-500 truncate">
+                              {ord.shippingAddress.city ?? 'India'} • {ord.itemsCount}{' '}
+                              {ord.itemsCount === 1 ? 'item' : 'items'}
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-2 shrink-0">
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${statusPillClass(
+                              ord.paymentStatus
+                            )}`}
+                          >
+                            {ord.paymentStatus}
+                          </span>
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${statusPillClass(
+                              ord.status
+                            )}`}
+                          >
+                            {ord.status.replace(/_/g, ' ')}
+                          </span>
+                          <span className="text-xs font-bold text-zinc-900 ml-2">
+                            {formatINR(ord.totalAmountInr)}
+                          </span>
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* ORDERS LIST OR ORDER DETAIL */}
+          {tab === 'orders' && !selectedOrder && (
+            <div className="max-w-6xl mx-auto space-y-5">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <h1 className="text-xl font-extrabold text-zinc-900 flex items-center gap-2">
+                  <ShoppingBag className="w-5 h-5" />
+                  Orders
+                </h1>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={exportOrdersCsv}
+                    className="px-3 py-1.5 rounded-lg bg-white border border-zinc-200 text-xs font-semibold text-zinc-700 hover:bg-zinc-50 cursor-pointer"
+                  >
+                    Export
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void loadAll()}
+                    className="px-3 py-1.5 rounded-lg bg-[#18181B] text-white text-xs font-semibold hover:bg-zinc-800 inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" />
+                    Refresh
+                  </button>
+                </div>
+              </div>
+
+              {/* 5-card Order Summary Strip matching Image 2 */}
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 bg-white rounded-xl border border-zinc-200 p-4">
+                <div>
+                  <p className="text-[11px] text-zinc-500">Orders</p>
+                  <p className="text-lg font-extrabold text-zinc-900">{orders.length}</p>
+                </div>
+                <div>
+                  <p className="text-[11px] text-zinc-500">Items ordered</p>
+                  <p className="text-lg font-extrabold text-zinc-900">
+                    {orders.reduce((s, o) => s + o.itemsCount, 0)}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[11px] text-zinc-500">To Print / Fulfill</p>
+                  <p className="text-lg font-extrabold text-amber-700">
+                    {overview?.metrics.unfulfilledOrdersCount ?? 0}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[11px] text-zinc-500">Paid orders</p>
+                  <p className="text-lg font-extrabold text-emerald-700">
+                    {overview?.metrics.paidOrdersCount ?? 0}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[11px] text-zinc-500">Orders delivered</p>
+                  <p className="text-lg font-extrabold text-zinc-900">
+                    {overview?.metrics.deliveredOrdersCount ?? 0}
+                  </p>
+                </div>
+              </div>
+
+              {/* Filter Tabs & Search + Table */}
+              <div className="bg-white rounded-xl border border-zinc-200 overflow-hidden shadow-2xs">
+                <div className="px-4 py-3 border-b border-zinc-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="flex flex-wrap gap-1.5">
+                    {(
+                      [
+                        ['ALL', 'All'],
+                        ['UNFULFILLED', 'Unfulfilled'],
+                        ['PAID', 'Paid'],
+                        ['PENDING_PAYMENT', 'Payment pending'],
+                        ['CANCELLED', 'Cancelled'],
+                      ] as const
+                    ).map(([key, label]) => (
+                      <button
+                        key={key}
+                        type="button"
+                        onClick={() => setOrderFilter(key)}
+                        className={`px-3 py-1 rounded-lg text-xs font-semibold cursor-pointer ${
+                          orderFilter === key
+                            ? 'bg-zinc-900 text-white'
+                            : 'text-zinc-600 hover:bg-zinc-100'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="relative w-full sm:w-64">
+                    <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-3 top-2.5" />
+                    <input
+                      type="text"
+                      value={orderSearch}
+                      onChange={(e) => setOrderSearch(e.target.value)}
+                      placeholder="Search order #, customer, item..."
+                      className="w-full h-8 pl-8 pr-3 rounded-lg border border-zinc-200 text-xs focus:outline-none focus:border-zinc-400"
+                    />
+                  </div>
+                </div>
+
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left border-collapse">
+                    <thead>
+                      <tr className="bg-zinc-50 border-b border-zinc-200 text-[11px] font-semibold text-zinc-500">
+                        <th className="py-2.5 px-4">Order</th>
+                        <th className="py-2.5 px-3">Date</th>
+                        <th className="py-2.5 px-3">Customer</th>
+                        <th className="py-2.5 px-3">Total</th>
+                        <th className="py-2.5 px-3">Payment status</th>
+                        <th className="py-2.5 px-3">Fulfillment status</th>
+                        <th className="py-2.5 px-3">Items</th>
+                        <th className="py-2.5 px-3">Print File (.STL)</th>
+                        <th className="py-2.5 px-4">Delivery</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-zinc-100 text-xs">
+                      {filteredOrders.length === 0 ? (
+                        <tr>
+                          <td colSpan={9} className="py-10 text-center text-zinc-500">
+                            No orders match this filter.
+                          </td>
+                        </tr>
+                      ) : (
+                        filteredOrders.map((o) => {
+                          const downloadableCount = o.items.filter(
+                            (i) => i.hasDownloadablePrintFile
+                          ).length;
+                          return (
+                            <tr
+                              key={o.id}
+                              onClick={() => openOrderDetail(o)}
+                              className="hover:bg-zinc-50/90 cursor-pointer transition"
+                            >
+                              <td className="py-3 px-4 font-bold text-zinc-900">
+                                {o.orderNumber}
+                              </td>
+                              <td className="py-3 px-3 text-zinc-500 whitespace-nowrap">
+                                {formatDateTime(o.createdAt)}
+                              </td>
+                              <td className="py-3 px-3 font-medium text-zinc-800">
+                                {o.customer.name}
+                              </td>
+                              <td className="py-3 px-3 font-bold text-zinc-900">
+                                {formatINR(o.totalAmountInr)}
+                              </td>
+                              <td className="py-3 px-3">
+                                <span
+                                  className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${statusPillClass(
+                                    o.paymentStatus
+                                  )}`}
+                                >
+                                  {o.paymentStatus === 'PENDING' ? 'Payment pending' : o.paymentStatus}
+                                </span>
+                              </td>
+                              <td className="py-3 px-3">
+                                <span
+                                  className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${statusPillClass(
+                                    o.status
+                                  )}`}
+                                >
+                                  {o.status.replace(/_/g, ' ')}
+                                </span>
+                              </td>
+                              <td className="py-3 px-3 text-zinc-600">
+                                {o.itemsCount} {o.itemsCount === 1 ? 'item' : 'items'}
+                              </td>
+                              <td className="py-3 px-3">
+                                {downloadableCount > 0 ? (
+                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold">
+                                    <Download className="w-3 h-3" />
+                                    Ready ({downloadableCount}/{o.items.length})
+                                  </span>
+                                ) : (
+                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 text-[10px] font-semibold">
+                                    Open Source / Attach STL
+                                  </span>
+                                )}
+                              </td>
+                              <td className="py-3 px-4 text-zinc-500">
+                                {o.trackingNumber ? `Tracking: ${o.trackingNumber}` : 'Standard'}
+                              </td>
+                            </tr>
+                          );
+                        })
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* SINGLE ORDER DETAIL VIEW (Click order -> view items + download STL/3MF for printing) */}
+          {tab === 'orders' && selectedOrder && (
+            <div className="max-w-5xl mx-auto space-y-5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedOrder(null)}
+                    className="p-2 rounded-lg bg-white border border-zinc-200 hover:bg-zinc-50 cursor-pointer"
+                  >
+                    <ArrowLeft className="w-4 h-4" />
+                  </button>
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <h1 className="text-xl font-extrabold text-zinc-900">
+                        {selectedOrder.orderNumber}
+                      </h1>
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[11px] font-semibold border ${statusPillClass(
+                          selectedOrder.paymentStatus
+                        )}`}
+                      >
+                        {selectedOrder.paymentStatus}
+                      </span>
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[11px] font-semibold border ${statusPillClass(
+                          selectedOrder.status
+                        )}`}
+                      >
+                        {selectedOrder.status.replace(/_/g, ' ')}
+                      </span>
+                    </div>
+                    <p className="text-xs text-zinc-500 mt-0.5">
+                      Placed {formatDateTime(selectedOrder.createdAt)} • {selectedOrder.paymentMethod}
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+                {/* Ordered Items & Printable STL/3MF Files */}
+                <div className="lg:col-span-8 space-y-4">
+                  <div className="bg-white rounded-xl border border-zinc-200 overflow-hidden shadow-2xs">
+                    <div className="px-5 py-3.5 border-b border-zinc-100 flex items-center justify-between">
+                      <h2 className="text-sm font-bold text-zinc-900 flex items-center gap-2">
+                        <Printer className="w-4 h-4 text-[#9E7722]" />
+                        Ordered 3D Prints &amp; Printable Files ({selectedOrder.items.length})
+                      </h2>
+                    </div>
+
+                    <div className="divide-y divide-zinc-100">
+                      {selectedOrder.items.map((item) => (
+                        <div key={item.id} className="p-5 space-y-3">
+                          <div className="flex items-start gap-4">
+                            <img
+                              src={item.imageUrl ?? '/images/hero-showcase.jpg'}
+                              alt={item.name}
+                              className="w-16 h-16 rounded-lg object-cover border border-zinc-200 bg-zinc-50 shrink-0"
+                            />
+                            <div className="flex-1 min-w-0">
+                              <div className="flex items-start justify-between gap-2">
+                                <div>
+                                  <h3 className="text-sm font-bold text-zinc-900">{item.name}</h3>
+                                  <p className="text-xs text-zinc-500 mt-0.5">
+                                    Size: <strong>{item.size}</strong> • Color:{' '}
+                                    <strong>{item.color}</strong> • Material:{' '}
+                                    <strong>{item.material}</strong>
+                                  </p>
+                                  {item.customNote && (
+                                    <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-md px-2 py-1 mt-1.5">
+                                      Customer Note: {item.customNote}
+                                    </p>
+                                  )}
+                                </div>
+                                <div className="text-right shrink-0">
+                                  <p className="text-xs font-bold text-zinc-900">
+                                    {formatINR(item.unitPriceInr)} × {item.quantity}
+                                  </p>
+                                  <p className="text-xs font-extrabold text-zinc-900 mt-0.5">
+                                    {formatINR(item.unitPriceInr * item.quantity)}
+                                  </p>
+                                </div>
+                              </div>
+
+                              {/* Print Specs from Bambu Lab MakerWorld / Source */}
+                              <div className="mt-2.5 flex flex-wrap items-center gap-2 text-[11px] text-zinc-600">
+                                <span className="px-2 py-0.5 rounded bg-zinc-100 font-semibold">
+                                  Source: {item.providerSource === 'fetchlayer' ? 'Bambu Lab MakerWorld' : item.providerSource}
+                                </span>
+                                {item.makerworldProfileId && (
+                                  <span className="px-2 py-0.5 rounded bg-zinc-100">
+                                    Profile: {item.makerworldProfileId}
+                                  </span>
+                                )}
+                                {item.estimatedFilamentG && (
+                                  <span className="px-2 py-0.5 rounded bg-zinc-100">
+                                    Filament: {Math.round(item.estimatedFilamentG)} g
+                                  </span>
+                                )}
+                                {item.estimatedPrintTimeMin && (
+                                  <span className="px-2 py-0.5 rounded bg-zinc-100">
+                                    Est. Time: {Math.round((item.estimatedPrintTimeMin / 60) * 10) / 10} hrs
+                                  </span>
+                                )}
+                              </div>
+
+                              {/* Download STL / 3MF & Source Actions */}
+                              <div className="mt-3 flex flex-wrap items-center gap-2">
+                                {item.hasDownloadablePrintFile ? (
+                                  <button
+                                    type="button"
+                                    disabled={busyKey === `dl-${item.id}`}
+                                    onClick={() => void handleDownloadOrderStl(item)}
+                                    className="px-3.5 py-2 rounded-lg bg-[#18181B] text-[#EAD28B] text-xs font-bold hover:bg-zinc-800 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                                  >
+                                    <Download className="w-3.5 h-3.5" />
+                                    {busyKey === `dl-${item.id}`
+                                      ? 'DOWNLOADING...'
+                                      : `Download ${item.printFileName ?? 'Model (.STL/.3MF)'}`}
+                                  </button>
+                                ) : (
+                                  <span className="text-[11px] text-amber-800 font-medium">
+                                    No local .STL/.3MF attached yet:
+                                  </span>
+                                )}
+
+                                {item.makerworldUrl && (
+                                  <a
+                                    href={item.makerworldUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="px-3 py-2 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold hover:bg-emerald-100 inline-flex items-center gap-1.5"
+                                  >
+                                    <ExternalLink className="w-3.5 h-3.5" />
+                                    Open on Bambu Lab / Source
+                                  </a>
+                                )}
+
+                                {item.productId && (
+                                  <label className="px-3 py-2 rounded-lg bg-white border border-zinc-200 text-xs font-semibold text-zinc-700 hover:bg-zinc-50 inline-flex items-center gap-1.5 cursor-pointer">
+                                    <Upload className="w-3.5 h-3.5" />
+                                    {busyKey === `upload-${item.productId}`
+                                      ? 'Uploading...'
+                                      : item.hasDownloadablePrintFile
+                                      ? 'Replace .STL/.3MF'
+                                      : 'Attach .STL/.3MF to Product'}
+                                    <input
+                                      type="file"
+                                      accept=".stl,.3mf,.obj"
+                                      className="hidden"
+                                      onChange={(e) => {
+                                        const f = e.target.files?.[0];
+                                        if (f && item.productId) {
+                                          void handleAttachProductPrintFile(item.productId, f);
+                                        }
+                                      }}
+                                    />
+                                  </label>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Fulfillment & Printer Queue Status Update */}
+                  <form
+                    onSubmit={handleUpdateOrder}
+                    className="bg-white rounded-xl border border-zinc-200 p-5 space-y-4 shadow-2xs"
+                  >
+                    <h2 className="text-sm font-bold text-zinc-900">
+                      Update Print &amp; Shipping Status
+                    </h2>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      <div>
+                        <label className="block text-[11px] font-semibold text-zinc-600 mb-1">
+                          Order Stage
+                        </label>
+                        <select
+                          value={nextStatus}
+                          onChange={(e) => setNextStatus(e.target.value)}
+                          className="w-full h-9 px-2.5 rounded-lg border border-zinc-200 text-xs bg-white"
+                        >
+                          <option value="ORDER_PLACED">Order Placed</option>
+                          <option value="PRINTING">3D Printing in Progress</option>
+                          <option value="QUALITY_INSPECTION">Quality Inspection</option>
+                          <option value="SHIPPED">Shipped</option>
+                          <option value="DELIVERED">Delivered</option>
+                          <option value="CANCELLED">Cancelled</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-semibold text-zinc-600 mb-1">
+                          Courier Name
+                        </label>
+                        <input
+                          type="text"
+                          value={courierName}
+                          onChange={(e) => setCourierName(e.target.value)}
+                          placeholder="Delhivery / BlueDart"
+                          className="w-full h-9 px-3 rounded-lg border border-zinc-200 text-xs"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-semibold text-zinc-600 mb-1">
+                          Tracking Number
+                        </label>
+                        <input
+                          type="text"
+                          value={trackingNumber}
+                          onChange={(e) => setTrackingNumber(e.target.value)}
+                          placeholder="AWB / Tracking ID"
+                          className="w-full h-9 px-3 rounded-lg border border-zinc-200 text-xs"
+                        />
+                      </div>
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold text-zinc-600 mb-1">
+                        Customer Update Note (optional)
+                      </label>
+                      <input
+                        type="text"
+                        value={statusNote}
+                        onChange={(e) => setStatusNote(e.target.value)}
+                        placeholder="Sent STL to Bambu Lab P1S printer..."
+                        className="w-full h-9 px-3 rounded-lg border border-zinc-200 text-xs"
+                      />
+                    </div>
+                    <button
+                      type="submit"
+                      disabled={busyKey === `order-${selectedOrder.id}`}
+                      className="px-4 py-2 rounded-lg bg-[#18181B] text-white text-xs font-bold hover:bg-zinc-800 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+                      Save Status &amp; Notify Customer
+                    </button>
+                  </form>
+                </div>
+
+                {/* Customer & Shipping Sidebar */}
+                <div className="lg:col-span-4 space-y-4">
+                  <div className="bg-white rounded-xl border border-zinc-200 p-5 space-y-2 shadow-2xs">
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-500">
+                      Customer
+                    </h3>
+                    <p className="text-sm font-bold text-zinc-900">
+                      {selectedOrder.customer.name}
+                    </p>
+                    {selectedOrder.customer.phone && (
+                      <p className="text-xs text-zinc-600">{selectedOrder.customer.phone}</p>
+                    )}
+                    {selectedOrder.customer.email && (
+                      <p className="text-xs text-zinc-600">{selectedOrder.customer.email}</p>
+                    )}
+                  </div>
+
+                  <div className="bg-white rounded-xl border border-zinc-200 p-5 space-y-1.5 shadow-2xs text-xs text-zinc-600">
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-500 mb-2">
+                      Shipping Address
+                    </h3>
+                    <p className="font-semibold text-zinc-900">
+                      {selectedOrder.shippingAddress.fullName}
+                    </p>
+                    <p>{selectedOrder.shippingAddress.street}</p>
+                    {selectedOrder.shippingAddress.landmark && (
+                      <p>{selectedOrder.shippingAddress.landmark}</p>
+                    )}
+                    <p>
+                      {selectedOrder.shippingAddress.city}, {selectedOrder.shippingAddress.state}{' '}
+                      {selectedOrder.shippingAddress.pinCode}
+                    </p>
+                    <p className="pt-1 font-medium text-zinc-800">
+                      Phone: {selectedOrder.shippingAddress.phone}
+                    </p>
+                  </div>
+
+                  <div className="bg-white rounded-xl border border-zinc-200 p-5 space-y-2 shadow-2xs text-xs">
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-500">
+                      Payment Summary
+                    </h3>
+                    <div className="flex justify-between text-zinc-600">
+                      <span>Subtotal</span>
+                      <span>{formatINR(selectedOrder.subtotalMrpInr)}</span>
+                    </div>
+                    <div className="flex justify-between text-emerald-700">
+                      <span>Discount</span>
+                      <span>-{formatINR(selectedOrder.discountInr)}</span>
+                    </div>
+                    <div className="flex justify-between text-zinc-600">
+                      <span>Delivery</span>
+                      <span>
+                        {selectedOrder.deliveryFeeInr === 0
+                          ? 'Free'
+                          : formatINR(selectedOrder.deliveryFeeInr)}
+                      </span>
+                    </div>
+                    <div className="pt-2 border-t border-zinc-100 flex justify-between font-extrabold text-zinc-900 text-sm">
+                      <span>Total</span>
+                      <span>{formatINR(selectedOrder.totalAmountInr)}</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* CUSTOM STL QUOTES TAB */}
+          {tab === 'quotes' && (
+            <div className="max-w-6xl mx-auto space-y-4">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h1 className="text-xl font-extrabold text-zinc-900">
+                    Custom STL / 3MF Print Orders
+                  </h1>
+                  <p className="text-xs text-zinc-500">
+                    Customer-uploaded 3D files ready to download and slice for printing
+                  </p>
+                </div>
+              </div>
+
+              <div className="bg-white rounded-xl border border-zinc-200 overflow-hidden shadow-2xs">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left border-collapse text-xs">
+                    <thead>
+                      <tr className="bg-zinc-50 border-b border-zinc-200 text-[11px] text-zinc-500">
+                        <th className="py-2.5 px-4">Quote #</th>
+                        <th className="py-2.5 px-3">Customer</th>
+                        <th className="py-2.5 px-3">3D File</th>
+                        <th className="py-2.5 px-3">Specs</th>
+                        <th className="py-2.5 px-3">Estimate</th>
+                        <th className="py-2.5 px-3">Status</th>
+                        <th className="py-2.5 px-4">Download</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-zinc-100">
+                      {quotes.length === 0 ? (
+                        <tr>
+                          <td colSpan={7} className="py-10 text-center text-zinc-500">
+                            No custom STL quote submissions yet.
+                          </td>
+                        </tr>
+                      ) : (
+                        quotes.map((q) => (
+                          <tr key={q.id} className="hover:bg-zinc-50">
+                            <td className="py-3 px-4 font-bold text-zinc-900">{q.quoteNumber}</td>
+                            <td className="py-3 px-3">
+                              <p className="font-semibold">{q.customerName}</p>
+                              <p className="text-[11px] text-zinc-500">{q.customerPhone ?? ''}</p>
+                            </td>
+                            <td className="py-3 px-3 font-mono text-zinc-800">{q.fileName}</td>
+                            <td className="py-3 px-3 text-zinc-600">
+                              {q.material} • {q.colorName} • Qty {q.quantity}
+                            </td>
+                            <td className="py-3 px-3 font-bold">
+                              {formatINR(q.estimatedTotalInr)}
+                            </td>
+                            <td className="py-3 px-3">
+                              <select
+                                value={q.status}
+                                onChange={(e) => {
+                                  void adminService
+                                    .updateCustomQuoteStatus(q.id, e.target.value)
+                                    .then(() => {
+                                      pushToast({ title: `Quote ${q.quoteNumber} updated`, variant: 'gold' });
+                                      void loadAll();
+                                    });
+                                }}
+                                className="h-8 px-2 rounded border border-zinc-200 bg-white text-xs"
+                              >
+                                <option value="SUBMITTED">SUBMITTED</option>
+                                <option value="QUOTED">QUOTED</option>
+                                <option value="APPROVED">APPROVED</option>
+                                <option value="IN_PRODUCTION">IN_PRODUCTION</option>
+                                <option value="COMPLETED">COMPLETED</option>
+                              </select>
+                            </td>
+                            <td className="py-3 px-4">
+                              {q.hasFile && q.downloadPath ? (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    void downloadAdminFile(q.downloadPath!, q.fileName)
+                                  }
+                                  className="px-3 py-1.5 rounded-lg bg-[#18181B] text-[#EAD28B] font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                                >
+                                  <Download className="w-3.5 h-3.5" />
+                                  Download STL
+                                </button>
+                              ) : (
+                                <span className="text-zinc-400">Metadata only</span>
+                              )}
+                            </td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* PRODUCTS TAB */}
+          {tab === 'products' && (
+            <div className="max-w-6xl mx-auto space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <h1 className="text-xl font-extrabold text-zinc-900">
+                    Synced Products &amp; STL Files
+                  </h1>
+                  <p className="text-xs text-zinc-500">
+                    Manage Bambu Lab MakerWorld &amp; multi-website products and attach .STL/.3MF print files
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setProductTab('active')}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer ${
+                      productTab === 'active'
+                        ? 'bg-[#18181B] text-[#EAD28B]'
+                        : 'bg-white border border-zinc-200 text-zinc-600'
+                    }`}
+                  >
+                    Live ({activeProducts.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setProductTab('removed')}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer ${
+                      productTab === 'removed'
+                        ? 'bg-[#18181B] text-[#EAD28B]'
+                        : 'bg-white border border-zinc-200 text-zinc-600'
+                    }`}
+                  >
+                    Archived ({removedProducts.length})
+                  </button>
+                </div>
+              </div>
+
+              <div className="bg-white rounded-xl border border-zinc-200 divide-y divide-zinc-100 shadow-2xs overflow-hidden">
+                {visibleProducts.length === 0 ? (
+                  <div className="p-8 text-center text-xs text-zinc-500">
+                    No products found. Run a sync from Sync Sources to import Bambu Lab MakerWorld or Sketchfab designs.
+                  </div>
+                ) : (
+                  visibleProducts.map((item) => (
+                    <div
+                      key={item.id}
+                      className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+                    >
+                      <div className="flex items-center gap-3.5 min-w-0">
+                        <img
+                          src={item.thumbnailUrl ?? '/images/hero-showcase.jpg'}
+                          alt={item.name}
+                          className="w-14 h-14 rounded-lg object-cover border border-zinc-200 bg-zinc-50 shrink-0"
+                        />
+                        <div className="min-w-0 space-y-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <Link
+                              to={`/product/${item.slug}`}
+                              className="text-sm font-bold text-zinc-900 hover:text-[#9E7722] truncate"
+                            >
+                              {item.name}
+                            </Link>
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-zinc-100 text-zinc-700">
+                              {item.providerSource === 'fetchlayer'
+                                ? 'Bambu Lab MakerWorld'
+                                : item.providerSource ?? 'Studio'}
+                            </span>
+                            {item.hasLocalPrintFile || item.printFileUrl ? (
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                {item.printFileName ?? 'STL/3MF Ready'}
+                              </span>
+                            ) : null}
+                          </div>
+                          <p className="text-xs text-zinc-500">
+                            {item.categoryName} • {formatINR(item.priceInr)} •{' '}
+                            {item.variantsCount} variants
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        <label className="px-3 py-1.5 rounded-lg bg-zinc-50 border border-zinc-200 text-xs font-semibold text-zinc-700 hover:bg-zinc-100 inline-flex items-center gap-1.5 cursor-pointer">
+                          <Upload className="w-3.5 h-3.5" />
+                          {busyKey === `upload-${item.id}`
+                            ? 'Uploading...'
+                            : item.hasLocalPrintFile
+                            ? 'Update .STL'
+                            : 'Attach .STL/.3MF'}
+                          <input
+                            type="file"
+                            accept=".stl,.3mf,.obj"
+                            className="hidden"
+                            onChange={(e) => {
+                              const f = e.target.files?.[0];
+                              if (f) void handleAttachProductPrintFile(item.id, f);
+                            }}
+                          />
+                        </label>
+
+                        {item.makerworldUrl && (
+                          <a
+                            href={item.makerworldUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="px-3 py-1.5 rounded-lg border border-zinc-200 text-xs font-semibold text-zinc-700 hover:bg-zinc-50 inline-flex items-center gap-1"
+                          >
+                            Source
+                            <ExternalLink className="w-3 h-3" />
+                          </a>
+                        )}
+
+                        {productTab === 'active' ? (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void ownerCatalogService.removeProduct(item.id).then(loadAll)
+                            }
+                            className="px-3 py-1.5 rounded-lg bg-red-50 border border-red-200 text-xs font-bold text-red-700 hover:bg-red-100 inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            Remove
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void ownerCatalogService.restoreProduct(item.id).then(loadAll)
+                            }
+                            className="px-3 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200 text-xs font-bold text-emerald-700 hover:bg-emerald-100 inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <RotateCcw className="w-3.5 h-3.5" />
+                            Restore
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* CUSTOMERS TAB */}
+          {tab === 'customers' && (
+            <div className="max-w-6xl mx-auto space-y-4">
+              <h1 className="text-xl font-extrabold text-zinc-900">Customers ({customers.length})</h1>
+              <div className="bg-white rounded-xl border border-zinc-200 overflow-hidden shadow-2xs">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left border-collapse text-xs">
+                    <thead>
+                      <tr className="bg-zinc-50 border-b border-zinc-200 text-[11px] text-zinc-500">
+                        <th className="py-2.5 px-4">Customer</th>
+                        <th className="py-2.5 px-3">Phone</th>
+                        <th className="py-2.5 px-3">Email</th>
+                        <th className="py-2.5 px-3">Tier</th>
+                        <th className="py-2.5 px-3">Orders</th>
+                        <th className="py-2.5 px-4">Amount Spent</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-zinc-100">
+                      {customers.map((c) => (
+                        <tr key={c.id} className="hover:bg-zinc-50">
+                          <td className="py-3 px-4 font-bold text-zinc-900">{c.fullName}</td>
+                          <td className="py-3 px-3 text-zinc-600">{c.phone ?? '—'}</td>
+                          <td className="py-3 px-3 text-zinc-600">{c.email ?? '—'}</td>
+                          <td className="py-3 px-3">{c.tier}</td>
+                          <td className="py-3 px-3 font-semibold">{c.ordersCount}</td>
+                          <td className="py-3 px-4 font-bold">{formatINR(c.totalSpentInr)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* SYNC SOURCES TAB (Bambu Lab MakerWorld + Sketchfab + Thingiverse + Custom Websites) */}
+          {tab === 'sync' && (
+            <div className="max-w-6xl mx-auto space-y-6">
+              <div>
+                <h1 className="text-xl font-extrabold text-zinc-900">
+                  Multi-Website Store Sync (Bambu Lab MakerWorld &amp; External Sites)
+                </h1>
+                <p className="text-xs text-zinc-500 mt-0.5">
+                  Sync 3D printable products from Bambu Lab MakerWorld, Sketchfab, Thingiverse, or add custom JSON catalog feeds from other websites.
+                </p>
+              </div>
+
+              {/* Connected Sources Grid */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {syncSources.map((src) => (
+                  <div
+                    key={src.id}
+                    className="bg-white rounded-xl border border-zinc-200 p-5 space-y-3 shadow-2xs"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <Box className="w-4 h-4 text-[#9E7722]" />
+                          <h2 className="text-sm font-bold text-zinc-900">{src.name}</h2>
+                        </div>
+                        <p className="text-[11px] text-zinc-500 mt-1">{src.configHint}</p>
+                      </div>
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                          src.configured
+                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                            : 'bg-amber-50 text-amber-800 border-amber-200'
+                        }`}
+                      >
+                        {src.configured ? 'Connected' : 'Needs Key'}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="text"
+                        value={syncQueryBySource[src.id] ?? src.defaultQuery}
+                        onChange={(e) =>
+                          setSyncQueryBySource((prev) => ({ ...prev, [src.id]: e.target.value }))
+                        }
+                        placeholder="Keyword (e.g., vase, lamp, dragon)"
+                        className="flex-1 h-9 px-3 rounded-lg border border-zinc-200 text-xs"
+                      />
+                      <button
+                        type="button"
+                        disabled={busyKey === `sync-${src.id}`}
+                        onClick={() => void handleRunSync(src)}
+                        className="px-3.5 h-9 rounded-lg bg-[#18181B] text-[#EAD28B] text-xs font-bold hover:bg-zinc-800 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                      >
+                        <RefreshCw
+                          className={`w-3.5 h-3.5 ${
+                            busyKey === `sync-${src.id}` ? 'animate-spin' : ''
+                          }`}
+                        />
+                        Sync Now
+                      </button>
+                      {!src.builtIn && (
+                        <button
+                          type="button"
+                          onClick={() => void adminService.removeSyncSource(src.id).then(loadAll)}
+                          className="p-2 rounded-lg border border-zinc-200 text-zinc-500 hover:text-red-600 cursor-pointer"
+                          title="Remove source"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+
+                    {src.lastSyncedAt && (
+                      <p className="text-[10px] text-zinc-400">
+                        Last synced: {formatDateTime(src.lastSyncedAt)}
+                      </p>
+                    )}
+                  </div>
+                ))}
+              </div>
+
+              {/* Connect More Websites Form */}
+              <form
+                onSubmit={handleAddWebsiteSource}
+                className="bg-white rounded-xl border border-zinc-200 p-5 space-y-3 shadow-2xs"
+              >
+                <h2 className="text-sm font-bold text-zinc-900 flex items-center gap-2">
+                  <Plus className="w-4 h-4 text-[#9E7722]" />
+                  Connect Another 3D Print Website (JSON Catalog Feed)
+                </h2>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <input
+                    type="text"
+                    required
+                    value={newSiteName}
+                    onChange={(e) => setNewSiteName(e.target.value)}
+                    placeholder="Website name (e.g. Printables Feed)"
+                    className="h-9 px-3 rounded-lg border border-zinc-200 text-xs"
+                  />
+                  <input
+                    type="url"
+                    required
+                    value={newSiteUrl}
+                    onChange={(e) => setNewSiteUrl(e.target.value)}
+                    placeholder="https://example.com/api/models.json"
+                    className="h-9 px-3 rounded-lg border border-zinc-200 text-xs"
+                  />
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      value={newSiteQuery}
+                      onChange={(e) => setNewSiteQuery(e.target.value)}
+                      placeholder="Default search keyword"
+                      className="flex-1 h-9 px-3 rounded-lg border border-zinc-200 text-xs"
+                    />
+                    <button
+                      type="submit"
+                      disabled={busyKey === 'add-source'}
+                      className="px-4 h-9 rounded-lg bg-[#18181B] text-white text-xs font-bold hover:bg-zinc-800 cursor-pointer"
+                    >
+                      Add Site
+                    </button>
+                  </div>
+                </div>
+              </form>
+
+              {/* Sync History Table */}
+              <div className="bg-white rounded-xl border border-zinc-200 overflow-hidden shadow-2xs">
+                <div className="px-5 py-3.5 border-b border-zinc-100 flex items-center gap-2">
+                  <Layers className="w-4 h-4 text-zinc-500" />
+                  <h2 className="text-sm font-bold text-zinc-900">Recent Sync Logs</h2>
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left border-collapse text-xs">
+                    <thead>
+                      <tr className="bg-zinc-50 border-b border-zinc-200 text-[11px] text-zinc-500">
+                        <th className="py-2 px-4">Provider</th>
+                        <th className="py-2 px-3">Status</th>
+                        <th className="py-2 px-3">Fetched</th>
+                        <th className="py-2 px-3">Created</th>
+                        <th className="py-2 px-3">Updated</th>
+                        <th className="py-2 px-4">Started</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-zinc-100">
+                      {syncLogs.length === 0 ? (
+                        <tr>
+                          <td colSpan={6} className="py-8 text-center text-zinc-500">
+                            No sync runs recorded yet.
+                          </td>
+                        </tr>
+                      ) : (
+                        syncLogs.map((l) => (
+                          <tr key={l.id}>
+                            <td className="py-2.5 px-4 font-semibold">{l.provider}</td>
+                            <td className="py-2.5 px-3">
+                              <span
+                                className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${statusPillClass(
+                                  l.status
+                                )}`}
+                              >
+                                {l.status}
+                              </span>
+                            </td>
+                            <td className="py-2.5 px-3">{l.modelsFetched}</td>
+                            <td className="py-2.5 px-3">{l.modelsCreated}</td>
+                            <td className="py-2.5 px-3">{l.modelsUpdated}</td>
+                            <td className="py-2.5 px-4 text-zinc-500">
+                              {formatDateTime(l.startedAt)}
+                            </td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          )}
+        </main>
+      </div>
+    </div>
+  );
+};

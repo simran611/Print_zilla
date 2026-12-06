@@ -329,6 +329,8 @@ export async function registerOrderRoutes(
         makerworldModelIdSnapshot: string | null;
         makerworldUrlSnapshot: string | null;
         makerworldProfileIdSnapshot: string | null;
+        printFileNameSnapshot: string | null;
+        printFileUrlSnapshot: string | null;
       }> = [];
 
       for (const line of requestedLines) {
@@ -388,6 +390,8 @@ export async function registerOrderRoutes(
           makerworldUrlSnapshot: product.makerworldRef?.makerworldUrl ?? null,
           makerworldProfileIdSnapshot:
             variant?.sourceProfileId ?? product.makerworldRef?.selectedProfileId ?? null,
+          printFileNameSnapshot: product.printFileName ?? null,
+          printFileUrlSnapshot: product.printFileUrl ?? null,
         });
       }
 

@@ -21,11 +21,14 @@ export const envSchema = z.object({
   VAPID_SUBJECT: z.string().default('mailto:concierge@printzilla.in'),
   DATABASE_URL: z.string().min(1, 'DATABASE_URL is required'),
   REDIS_URL: z.string().min(1).default('redis://127.0.0.1:6379'),
-  MAKERWORLD_PROVIDER: z.enum(['fetchlayer', 'apish', 'sketchfab']).default('fetchlayer'),
+  MAKERWORLD_PROVIDER: z
+    .enum(['fetchlayer', 'apish', 'sketchfab', 'thingiverse', 'custom_site'])
+    .default('fetchlayer'),
   CATALOG_PROVIDERS: z.string().default('fetchlayer,sketchfab'),
   FETCHLAYER_API_KEY: z.string().optional().default(''),
   FETCHLAYER_BASE_URL: z.string().url().default('https://api.fetchlayer.dev'),
   SKETCHFAB_API_TOKEN: z.string().optional().default(''),
+  THINGIVERSE_API_TOKEN: z.string().optional().default(''),
   SYNC_FETCH_DETAILS: z
     .enum(['true', 'false'])
     .default('false')

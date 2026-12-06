@@ -1,12 +1,16 @@
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { PrismaClient } from '@prisma/client';
 import { z } from 'zod';
 import { AppError } from '../middleware/errorHandler.js';
 import { rejectTamperedPayloadFields } from '../services/securityGuard.js';
-import { requireActiveSession } from '../utils/auth.js';
+import { extractBearerToken, requireActiveSession } from '../utils/auth.js';
 
 export const FREE_DELIVERY_THRESHOLD_PAISE = 99_900; // ₹999
 export const STANDARD_DELIVERY_FEE_PAISE = 9_900; // ₹99
+
+type CartActor =
+  | { kind: 'user'; userId: string }
+  | { kind: 'guest'; guestToken: string };
 
 const addItemSchema = z.object({
   productId: z.string().uuid(),
@@ -23,10 +27,50 @@ const patchItemSchema = z.object({
   customNote: z.string().trim().max(500).nullable().optional(),
 });
 
-async function getOrCreateUserCart(prisma: PrismaClient, userId: string, createIfMissing = false) {
-  let cart = await prisma.cart.findUnique({ where: { userId } });
+const mergeCartSchema = z.object({
+  guestToken: z.string().trim().min(8).max(128).optional(),
+});
+
+function extractGuestToken(request: FastifyRequest): string | null {
+  const raw = request.headers['x-guest-token'];
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (trimmed.length < 8 || trimmed.length > 128) return null;
+  return trimmed;
+}
+
+async function resolveCartActor(
+  request: FastifyRequest,
+  prisma: PrismaClient,
+  jwtSecret: string
+): Promise<CartActor | null> {
+  if (extractBearerToken(request)) {
+    const auth = await requireActiveSession(request, prisma, jwtSecret);
+    return { kind: 'user', userId: auth.userId };
+  }
+  const guestToken = extractGuestToken(request);
+  if (guestToken) {
+    return { kind: 'guest', guestToken };
+  }
+  return null;
+}
+
+async function getOrCreateActorCart(
+  prisma: PrismaClient,
+  actor: CartActor,
+  createIfMissing = false
+) {
+  if (actor.kind === 'user') {
+    let cart = await prisma.cart.findUnique({ where: { userId: actor.userId } });
+    if (!cart && createIfMissing) {
+      cart = await prisma.cart.create({ data: { userId: actor.userId } });
+    }
+    return cart;
+  }
+
+  let cart = await prisma.cart.findUnique({ where: { guestToken: actor.guestToken } });
   if (!cart && createIfMissing) {
-    cart = await prisma.cart.create({ data: { userId } });
+    cart = await prisma.cart.create({ data: { guestToken: actor.guestToken } });
   }
   return cart;
 }
@@ -139,18 +183,28 @@ export async function registerCartRoutes(
   prisma: PrismaClient,
   jwtSecret: string
 ) {
-  // Cart requires an active authenticated session (users must sign in to add/buy)
+  // Cart works for both guests (via x-guest-token) and authenticated users
   app.get('/api/v1/cart', async (request) => {
-    const auth = await requireActiveSession(request, prisma, jwtSecret);
-    const cart = await getOrCreateUserCart(prisma, auth.userId, false);
+    const actor = await resolveCartActor(request, prisma, jwtSecret);
+    if (!actor) {
+      return buildCartResponse(prisma, null);
+    }
+    const cart = await getOrCreateActorCart(prisma, actor, false);
     return buildCartResponse(prisma, cart?.id ?? null);
   });
 
   app.post('/api/v1/cart/items', async (request, reply) => {
-    const auth = await requireActiveSession(request, prisma, jwtSecret);
+    const actor = await resolveCartActor(request, prisma, jwtSecret);
+    if (!actor) {
+      throw new AppError(
+        'Missing guest cart token or active session',
+        400,
+        'CART_TOKEN_REQUIRED'
+      );
+    }
     await rejectTamperedPayloadFields({
       prisma,
-      userId: auth.userId,
+      userId: actor.kind === 'user' ? actor.userId : null,
       ipAddress: request.ip,
       endpoint: '/api/v1/cart/items',
       body: request.body,
@@ -158,7 +212,7 @@ export async function registerCartRoutes(
     });
 
     const body = addItemSchema.parse(request.body);
-    const cart = await getOrCreateUserCart(prisma, auth.userId, true);
+    const cart = await getOrCreateActorCart(prisma, actor, true);
     if (!cart) {
       throw new AppError('Unable to initialize shopping cart', 500, 'CART_INIT_ERROR');
     }
@@ -216,11 +270,18 @@ export async function registerCartRoutes(
   });
 
   app.patch('/api/v1/cart/items/:itemId', async (request) => {
-    const auth = await requireActiveSession(request, prisma, jwtSecret);
+    const actor = await resolveCartActor(request, prisma, jwtSecret);
+    if (!actor) {
+      throw new AppError(
+        'Missing guest cart token or active session',
+        400,
+        'CART_TOKEN_REQUIRED'
+      );
+    }
     const { itemId } = z.object({ itemId: z.string().uuid() }).parse(request.params);
     await rejectTamperedPayloadFields({
       prisma,
-      userId: auth.userId,
+      userId: actor.kind === 'user' ? actor.userId : null,
       ipAddress: request.ip,
       endpoint: `/api/v1/cart/items/${itemId}`,
       body: request.body,
@@ -228,7 +289,7 @@ export async function registerCartRoutes(
     });
     const body = patchItemSchema.parse(request.body);
 
-    const cart = await getOrCreateUserCart(prisma, auth.userId, false);
+    const cart = await getOrCreateActorCart(prisma, actor, false);
     if (!cart) throw new AppError('Cart not found', 404, 'CART_NOT_FOUND');
 
     const item = await prisma.cartItem.findFirst({
@@ -250,10 +311,17 @@ export async function registerCartRoutes(
 
   // Soft delete cart item
   app.delete('/api/v1/cart/items/:itemId', async (request) => {
-    const auth = await requireActiveSession(request, prisma, jwtSecret);
+    const actor = await resolveCartActor(request, prisma, jwtSecret);
+    if (!actor) {
+      throw new AppError(
+        'Missing guest cart token or active session',
+        400,
+        'CART_TOKEN_REQUIRED'
+      );
+    }
     const { itemId } = z.object({ itemId: z.string().uuid() }).parse(request.params);
 
-    const cart = await getOrCreateUserCart(prisma, auth.userId, false);
+    const cart = await getOrCreateActorCart(prisma, actor, false);
     if (!cart) throw new AppError('Cart not found', 404, 'CART_NOT_FOUND');
 
     const item = await prisma.cartItem.findFirst({
@@ -270,8 +338,11 @@ export async function registerCartRoutes(
 
   // Soft delete all active cart items
   app.delete('/api/v1/cart', async (request) => {
-    const auth = await requireActiveSession(request, prisma, jwtSecret);
-    const cart = await getOrCreateUserCart(prisma, auth.userId, false);
+    const actor = await resolveCartActor(request, prisma, jwtSecret);
+    if (!actor) {
+      return buildCartResponse(prisma, null);
+    }
+    const cart = await getOrCreateActorCart(prisma, actor, false);
     if (cart) {
       await prisma.cartItem.updateMany({
         where: { cartId: cart.id, savedForLater: false, deletedAt: null },
@@ -279,5 +350,74 @@ export async function registerCartRoutes(
       });
     }
     return buildCartResponse(prisma, cart?.id ?? null);
+  });
+
+  // Merge guest cart items into the authenticated user's cart after login/signup
+  app.post('/api/v1/cart/merge', async (request) => {
+    const auth = await requireActiveSession(request, prisma, jwtSecret);
+    const body = mergeCartSchema.parse(request.body ?? {});
+    const guestToken = body.guestToken ?? extractGuestToken(request);
+
+    if (!guestToken) {
+      const existingUserCart = await getOrCreateActorCart(
+        prisma,
+        { kind: 'user', userId: auth.userId },
+        false
+      );
+      return buildCartResponse(prisma, existingUserCart?.id ?? null);
+    }
+
+    const userCartId = await prisma.$transaction(async (tx) => {
+      const guestCart = await tx.cart.findUnique({
+        where: { guestToken },
+        include: { items: { where: { deletedAt: null } } },
+      });
+
+      let userCart = await tx.cart.findUnique({ where: { userId: auth.userId } });
+      if (!guestCart || guestCart.items.length === 0) {
+        if (guestCart) {
+          await tx.cart.delete({ where: { id: guestCart.id } }).catch(() => {});
+        }
+        return userCart?.id ?? null;
+      }
+
+      if (!userCart) {
+        userCart = await tx.cart.create({ data: { userId: auth.userId } });
+      }
+
+      for (const item of guestCart.items) {
+        const duplicate = await tx.cartItem.findFirst({
+          where: {
+            cartId: userCart.id,
+            productId: item.productId,
+            variantId: item.variantId,
+            customNote: item.customNote,
+            savedForLater: item.savedForLater,
+            deletedAt: null,
+          },
+        });
+
+        if (duplicate) {
+          await tx.cartItem.update({
+            where: { id: duplicate.id },
+            data: { quantity: Math.min(20, duplicate.quantity + item.quantity) },
+          });
+          await tx.cartItem.update({
+            where: { id: item.id },
+            data: { deletedAt: new Date() },
+          });
+        } else {
+          await tx.cartItem.update({
+            where: { id: item.id },
+            data: { cartId: userCart.id },
+          });
+        }
+      }
+
+      await tx.cart.delete({ where: { id: guestCart.id } }).catch(() => {});
+      return userCart.id;
+    });
+
+    return buildCartResponse(prisma, userCartId);
   });
 }

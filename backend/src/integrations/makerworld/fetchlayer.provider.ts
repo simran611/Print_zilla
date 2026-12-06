@@ -388,6 +388,16 @@ export class FetchLayerMakerWorldProvider implements IMakerWorldProvider {
       .map((p) => readNumber(asRecord(p), 'ratingScore', 'rating'))
       .find((r): r is number => r !== undefined && r > 0);
 
+    const printFileUrl = readString(
+      modelObj,
+      'stlUrl',
+      'threeMfUrl',
+      '3mfUrl',
+      'downloadUrl',
+      'modelFileUrl',
+      'fileUrl'
+    );
+
     return {
       providerSource: 'fetchlayer',
       makerworldModelId: modelId,
@@ -404,6 +414,8 @@ export class FetchLayerMakerWorldProvider implements IMakerWorldProvider {
       tags: asArray(modelObj.tags).filter((t): t is string => typeof t === 'string'),
       imageUrls,
       imageCandidates,
+      printFileUrl,
+      printFileName: printFileUrl ? `${modelId}.3mf` : undefined,
       licenseType: readString(modelObj, 'license') ?? 'UNKNOWN',
       licenseUrl: readString(modelObj, 'licenseUrl', 'licenseDeedUrl'),
       licenseNote: readString(modelObj, 'licenseNote'),

@@ -4,6 +4,7 @@ export const API_BASE_URL = (
 
 const AUTH_TOKEN_KEY = 'print_zilla_auth_token_v1';
 const DEVICE_ID_KEY = 'print_zilla_device_id_v1';
+const GUEST_TOKEN_KEY = 'print_zilla_guest_token_v1';
 
 export function getAuthToken(): string | null {
   try {
@@ -38,6 +39,22 @@ export function getOrCreateDeviceId(): string {
     return existing;
   } catch {
     return `dev-${Date.now()}`;
+  }
+}
+
+export function getOrCreateGuestToken(): string {
+  try {
+    let existing = localStorage.getItem(GUEST_TOKEN_KEY);
+    if (!existing) {
+      existing =
+        typeof crypto !== 'undefined' && 'randomUUID' in crypto
+          ? crypto.randomUUID()
+          : `guest-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+      localStorage.setItem(GUEST_TOKEN_KEY, existing);
+    }
+    return existing;
+  } catch {
+    return `guest-${Date.now()}`;
   }
 }
 
@@ -98,8 +115,10 @@ async function handleResponse<T>(res: Response): Promise<T> {
 
 function buildAuthHeaders(extra: Record<string, string> = {}): Record<string, string> {
   const token = getAuthToken();
+  const guestToken = getOrCreateGuestToken();
   return {
     Accept: 'application/json',
+    'X-Guest-Token': guestToken,
     ...(token ? { Authorization: `Bearer ${token}` } : {}),
     ...extra,
   };

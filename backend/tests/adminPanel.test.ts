@@ -1,0 +1,197 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { afterAll, describe, expect, it, vi } from 'vitest';
+import type { PrismaClient } from '@prisma/client';
+import type { Redis } from 'ioredis';
+import { buildApp } from '../src/app.js';
+import { parseEnv } from '../src/config/env.js';
+import { CustomSiteCatalogProvider } from '../src/integrations/customSite/customSite.provider.js';
+
+const testEnv = parseEnv({
+  NODE_ENV: 'test',
+  DATABASE_URL: 'postgresql://postgres:postgres@localhost:5432/print_zilla',
+  REDIS_URL: 'redis://127.0.0.1:6379',
+  REQUIRE_ADMIN_AUTH: 'false',
+});
+
+function createMockRedis(): Redis {
+  return {
+    status: 'ready',
+    connect: vi.fn().mockResolvedValue(undefined),
+    ping: vi.fn().mockResolvedValue('PONG'),
+    disconnect: vi.fn(),
+  } as unknown as Redis;
+}
+
+describe('Admin Panel APIs, STL Print-File Download & Multi-Site Sync', () => {
+  const tempFiles: string[] = [];
+
+  afterAll(async () => {
+    for (const p of tempFiles) {
+      await fs.unlink(p).catch(() => {});
+    }
+  });
+
+  it('returns admin overview metrics and recent orders', async () => {
+    const mockPrisma = {
+      order: {
+        findMany: vi.fn().mockResolvedValue([
+          {
+            id: '11111111-1111-4111-8111-111111111111',
+            orderNumber: '#PZ100400',
+            status: 'ORDER_PLACED',
+            paymentStatus: 'PENDING',
+            paymentMethod: 'COD',
+            totalAmountPaise: 179_900,
+            shippingAddressSnapshot: { city: 'Albelapara', state: 'Chhattisgarh' },
+            createdAt: new Date(),
+            user: { fullName: 'Uday Chandrakar', phone: '+919800000001', email: null },
+            items: [{ id: 'item-1', quantity: 1 }],
+          },
+        ]),
+      },
+      product: {
+        count: vi.fn().mockResolvedValue(12),
+      },
+      user: {
+        count: vi.fn().mockResolvedValue(4),
+      },
+      customPrintQuote: {
+        count: vi.fn().mockResolvedValue(1),
+      },
+      catalogSyncLog: {
+        findMany: vi.fn().mockResolvedValue([]),
+      },
+      syncSource: {
+        count: vi.fn().mockResolvedValue(1),
+      },
+    } as unknown as PrismaClient;
+
+    const { app } = await buildApp({
+      env: testEnv,
+      prisma: mockPrisma,
+      redis: createMockRedis(),
+      logger: false,
+    });
+
+    const res = await app.inject({ method: 'GET', url: '/api/v1/admin/overview' });
+    expect(res.statusCode).toBe(200);
+    const body = res.json();
+    expect(body.metrics.totalRevenueInr).toBe(1799);
+    expect(body.metrics.totalOrders).toBe(1);
+    expect(body.metrics.unfulfilledOrdersCount).toBe(1);
+    expect(body.recentOrders[0].orderNumber).toBe('#PZ100400');
+    await app.close();
+  });
+
+  it('streams attached .STL binary for an ordered item and returns makerworldUrl when unattached', async () => {
+    const orderId = '11111111-1111-4111-8111-111111111111';
+    const itemId = '22222222-2222-4222-8222-222222222222';
+    const storageDir = path.resolve(process.cwd(), 'storage', 'product-models');
+    await fs.mkdir(storageDir, { recursive: true });
+    const fileKey = `test-model-${Date.now()}.stl`;
+    const filePath = path.join(storageDir, fileKey);
+    tempFiles.push(filePath);
+    await fs.writeFile(filePath, Buffer.from('solid test\nendsolid test\n'));
+
+    const mockPrisma = {
+      orderItem: {
+        findFirst: vi
+          .fn()
+          .mockResolvedValueOnce({
+            id: itemId,
+            orderId,
+            printFileNameSnapshot: 'voronoi-bowl.stl',
+            printFileUrlSnapshot: null,
+            makerworldUrlSnapshot: 'https://makerworld.com/en/models/999',
+            product: {
+              id: 'prod-1',
+              slug: 'voronoi-bowl',
+              printFileName: 'voronoi-bowl.stl',
+              printFileStorageKey: fileKey,
+              printFileUrl: null,
+              makerworldRef: {
+                makerworldUrl: 'https://makerworld.com/en/models/999',
+                rawPayload: {},
+              },
+            },
+          })
+          .mockResolvedValueOnce({
+            id: itemId,
+            orderId,
+            printFileNameSnapshot: null,
+            printFileUrlSnapshot: null,
+            makerworldUrlSnapshot: 'https://makerworld.com/en/models/888',
+            product: {
+              id: 'prod-2',
+              slug: 'dragon-lamp',
+              printFileName: null,
+              printFileStorageKey: null,
+              printFileUrl: null,
+              makerworldRef: {
+                makerworldUrl: 'https://makerworld.com/en/models/888',
+                rawPayload: {},
+              },
+            },
+          }),
+      },
+    } as unknown as PrismaClient;
+
+    const { app } = await buildApp({
+      env: testEnv,
+      prisma: mockPrisma,
+      redis: createMockRedis(),
+      logger: false,
+    });
+
+    const dlRes = await app.inject({
+      method: 'GET',
+      url: `/api/v1/admin/orders/${orderId}/items/${itemId}/print-file`,
+    });
+    expect(dlRes.statusCode).toBe(200);
+    expect(dlRes.headers['content-disposition']).toContain('voronoi-bowl.stl');
+    expect(dlRes.body).toContain('solid test');
+
+    const missingRes = await app.inject({
+      method: 'GET',
+      url: `/api/v1/admin/orders/${orderId}/items/${itemId}/print-file`,
+    });
+    expect(missingRes.statusCode).toBe(404);
+    expect(missingRes.json().error.code).toBe('PRINT_FILE_NOT_ATTACHED');
+    expect(missingRes.json().error.details.makerworldUrl).toBe(
+      'https://makerworld.com/en/models/888'
+    );
+    await app.close();
+  });
+
+  it('parses custom external website JSON catalog feeds with STL URLs', async () => {
+    const provider = new CustomSiteCatalogProvider({
+      feedUrl: 'https://models.example.com/catalog.json',
+      siteName: 'Printables Community',
+      fetchImpl: (async () =>
+        new Response(
+          JSON.stringify({
+            items: [
+              {
+                id: '42',
+                title: 'Voronoi Fruit Bowl',
+                url: 'https://models.example.com/models/42',
+                imageUrl: 'https://models.example.com/img/42.jpg',
+                stlUrl: 'https://models.example.com/files/42.stl',
+                filamentGrams: 187,
+                printTimeMinutes: 540,
+                material: 'PETG',
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        )) as unknown as typeof fetch,
+    });
+
+    const res = await provider.searchModels({ query: 'bowl', limit: 5 });
+    expect(res.items).toHaveLength(1);
+    expect(res.items[0].providerSource).toBe('custom_site');
+    expect(res.items[0].printFileUrl).toBe('https://models.example.com/files/42.stl');
+    expect(res.items[0].printProfiles[0].estimatedFilamentGrams).toBe(187);
+  });
+});

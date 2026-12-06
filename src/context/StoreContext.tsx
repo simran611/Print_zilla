@@ -1,5 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import {
+  ApiError,
   apiDelete,
   apiGet,
   apiPatch,
@@ -141,6 +142,79 @@ interface StoreContextValue {
 const StoreContext = createContext<StoreContextValue | undefined>(undefined);
 
 const LOCAL_PREFS_KEY = 'print_zilla_prefs_v4';
+const LOCAL_GUEST_CART_KEY = 'print_zilla_guest_cart_v1';
+const FREE_DELIVERY_THRESHOLD_INR = 999;
+const STANDARD_DELIVERY_FEE_INR = 99;
+
+const EMPTY_CART_SUMMARY: CartSummary = {
+  subtotalOriginal: 0,
+  subtotalDiscounted: 0,
+  totalDiscount: 0,
+  deliveryFee: 0,
+  freeDeliveryThreshold: FREE_DELIVERY_THRESHOLD_INR,
+  grandTotal: 0,
+  itemCount: 0,
+};
+
+function computeCartSummary(items: CartItem[]): CartSummary {
+  let itemCount = 0;
+  let subtotalOriginal = 0;
+  let subtotalDiscounted = 0;
+  for (const item of items) {
+    const unitOriginal = Math.max(item.product.price, item.product.originalPrice);
+    itemCount += item.quantity;
+    subtotalOriginal += unitOriginal * item.quantity;
+    subtotalDiscounted += item.product.price * item.quantity;
+  }
+  const deliveryFee =
+    itemCount === 0 || subtotalDiscounted >= FREE_DELIVERY_THRESHOLD_INR
+      ? 0
+      : STANDARD_DELIVERY_FEE_INR;
+  return {
+    subtotalOriginal,
+    subtotalDiscounted,
+    totalDiscount: Math.max(0, subtotalOriginal - subtotalDiscounted),
+    deliveryFee,
+    freeDeliveryThreshold: FREE_DELIVERY_THRESHOLD_INR,
+    grandTotal: subtotalDiscounted + deliveryFee,
+    itemCount,
+  };
+}
+
+function loadLocalGuestCart(): { items: CartItem[]; savedForLater: SavedForLaterItem[] } {
+  try {
+    const raw = localStorage.getItem(LOCAL_GUEST_CART_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as {
+        items?: CartItem[];
+        savedForLater?: SavedForLaterItem[];
+      };
+      return {
+        items: parsed.items ?? [],
+        savedForLater: parsed.savedForLater ?? [],
+      };
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return { items: [], savedForLater: [] };
+}
+
+function saveLocalGuestCart(items: CartItem[], savedForLater: SavedForLaterItem[]): void {
+  try {
+    localStorage.setItem(LOCAL_GUEST_CART_KEY, JSON.stringify({ items, savedForLater }));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function clearLocalGuestCart(): void {
+  try {
+    localStorage.removeItem(LOCAL_GUEST_CART_KEY);
+  } catch {
+    // ignore storage errors
+  }
+}
 
 const EMPTY_USER: UserProfile = {
   name: 'Guest',
@@ -400,15 +474,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [addresses, setAddresses] = useState<Address[]>([]);
   const [cart, setCart] = useState<CartItem[]>([]);
   const [savedForLater, setSavedForLater] = useState<SavedForLaterItem[]>([]);
-  const [cartSummary, setCartSummary] = useState<CartSummary>({
-    subtotalOriginal: 0,
-    subtotalDiscounted: 0,
-    totalDiscount: 0,
-    deliveryFee: 0,
-    freeDeliveryThreshold: 999,
-    grandTotal: 0,
-    itemCount: 0,
-  });
+  const [cartSummary, setCartSummary] = useState<CartSummary>(EMPTY_CART_SUMMARY);
   const [orders, setOrders] = useState<Order[]>([]);
   const [notifications, setNotifications] = useState<UserNotification[]>([]);
   const paymentMethods = useMemo<SavedPaymentMethod[]>(() => {
@@ -544,15 +610,62 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
   }, []);
 
+  const applyLocalGuestCart = useCallback(
+    (nextItems: CartItem[], nextSaved: SavedForLaterItem[]) => {
+      setCart(nextItems);
+      setSavedForLater(nextSaved);
+      setCartSummary(computeCartSummary(nextItems));
+      saveLocalGuestCart(nextItems, nextSaved);
+    },
+    []
+  );
+
+  const hydrateGuestCart = useCallback(async () => {
+    const localFallback = loadLocalGuestCart();
+    try {
+      const cartRes = await apiGet<BackendCartResponse>('/api/v1/cart');
+      if (cartRes.items.length === 0 && cartRes.savedForLater.length === 0 && localFallback.items.length > 0) {
+        applyLocalGuestCart(localFallback.items, localFallback.savedForLater);
+        return;
+      }
+      applyCartPayload(cartRes);
+    } catch {
+      if (localFallback.items.length > 0 || localFallback.savedForLater.length > 0) {
+        applyLocalGuestCart(localFallback.items, localFallback.savedForLater);
+      }
+    }
+  }, [applyCartPayload, applyLocalGuestCart]);
+
   const hydrateAuthenticatedSession = useCallback(async () => {
     const token = getAuthToken();
     if (!token) {
       setIsAuthenticated(false);
+      await hydrateGuestCart();
       setAuthLoading(false);
       return;
     }
     setAuthLoading(true);
     try {
+      const localFallback = loadLocalGuestCart();
+      if (localFallback.items.length > 0) {
+        for (const item of localFallback.items) {
+          const matchingVariant = item.product.variantOptions?.find(
+            (v) => v.sizeLabel === item.selectedSize && v.colorName === item.selectedColor
+          );
+          await apiPost('/api/v1/cart/items', {
+            productId: item.productId,
+            variantSku: matchingVariant?.sku,
+            sizeLabel: item.selectedSize,
+            colorName: item.selectedColor,
+            quantity: item.quantity,
+            customNote: item.customNote || undefined,
+          }).catch(() => {});
+        }
+        clearLocalGuestCart();
+      }
+
+      await apiPost('/api/v1/cart/merge').catch(() => {});
+
       const [meRes, cartRes, ordRes, notifRes] = await Promise.all([
         apiGet<{
           user: {
@@ -594,10 +707,11 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       if (err instanceof Error && /blocked|banned|6 months/i.test(err.message)) {
         pushToast({ title: 'Session Alert', description: err.message, variant: 'error' });
       }
+      await hydrateGuestCart();
     } finally {
       setAuthLoading(false);
     }
-  }, [applyCartPayload, enablePushNotifications, pushToast]);
+  }, [applyCartPayload, enablePushNotifications, hydrateGuestCart, pushToast]);
 
   useEffect(() => {
     void hydrateAuthenticatedSession();
@@ -670,21 +784,17 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setIsAuthenticated(false);
     setUser(EMPTY_USER);
     setAddresses([]);
-    setCart([]);
-    setSavedForLater([]);
     setOrders([]);
     setNotifications([]);
+    await hydrateGuestCart();
     pushToast({ title: 'Signed out successfully' });
   };
 
   const addToCart: StoreContextValue['addToCart'] = (product, options) => {
-    if (!isAuthenticated) {
-      openAuthModal('Please log in with your phone/account to add items to cart or buy.');
-      return false;
-    }
     const size = options?.size ?? product.sizes[0] ?? 'Standard';
     const color = options?.color ?? product.colors[0]?.name ?? 'Obsidian Black';
     const qty = Math.max(1, options?.quantity ?? 1);
+    const note = options?.customNote?.trim() || undefined;
     const matchingVariant = product.variantOptions?.find(
       (v) => v.sizeLabel === size && v.colorName === color
     );
@@ -695,9 +805,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       sizeLabel: size,
       colorName: color,
       quantity: qty,
-      customNote: options?.customNote?.trim() || undefined,
+      customNote: note,
     })
       .then((res) => {
+        clearLocalGuestCart();
         applyCartPayload(res);
         pushToast({
           title: 'Added to Cart',
@@ -706,6 +817,41 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         });
       })
       .catch((err) => {
+        if (!isAuthenticated && err instanceof ApiError && err.status === 401) {
+          const existingIdx = cart.findIndex(
+            (item) =>
+              item.productId === product.id &&
+              item.selectedSize === size &&
+              item.selectedColor === color &&
+              (item.customNote ?? undefined) === note
+          );
+          const nextCart =
+            existingIdx >= 0
+              ? cart.map((item, idx) =>
+                  idx === existingIdx
+                    ? { ...item, quantity: Math.min(20, item.quantity + qty) }
+                    : item
+                )
+              : [
+                  ...cart,
+                  {
+                    id: `local-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+                    productId: product.id,
+                    product,
+                    selectedSize: size,
+                    selectedColor: color,
+                    customNote: note,
+                    quantity: qty,
+                  },
+                ];
+          applyLocalGuestCart(nextCart, savedForLater);
+          pushToast({
+            title: 'Added to Cart',
+            description: `${product.name} (${size})`,
+            variant: 'gold',
+          });
+          return;
+        }
         pushToast({
           title: 'Unable to add item',
           description: err instanceof Error ? err.message : 'Please try again',
@@ -721,18 +867,49 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       removeFromCart(itemId);
       return;
     }
+    if (itemId.startsWith('local-')) {
+      const nextCart = cart.map((item) =>
+        item.id === itemId ? { ...item, quantity: Math.min(20, quantity) } : item
+      );
+      applyLocalGuestCart(nextCart, savedForLater);
+      return;
+    }
     void apiPatch<BackendCartResponse>(`/api/v1/cart/items/${itemId}`, { quantity })
       .then(applyCartPayload)
       .catch(() => {});
   };
 
   const removeFromCart = (itemId: string) => {
+    if (itemId.startsWith('local-')) {
+      const nextCart = cart.filter((item) => item.id !== itemId);
+      const nextSaved = savedForLater.filter((item) => item.id !== itemId);
+      applyLocalGuestCart(nextCart, nextSaved);
+      return;
+    }
     void apiDelete<BackendCartResponse>(`/api/v1/cart/items/${itemId}`)
       .then(applyCartPayload)
       .catch(() => {});
   };
 
   const saveItemForLater = (itemId: string) => {
+    if (itemId.startsWith('local-')) {
+      const target = cart.find((item) => item.id === itemId);
+      if (!target) return;
+      const nextCart = cart.filter((item) => item.id !== itemId);
+      const nextSaved: SavedForLaterItem[] = [
+        ...savedForLater,
+        {
+          id: target.id,
+          product: target.product,
+          selectedSize: target.selectedSize,
+          selectedColor: target.selectedColor,
+          customNote: target.customNote,
+        },
+      ];
+      applyLocalGuestCart(nextCart, nextSaved);
+      pushToast({ title: 'Saved for later' });
+      return;
+    }
     void apiPatch<BackendCartResponse>(`/api/v1/cart/items/${itemId}`, { savedForLater: true })
       .then((res) => {
         applyCartPayload(res);
@@ -742,6 +919,25 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   };
 
   const moveSavedToCart = (savedId: string) => {
+    if (savedId.startsWith('local-')) {
+      const target = savedForLater.find((item) => item.id === savedId);
+      if (!target) return;
+      const nextSaved = savedForLater.filter((item) => item.id !== savedId);
+      const nextCart: CartItem[] = [
+        ...cart,
+        {
+          id: target.id,
+          productId: target.product.id,
+          product: target.product,
+          selectedSize: target.selectedSize,
+          selectedColor: target.selectedColor,
+          customNote: target.customNote,
+          quantity: 1,
+        },
+      ];
+      applyLocalGuestCart(nextCart, nextSaved);
+      return;
+    }
     void apiPatch<BackendCartResponse>(`/api/v1/cart/items/${savedId}`, { savedForLater: false })
       .then(applyCartPayload)
       .catch(() => {});
@@ -752,6 +948,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   };
 
   const clearCart = () => {
+    if (!isAuthenticated && loadLocalGuestCart().items.length > 0) {
+      applyLocalGuestCart([], savedForLater);
+      return;
+    }
     void apiDelete<BackendCartResponse>('/api/v1/cart').then(applyCartPayload).catch(() => {});
   };
 
