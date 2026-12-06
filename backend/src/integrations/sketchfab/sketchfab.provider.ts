@@ -201,9 +201,14 @@ export class SketchfabCatalogProvider implements IMakerWorldProvider {
       count: String(count),
       sort_by: params.sortBy === 'newest' ? '-publishedAt' : '-likeCount',
     });
-    // Query open commercial licenses (CC0 + CC BY) by default
-    searchParams.append('licenses', 'cc0');
-    searchParams.append('licenses', 'by');
+    if (params.licenses && params.licenses.length > 0) {
+      for (const lic of params.licenses) {
+        const lower = lic.toLowerCase();
+        if (lower.includes('cc0') || lower.includes('by')) {
+          searchParams.append('licenses', lower.includes('cc0') ? 'cc0' : 'by');
+        }
+      }
+    }
 
     if (params.cursor) {
       searchParams.set('cursor', params.cursor);

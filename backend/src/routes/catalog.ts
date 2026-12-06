@@ -278,6 +278,37 @@ async function resolveBestCategoryThumbnails(
   return result;
 }
 
+const ANIME_SERIES_EXPANSIONS: Record<string, string[]> = {
+  'attack on titan': ['attack on titan', 'shingeki no kyojin', 'eren yeager', 'levi ackerman', 'mikasa', 'colossal titan'],
+  'death note': ['death note', 'ryuk', 'light yagami', 'misa amane', 'l death note'],
+  'black clover': ['black clover', 'asta', 'yami sukehiro', 'liebe', 'nero black clover'],
+  naruto: ['naruto', 'sasuke', 'kakashi', 'itachi', 'akatsuki'],
+  'one piece': ['one piece', 'luffy', 'zoro', 'nami', 'sanji', 'chopper'],
+  'dragon ball': ['dragon ball', 'goku', 'vegeta', 'gohan', 'shenron'],
+  'jujutsu kaisen': ['jujutsu kaisen', 'gojo', 'sukuna', 'yuji itadori', 'megumi'],
+  'demon slayer': ['demon slayer', 'tanjiro', 'nezuko', 'zenitsu', 'rengoku'],
+  'chainsaw man': ['chainsaw man', 'denji', 'pochita', 'makima'],
+  'solo leveling': ['solo leveling', 'sung jinwoo', 'igris', 'beru'],
+  bleach: ['bleach', 'ichigo', 'rukia', 'zaraki'],
+  'my hero academia': ['my hero academia', 'deku', 'bakugo', 'all might'],
+  'hunter x hunter': ['hunter x hunter', 'gon freecss', 'killua', 'hisoka'],
+  'spy x family': ['spy x family', 'anya forger', 'yor forger'],
+  pokemon: ['pokemon', 'pikachu', 'charizard', 'mewtwo', 'gengar'],
+  gundam: ['gundam', 'gunpla', 'mecha', 'zaku'],
+  evangelion: ['evangelion', 'eva-01', 'rei ayanami', 'asuka'],
+};
+
+function expandSearchTerms(term: string): string[] {
+  const lower = term.trim().toLowerCase();
+  const matched = Object.entries(ANIME_SERIES_EXPANSIONS).find(
+    ([series, aliases]) => lower.includes(series) || aliases.some((a) => lower === a)
+  );
+  if (matched) {
+    return [...new Set([term.trim(), ...matched[1]])];
+  }
+  return [term.trim()];
+}
+
 const liveSearchCooldown = new Map<string, number>();
 const LIVE_SEARCH_COOLDOWN_MS = 10 * 60 * 1000;
 
@@ -295,40 +326,47 @@ async function syncMissingSearchResults(
   liveSearchCooldown.set(key, Date.now());
 
   const providers: IMakerWorldProvider[] = [
-    new PrintablesCatalogProvider({ apiUrl: env.PRINTABLES_API_URL, timeoutMs: 8_000 }),
-    new SketchfabCatalogProvider({ apiToken: env.SKETCHFAB_API_TOKEN, timeoutMs: 8_000 }),
+    new PrintablesCatalogProvider({ apiUrl: env.PRINTABLES_API_URL, timeoutMs: 12_000 }),
+    new SketchfabCatalogProvider({ apiToken: env.SKETCHFAB_API_TOKEN, timeoutMs: 12_000 }),
   ];
   if (env.FETCHLAYER_API_KEY?.trim()) {
     providers.push(
       new FetchLayerMakerWorldProvider({
         apiKey: env.FETCHLAYER_API_KEY.trim(),
         baseUrl: env.FETCHLAYER_BASE_URL,
-        timeoutMs: 8_000,
+        timeoutMs: 10_000,
         maxRetries: 0,
       })
     );
   }
 
-  const syncBatch = Promise.allSettled(
-    providers.map((provider) =>
-      runMakerWorldSync({
-        prisma,
-        provider,
-        options: {
-          query: term,
-          limit: 10,
-          pages: 1,
-          fetchDetails: false,
-          cacheImages: true,
-          autoImagePolicy: env.MAKERWORLD_AUTO_IMAGE_POLICY,
-          allowOwnerApprovedMedia: true,
-          autoPublishAllImported: true,
-        },
-      })
-    )
-  );
+  const expanded = expandSearchTerms(term);
+  const queriesToSync = [...new Set([term.trim(), ...expanded.slice(0, 3)])];
 
-  const timeout = new Promise<null>((resolve) => setTimeout(() => resolve(null), 9_000));
+  const tasks: Array<Promise<unknown>> = [];
+  for (const q of queriesToSync) {
+    for (const provider of providers) {
+      tasks.push(
+        runMakerWorldSync({
+          prisma,
+          provider,
+          options: {
+            query: q,
+            limit: 24,
+            pages: 1,
+            fetchDetails: false,
+            cacheImages: true,
+            autoImagePolicy: env.MAKERWORLD_AUTO_IMAGE_POLICY,
+            allowOwnerApprovedMedia: true,
+            autoPublishAllImported: true,
+          },
+        })
+      );
+    }
+  }
+
+  const syncBatch = Promise.allSettled(tasks);
+  const timeout = new Promise<null>((resolve) => setTimeout(() => resolve(null), 16_000));
   await Promise.race([syncBatch, timeout]);
   return true;
 }
@@ -466,15 +504,22 @@ export async function registerCatalogRoutes(
 
     if (query.q && query.q.trim()) {
       const term = query.q.trim();
-      andFilters.push({
-        OR: [
-          { name: { contains: term, mode: 'insensitive' } },
-          { shortDescription: { contains: term, mode: 'insensitive' } },
-          { baseMaterial: { contains: term, mode: 'insensitive' } },
-          { tags: { has: term.toLowerCase() } },
-          { category: { name: { contains: term, mode: 'insensitive' } } },
-        ],
-      });
+      const terms = expandSearchTerms(term);
+      const orClauses: Prisma.ProductWhereInput[] = [];
+      for (const t of terms) {
+        const lower = t.toLowerCase();
+        const hyphenated = lower.replace(/\s+/g, '-');
+        orClauses.push(
+          { name: { contains: t, mode: 'insensitive' } },
+          { shortDescription: { contains: t, mode: 'insensitive' } },
+          { description: { contains: t, mode: 'insensitive' } },
+          { baseMaterial: { contains: t, mode: 'insensitive' } },
+          { tags: { has: lower } },
+          { tags: { has: hyphenated } },
+          { category: { name: { contains: t, mode: 'insensitive' } } }
+        );
+      }
+      andFilters.push({ OR: orClauses });
     }
 
     if (query.category && query.category !== 'all') {
@@ -607,7 +652,7 @@ export async function registerCatalogRoutes(
       query.q &&
       query.q.trim().length >= 2 &&
       query.page === 1 &&
-      total < 6 &&
+      total < 15 &&
       options?.env &&
       options.env.NODE_ENV !== 'test'
     ) {
@@ -649,21 +694,22 @@ export async function registerCatalogRoutes(
       return { products: [], categories: [] };
     }
 
+    const suggestionOr: Prisma.ProductWhereInput[] = [];
+    for (const t of expandSearchTerms(term)) {
+      suggestionOr.push(
+        { name: { contains: t, mode: 'insensitive' } },
+        { tags: { has: t.toLowerCase() } },
+        { tags: { has: t.toLowerCase().replace(/\s+/g, '-') } }
+      );
+    }
+
     const [products, categories] = await Promise.all([
       prisma.product.findMany({
         where: {
-          AND: [
-            publishedWhereClause(),
-            {
-              OR: [
-                { name: { contains: term, mode: 'insensitive' } },
-                { tags: { has: term.toLowerCase() } },
-              ],
-            },
-          ],
+          AND: [publishedWhereClause(), { OR: suggestionOr }],
         },
-        take: 5,
-        orderBy: { reviewCount: 'desc' },
+        take: 6,
+        orderBy: [{ externalPrintsCount: 'desc' }, { reviewCount: 'desc' }],
         include: {
           category: true,
           images: true,
