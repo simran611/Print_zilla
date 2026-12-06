@@ -1,5 +1,4 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { INITIAL_PAYMENT_METHODS } from '../data/mockUser';
 import {
   apiDelete,
   apiGet,
@@ -239,7 +238,7 @@ function mapBackendCartLine(line: BackendCartLine): CartItem {
     originalPrice: line.unitMrpInr,
     price: line.unitPriceInr,
     discountPercent: 0,
-    rating: 4.8,
+    rating: 0,
     reviewCount: 0,
     badges: [],
     sizes: [line.selectedSize],
@@ -411,7 +410,29 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   });
   const [orders, setOrders] = useState<Order[]>([]);
   const [notifications, setNotifications] = useState<UserNotification[]>([]);
-  const [paymentMethods] = useState<SavedPaymentMethod[]>(INITIAL_PAYMENT_METHODS);
+  const paymentMethods = useMemo<SavedPaymentMethod[]>(() => {
+    const seen = new Set<PaymentMethodType>();
+    const list: SavedPaymentMethod[] = [];
+    for (const order of orders) {
+      if (seen.has(order.paymentMethod)) continue;
+      seen.add(order.paymentMethod);
+      list.push({
+        id: `pm-${order.paymentMethod.toLowerCase()}`,
+        type: order.paymentMethod,
+        label:
+          order.paymentMethod === 'UPI'
+            ? 'UPI'
+            : order.paymentMethod === 'CARD'
+              ? 'Credit / Debit Card'
+              : order.paymentMethod === 'COD'
+                ? 'Cash on Delivery'
+                : 'Net Banking & Wallets',
+        detail: `Used on order ${order.id}`,
+        isDefault: list.length === 0,
+      });
+    }
+    return list;
+  }, [orders]);
 
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authModalReason, setAuthModalReason] = useState<string | null>(null);

@@ -36,8 +36,8 @@ const SIZES = [
 
 export const CustomPrintPage: React.FC = () => {
   const { pushToast, isAuthenticated, openAuthModal } = useStore();
-  const [fileName, setFileName] = useState<string>('custom-sculpture-v2.stl');
-  const [fileSize, setFileSize] = useState<string>('14.8 MB');
+  const [fileName, setFileName] = useState<string>('');
+  const [fileSize, setFileSize] = useState<string>('');
   const [fileDataBase64, setFileDataBase64] = useState<string | undefined>(undefined);
   const [submitting, setSubmitting] = useState(false);
   const [materialId, setMaterialId] = useState('silk');
@@ -73,6 +73,14 @@ export const CustomPrintPage: React.FC = () => {
     e.preventDefault();
     if (!isAuthenticated) {
       openAuthModal('Please log in to submit a custom 3D print request.');
+      return;
+    }
+    if (!fileName.trim()) {
+      pushToast({
+        title: 'Please attach a 3D model file',
+        description: 'Upload a .STL, .OBJ, .3MF, or .STEP file first.',
+        variant: 'error',
+      });
       return;
     }
     setSubmitting(true);
@@ -200,18 +208,20 @@ export const CustomPrintPage: React.FC = () => {
                   </p>
                 </label>
 
-                <div className="flex items-center justify-between bg-[#FAF9F6] border border-[#E6E2D8] rounded-xl px-4 py-3 text-xs">
-                  <div className="flex items-center gap-2.5">
-                    <FileBox className="w-5 h-5 text-[#9E7722]" />
-                    <div>
-                      <p className="font-bold text-[#111111]">{fileName}</p>
-                      <p className="text-zinc-500">Ready for slicing • {fileSize}</p>
+                {fileName && (
+                  <div className="flex items-center justify-between bg-[#FAF9F6] border border-[#E6E2D8] rounded-xl px-4 py-3 text-xs">
+                    <div className="flex items-center gap-2.5">
+                      <FileBox className="w-5 h-5 text-[#9E7722]" />
+                      <div>
+                        <p className="font-bold text-[#111111]">{fileName}</p>
+                        <p className="text-zinc-500">Ready for slicing • {fileSize}</p>
+                      </div>
                     </div>
+                    <span className="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 font-semibold border border-emerald-200">
+                      Valid Mesh
+                    </span>
                   </div>
-                  <span className="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 font-semibold border border-emerald-200">
-                    Valid Mesh
-                  </span>
-                </div>
+                )}
               </div>
 
               {/* Step 2: Material & Color */}
@@ -343,7 +353,7 @@ export const CustomPrintPage: React.FC = () => {
                   <div className="flex justify-between">
                     <span className="text-zinc-500">Model</span>
                     <span className="font-semibold text-[#111111] truncate max-w-[160px]">
-                      {fileName}
+                      {fileName || 'No file attached'}
                     </span>
                   </div>
                   <div className="flex justify-between">

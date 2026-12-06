@@ -1,7 +1,15 @@
 import React, { useEffect, useState } from 'react';
 import { ArrowRight, ChevronLeft, ChevronRight } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import type { HeroSlide } from '../../data/heroSlides';
+
+export interface HeroSlide {
+  id: string;
+  image: string;
+  alt: string;
+  spotlightLabel: string;
+  spotlightTitle: string;
+  to: string;
+}
 
 interface HeroShowcaseProps {
   slides: HeroSlide[];
@@ -24,7 +32,33 @@ export const HeroShowcase: React.FC<HeroShowcaseProps> = ({
     return () => window.clearInterval(timer);
   }, [total, autoPlayMs]);
 
-  if (total === 0) return null;
+  if (total === 0) {
+    return (
+      <div className="relative rounded-2xl overflow-hidden bg-[#FAF9F6] border border-[#E6E2D8] shadow-[0_24px_60px_-24px_rgba(0,0,0,0.14)] aspect-[4/3]">
+        <img
+          src="/images/hero-showcase.jpg"
+          alt="Print Zilla 3D printed studio showcase"
+          className="w-full h-full object-cover"
+        />
+        <Link
+          to="/shop"
+          className="absolute bottom-4 left-4 right-4 sm:right-auto sm:min-w-[270px] sm:max-w-xs z-20 bg-white/95 backdrop-blur-md border border-[#E6E2D8] hover:border-[#C69A3B] rounded-xl p-3 flex items-center justify-between gap-3 shadow-lg transition"
+        >
+          <div className="min-w-0">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-[#9E7722]">
+              Live 3D Print Catalog
+            </p>
+            <p className="text-xs font-bold text-[#111111] truncate">
+              Explore Ready-to-Print Designs
+            </p>
+          </div>
+          <span className="w-8 h-8 rounded-lg bg-[#111111] text-[#EAD28B] flex items-center justify-center shrink-0">
+            <ArrowRight className="w-4 h-4" />
+          </span>
+        </Link>
+      </div>
+    );
+  }
 
   const current = slides[activeIndex] ?? slides[0];
 

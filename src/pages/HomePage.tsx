@@ -11,10 +11,9 @@ import {
 import { Link } from 'react-router-dom';
 import { EmptyState, ErrorState } from '../components/common/EmptyState';
 import { ProductCardSkeleton } from '../components/common/Skeletons';
-import { HeroShowcase } from '../components/home/HeroShowcase';
+import { HeroShowcase, type HeroSlide } from '../components/home/HeroShowcase';
 import { CategoryCard } from '../components/product/CategoryCard';
 import { ProductGrid } from '../components/product/ProductGrid';
-import { HERO_SLIDES } from '../data/heroSlides';
 import { productService, type HomeCatalogResponse } from '../services/productService';
 import type { Product } from '../types';
 
@@ -82,6 +81,30 @@ export const HomePage: React.FC = () => {
 
   const categories = homeData?.categories ?? [];
   const totalCatalogCount = totalProducts || exploreProducts.length;
+  const heroSlides: HeroSlide[] = React.useMemo(() => {
+    const candidates = [
+      ...(homeData?.sections.bestsellers ?? []),
+      ...(homeData?.sections.trending ?? []),
+      ...(homeData?.sections.newArrivals ?? []),
+      ...exploreProducts,
+    ];
+    const seen = new Set<string>();
+    const slides: HeroSlide[] = [];
+    for (const product of candidates) {
+      if (seen.has(product.id) || !product.images[0]) continue;
+      seen.add(product.id);
+      slides.push({
+        id: product.id,
+        image: product.images[0],
+        alt: product.name,
+        spotlightLabel: product.categoryName,
+        spotlightTitle: product.name,
+        to: `/product/${product.slug}`,
+      });
+      if (slides.length >= 4) break;
+    }
+    return slides;
+  }, [homeData, exploreProducts]);
 
   return (
     <div className="bg-white">
@@ -130,7 +153,7 @@ export const HomePage: React.FC = () => {
               <div className="grid grid-cols-3 gap-4 pt-4 border-t border-[#E6E2D8] max-w-md">
                 <div>
                   <p className="text-lg sm:text-xl font-extrabold text-[#111111]">
-                    {categories.length || 12}
+                    {categories.length}
                   </p>
                   <p className="text-[11px] text-zinc-500">Curated Categories</p>
                 </div>
@@ -146,7 +169,7 @@ export const HomePage: React.FC = () => {
             </div>
 
             <div className="lg:col-span-6">
-              <HeroShowcase slides={HERO_SLIDES} />
+              <HeroShowcase slides={heroSlides} />
             </div>
           </div>
         </div>

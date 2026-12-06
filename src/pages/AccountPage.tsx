@@ -43,7 +43,7 @@ export const AccountPage: React.FC<{ defaultTab?: AccountTab }> = ({
   } = useStore();
 
   const [activeTab, setActiveTab] = useState<AccountTab>(defaultTab);
-  const [trackingOrderId, setTrackingOrderId] = useState(orders[0]?.id ?? '#PZ102938');
+  const [trackingOrderId, setTrackingOrderId] = useState(orders[0]?.id ?? '');
 
   if (!isAuthenticated) {
     return (
@@ -129,11 +129,11 @@ export const AccountPage: React.FC<{ defaultTab?: AccountTab }> = ({
                 </div>
                 <div className="p-4 rounded-xl bg-[#FAF9F6] border border-[#E6E2D8]">
                   <p className="text-xs text-zinc-500">Email Address</p>
-                  <p className="font-bold text-[#111111] mt-1">{user.email}</p>
+                  <p className="font-bold text-[#111111] mt-1">{user.email || 'Not added yet'}</p>
                 </div>
                 <div className="p-4 rounded-xl bg-[#FAF9F6] border border-[#E6E2D8]">
                   <p className="text-xs text-zinc-500">Phone</p>
-                  <p className="font-bold text-[#111111] mt-1">{user.phone}</p>
+                  <p className="font-bold text-[#111111] mt-1">{user.phone || 'Not added yet'}</p>
                 </div>
                 <div className="p-4 rounded-xl bg-[#FAF9F6] border border-[#E6E2D8]">
                   <p className="text-xs text-zinc-500">Membership</p>
@@ -148,61 +148,71 @@ export const AccountPage: React.FC<{ defaultTab?: AccountTab }> = ({
           {activeTab === 'orders' && (
             <div className="space-y-4">
               <h1 className="text-xl font-extrabold text-[#111111]">My Orders</h1>
-              {orders.map((order) => (
-                <div
-                  key={order.id}
-                  className="bg-white border border-[#E6E2D8] rounded-2xl p-5 space-y-4"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-zinc-100">
-                    <div>
-                      <p className="text-sm font-extrabold text-[#111111]">
-                        Order {order.id}
-                      </p>
-                      <p className="text-xs text-zinc-500">
-                        Placed on {order.createdAt} • Est. Delivery {order.estimatedDelivery}
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-3">
-                      <span className="px-3 py-1 rounded-full text-xs font-bold bg-[#FAF3DE] border border-[#DFC067] text-[#8E6919]">
-                        Status: {order.status}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setTrackingOrderId(order.id);
-                          setActiveTab('track');
-                        }}
-                        className="px-4 py-1.5 rounded-lg bg-[#111111] text-[#EAD28B] text-xs font-bold cursor-pointer"
-                      >
-                        Track Order
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="space-y-2.5">
-                    {order.items.map((item) => (
-                      <div key={item.id} className="flex items-center gap-3.5">
-                        <img
-                          src={item.product.images[0]}
-                          alt={item.product.name}
-                          className="w-14 h-14 rounded-lg object-cover bg-[#FAF9F6]"
-                        />
-                        <div className="flex-1 min-w-0">
-                          <p className="text-sm font-bold text-[#111111] truncate">
-                            {item.product.name}
-                          </p>
-                          <p className="text-xs text-zinc-500">
-                            {item.selectedSize} • {item.selectedColor} • Qty {item.quantity}
-                          </p>
-                        </div>
-                        <p className="text-sm font-bold text-[#111111]">
-                          {formatINR(order.totalAmount)}
+              {orders.length === 0 ? (
+                <EmptyState
+                  icon={<Package className="w-6 h-6" />}
+                  title="No orders placed yet"
+                  description="Once you place an order, you can inspect and track every stage from 3D printing to delivery here."
+                  actionLabel="EXPLORE DESIGNS"
+                  actionTo="/shop"
+                />
+              ) : (
+                orders.map((order) => (
+                  <div
+                    key={order.id}
+                    className="bg-white border border-[#E6E2D8] rounded-2xl p-5 space-y-4"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-zinc-100">
+                      <div>
+                        <p className="text-sm font-extrabold text-[#111111]">
+                          Order {order.id}
+                        </p>
+                        <p className="text-xs text-zinc-500">
+                          Placed on {order.createdAt} • Est. Delivery {order.estimatedDelivery}
                         </p>
                       </div>
-                    ))}
+                      <div className="flex items-center gap-3">
+                        <span className="px-3 py-1 rounded-full text-xs font-bold bg-[#FAF3DE] border border-[#DFC067] text-[#8E6919]">
+                          Status: {order.status}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setTrackingOrderId(order.id);
+                            setActiveTab('track');
+                          }}
+                          className="px-4 py-1.5 rounded-lg bg-[#111111] text-[#EAD28B] text-xs font-bold cursor-pointer"
+                        >
+                          Track Order
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="space-y-2.5">
+                      {order.items.map((item) => (
+                        <div key={item.id} className="flex items-center gap-3.5">
+                          <img
+                            src={item.product.images[0]}
+                            alt={item.product.name}
+                            className="w-14 h-14 rounded-lg object-cover bg-[#FAF9F6]"
+                          />
+                          <div className="flex-1 min-w-0">
+                            <p className="text-sm font-bold text-[#111111] truncate">
+                              {item.product.name}
+                            </p>
+                            <p className="text-xs text-zinc-500">
+                              {item.selectedSize} • {item.selectedColor} • Qty {item.quantity}
+                            </p>
+                          </div>
+                          <p className="text-sm font-bold text-[#111111]">
+                            {formatINR(order.totalAmount)}
+                          </p>
+                        </div>
+                      ))}
+                    </div>
                   </div>
-                </div>
-              ))}
+                ))
+              )}
             </div>
           )}
 
@@ -215,13 +225,13 @@ export const AccountPage: React.FC<{ defaultTab?: AccountTab }> = ({
                     type="text"
                     value={trackingOrderId}
                     onChange={(e) => setTrackingOrderId(e.target.value)}
-                    placeholder="#PZ102938"
+                    placeholder="Enter Order ID"
                     className="h-9 px-3 rounded-lg border border-[#E6E2D8] text-xs font-bold focus:outline-none focus:border-[#C69A3B]"
                   />
                 </div>
               </div>
 
-              {trackedOrder && (
+              {trackedOrder ? (
                 <div className="space-y-5">
                   <div className="p-4 rounded-xl bg-[#FAF9F6] border border-[#E6E2D8] flex flex-wrap justify-between gap-2 text-sm">
                     <span>
@@ -256,6 +266,10 @@ export const AccountPage: React.FC<{ defaultTab?: AccountTab }> = ({
                     ))}
                   </div>
                 </div>
+              ) : (
+                <p className="text-xs text-zinc-500 py-4">
+                  No orders available to track yet. Place an order to view live production stages.
+                </p>
               )}
             </div>
           )}
@@ -285,74 +299,86 @@ export const AccountPage: React.FC<{ defaultTab?: AccountTab }> = ({
           {activeTab === 'addresses' && (
             <div className="bg-white border border-[#E6E2D8] rounded-2xl p-6 space-y-4">
               <h1 className="text-xl font-extrabold text-[#111111]">Saved Addresses</h1>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {addresses.map((addr) => (
-                  <div
-                    key={addr.id}
-                    className={`p-4 rounded-xl border ${
-                      addr.isDefault ? 'border-[#C69A3B] bg-[#FAF3DE]/25' : 'border-[#E6E2D8]'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between mb-2">
-                      <span className="text-xs font-bold uppercase px-2 py-0.5 rounded bg-[#111111] text-[#EAD28B]">
-                        {addr.label}
-                      </span>
-                      {addr.isDefault && (
-                        <span className="text-[11px] font-bold text-[#9E7722]">Default</span>
-                      )}
-                    </div>
-                    <p className="text-sm font-bold text-[#111111]">{addr.fullName}</p>
-                    <p className="text-xs text-zinc-600 mt-1">
-                      {addr.street}, {addr.city}, {addr.state} – {addr.pinCode}
-                    </p>
-                    <p className="text-xs text-zinc-500 mt-1">{addr.phone}</p>
-                    <div className="flex items-center gap-3 mt-3 pt-2 border-t border-zinc-100 text-xs font-semibold">
-                      {!addr.isDefault && (
+              {addresses.length === 0 ? (
+                <p className="text-xs text-zinc-500">
+                  No delivery address saved yet. You can add one during checkout anytime.
+                </p>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {addresses.map((addr) => (
+                    <div
+                      key={addr.id}
+                      className={`p-4 rounded-xl border ${
+                        addr.isDefault ? 'border-[#C69A3B] bg-[#FAF3DE]/25' : 'border-[#E6E2D8]'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between mb-2">
+                        <span className="text-xs font-bold uppercase px-2 py-0.5 rounded bg-[#111111] text-[#EAD28B]">
+                          {addr.label}
+                        </span>
+                        {addr.isDefault && (
+                          <span className="text-[11px] font-bold text-[#9E7722]">Default</span>
+                        )}
+                      </div>
+                      <p className="text-sm font-bold text-[#111111]">{addr.fullName}</p>
+                      <p className="text-xs text-zinc-600 mt-1">
+                        {addr.street}, {addr.city}, {addr.state} – {addr.pinCode}
+                      </p>
+                      <p className="text-xs text-zinc-500 mt-1">{addr.phone}</p>
+                      <div className="flex items-center gap-3 mt-3 pt-2 border-t border-zinc-100 text-xs font-semibold">
+                        {!addr.isDefault && (
+                          <button
+                            type="button"
+                            onClick={() => void setDefaultAddress(addr.id)}
+                            className="text-[#9E7722] hover:underline cursor-pointer"
+                          >
+                            Set Default
+                          </button>
+                        )}
                         <button
                           type="button"
-                          onClick={() => setDefaultAddress(addr.id)}
-                          className="text-[#9E7722] hover:underline cursor-pointer"
+                          onClick={() => void removeAddress(addr.id)}
+                          className="text-zinc-400 hover:text-red-600 cursor-pointer"
                         >
-                          Set Default
+                          Delete
                         </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => removeAddress(addr.id)}
-                        className="text-zinc-400 hover:text-red-600 cursor-pointer"
-                      >
-                        Delete
-                      </button>
+                      </div>
                     </div>
-                  </div>
-                ))}
-              </div>
+                  ))}
+                </div>
+              )}
             </div>
           )}
 
           {activeTab === 'payments' && (
             <div className="bg-white border border-[#E6E2D8] rounded-2xl p-6 space-y-4">
               <h1 className="text-xl font-extrabold text-[#111111]">
-                Saved Payment Methods (Mock)
+                Payment Methods
               </h1>
-              <div className="space-y-3">
-                {paymentMethods.map((pm) => (
-                  <div
-                    key={pm.id}
-                    className="p-4 rounded-xl border border-[#E6E2D8] flex items-center justify-between"
-                  >
-                    <div>
-                      <p className="text-sm font-bold text-[#111111]">{pm.label}</p>
-                      <p className="text-xs text-zinc-500 mt-0.5">{pm.detail}</p>
+              {paymentMethods.length === 0 ? (
+                <p className="text-xs text-zinc-500">
+                  No saved payment methods yet. Choose UPI, Card, Net Banking, or Cash on Delivery at checkout.
+                </p>
+              ) : (
+                <div className="space-y-3">
+                  {paymentMethods.map((pm) => (
+                    <div
+                      key={pm.id}
+                      className="p-4 rounded-xl border border-[#E6E2D8] flex items-center justify-between"
+                    >
+                      <div>
+                        <p className="text-sm font-bold text-[#111111]">{pm.label}</p>
+                        <p className="text-xs text-zinc-500 mt-0.5">{pm.detail}</p>
+                      </div>
+                      {pm.isDefault && (
+                        <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#FAF3DE] text-[#8E6919] border border-[#DFC067]">
+                          Primary
+                        </span>
+                      )}
                     </div>
-                    {pm.isDefault && (
-                      <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#FAF3DE] text-[#8E6919] border border-[#DFC067]">
-                        Primary
-                      </span>
-                    )}
-                  </div>
-                ))}
-              </div>
+                  ))}
+                </div>
+              )}
             </div>
           )}
 

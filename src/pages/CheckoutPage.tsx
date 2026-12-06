@@ -47,7 +47,7 @@ export const CheckoutPage: React.FC = () => {
   });
 
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethodType>('UPI');
-  const [upiId, setUpiId] = useState('aarav.mehta@okaxis');
+  const [upiId, setUpiId] = useState('');
 
   if (!isAuthenticated) {
     return (
@@ -419,12 +419,12 @@ export const CheckoutPage: React.FC = () => {
             </div>
           )}
 
-          {/* STEP 3: PAYMENT (MOCK UI) */}
+          {/* STEP 3: PAYMENT METHOD */}
           {step === 3 && (
             <div className="bg-white border border-[#E6E2D8] rounded-2xl p-5 sm:p-6 space-y-5">
               <div className="flex items-center justify-between">
                 <h2 className="text-lg font-bold text-[#111111]">
-                  3. Payment Method (Demo Preview)
+                  3. Payment Method
                 </h2>
                 <button
                   type="button"
@@ -495,7 +495,7 @@ export const CheckoutPage: React.FC = () => {
                             type="text"
                             value={upiId}
                             onChange={(e) => setUpiId(e.target.value)}
-                            placeholder="yourname@okaxis"
+                            placeholder="Enter your UPI ID (e.g. name@upi)"
                             className="w-full sm:w-72 h-9 px-3 rounded-lg bg-white border border-[#E6E2D8] text-xs font-medium"
                           />
                         </div>
