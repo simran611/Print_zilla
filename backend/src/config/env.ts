@@ -46,6 +46,10 @@ export const envSchema = z.object({
     .enum(['true', 'false'])
     .default('false')
     .transform((v) => v === 'true'),
+  ENABLE_EMBEDDED_WORKER: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((v) => v === 'true'),
   MAKERWORLD_SYNC_CRON: z.string().default('0 */6 * * *'),
 });
 

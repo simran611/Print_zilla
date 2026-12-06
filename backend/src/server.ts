@@ -1,7 +1,9 @@
 import { buildApp } from './app.js';
 import { loadEnv } from './config/env.js';
+import { ensureCatalogDefaults } from './db/ensureCatalogDefaults.js';
 import { checkDatabaseHealth, disconnectPrisma } from './db/prisma.js';
 import { checkRedisHealth } from './db/redis.js';
+import { bootEmbeddedCatalogSyncWorker } from './workers/catalogSyncWorker.js';
 
 async function main() {
   const env = loadEnv();
@@ -15,6 +17,7 @@ async function main() {
     );
   } else {
     app.log.info({ latencyMs: dbCheck.latencyMs }, 'PostgreSQL connection verified');
+    await ensureCatalogDefaults(prisma);
   }
 
   const redisCheck = await checkRedisHealth(redis);
@@ -27,8 +30,16 @@ async function main() {
     app.log.info({ latencyMs: redisCheck.latencyMs }, 'Redis connection verified');
   }
 
+  let embeddedWorker: { close: () => Promise<void> } | null = null;
+  if (env.ENABLE_EMBEDDED_WORKER && dbCheck.ok && redisCheck.ok) {
+    embeddedWorker = await bootEmbeddedCatalogSyncWorker({ env, prisma, redis });
+  }
+
   const shutdown = async (signal: string) => {
     app.log.info({ signal }, 'Shutting down Print Zilla backend...');
+    if (embeddedWorker) {
+      await embeddedWorker.close();
+    }
     await app.close();
     await disconnectPrisma();
     redis.disconnect();

@@ -51,8 +51,9 @@ export function buildBullMqConnectionOptions(redisUrl: string): ConnectionOption
   return {
     host: parsed.hostname || '127.0.0.1',
     port: parsed.port ? Number(parsed.port) : 6379,
-    password: parsed.password || undefined,
-    username: parsed.username || undefined,
+    password: parsed.password ? decodeURIComponent(parsed.password) : undefined,
+    username: parsed.username ? decodeURIComponent(parsed.username) : undefined,
+    ...(parsed.protocol === 'rediss:' ? { tls: {} } : {}),
     maxRetriesPerRequest: null,
   };
 }
@@ -320,12 +321,14 @@ export function startCatalogSyncWorker(params: {
   );
 }
 
-async function runCliWorker() {
-  const env = loadEnv();
-  const prisma = getPrismaClient(env.DATABASE_URL);
+export async function bootEmbeddedCatalogSyncWorker(params: {
+  env: AppEnv;
+  prisma: PrismaClient;
+  redis: ReturnType<typeof createRedisClient>;
+}): Promise<{ close: () => Promise<void> }> {
+  const { env, prisma, redis } = params;
   const providers = createCatalogProviders(env);
   const queue = createCatalogSyncQueue(env.REDIS_URL);
-  const redis = createRedisClient(env.REDIS_URL);
 
   const cursorStore = {
     async getAll(providerName: string) {
@@ -409,9 +412,22 @@ async function runCliWorker() {
     rotationStore,
   });
 
+  return {
+    async close() {
+      await worker.close();
+      await queue.close();
+    },
+  };
+}
+
+async function runCliWorker() {
+  const env = loadEnv();
+  const prisma = getPrismaClient(env.DATABASE_URL);
+  const redis = createRedisClient(env.REDIS_URL);
+  const handle = await bootEmbeddedCatalogSyncWorker({ env, prisma, redis });
+
   const shutdown = async () => {
-    await worker.close();
-    await queue.close();
+    await handle.close();
     redis.disconnect();
     await disconnectPrisma();
   };
