@@ -13,6 +13,7 @@ import type {
   Address,
   CartItem,
   CartSummary,
+  MaterialType,
   Order,
   OrderStatus,
   PaymentMethodType,
@@ -158,7 +159,7 @@ interface BackendCartLine {
   imageUrl: string | null;
   selectedSize: string;
   selectedColor: string;
-  material: string;
+  material: MaterialType;
   unitPriceInr: number;
   unitMrpInr: number;
   quantity: number;
@@ -197,7 +198,7 @@ interface BackendOrderPayload {
     imageUrl: string | null;
     selectedSize: string;
     selectedColor: string;
-    material: string;
+    material: MaterialType;
     customNote?: string;
     quantity: number;
     unitPriceInr: number;
@@ -317,7 +318,7 @@ function mapBackendOrder(o: BackendOrderPayload): Order {
         originalPrice: item.unitMrpInr,
         price: item.unitPriceInr,
         discountPercent: 0,
-        rating: 4.8,
+        rating: 0,
         reviewCount: 0,
         badges: [],
         sizes: [item.selectedSize],

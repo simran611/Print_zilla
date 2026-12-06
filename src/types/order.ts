@@ -54,7 +54,7 @@ export interface UserProfile {
 
 export interface SavedPaymentMethod {
   id: string;
-  type: 'UPI' | 'CARD';
+  type: PaymentMethodType;
   label: string;
   detail: string;
   isDefault?: boolean;
