@@ -324,4 +324,88 @@ describe('Admin Panel APIs, STL Print-File Download & Multi-Site Sync', () => {
 
     await app.close();
   });
+
+  it('prevents hardware single-piece prints from entering anime-figures and ranks collector figures above flat bookmarks', async () => {
+    const hardwareCat = resolveStoreCategory(
+      ['Toys'],
+      ['excavator'],
+      'Small tractor - flexi excavator (printed in one piece)',
+      [
+        { id: '1', slug: 'anime-figures', name: 'Anime & Action Figures', makerworldCategoryMap: ['Action Figures'] },
+        { id: '2', slug: 'toys', name: 'Toys', makerworldCategoryMap: ['Toys'] },
+      ] as never[]
+    );
+    expect(hardwareCat.slug).toBe('toys');
+
+    const baseProduct = {
+      shortDescription: 'Anime model',
+      description: 'Anime print',
+      mrpPaise: 128_000,
+      sellingPricePaise: 102_000,
+      discountPercent: 20,
+      ratingAvg: 4.8,
+      reviewCount: 4,
+      compatibleMaterials: ['PLA+'],
+      baseMaterial: 'PLA+',
+      isFunctionalFit: false,
+      isFeaturedTrending: false,
+      isBestseller: false,
+      isNewArrival: true,
+      isCustomizable: false,
+      customizationHint: null,
+      sourceProfileTitle: null,
+      variants: [],
+      makerworldRef: null,
+      createdAt: new Date(),
+    };
+
+    const mockPrisma = {
+      product: {
+        count: vi.fn().mockResolvedValue(2),
+        findMany: vi.fn().mockResolvedValue([
+          {
+            ...baseProduct,
+            id: 'prod-bookmark',
+            slug: 'tanjiro-bookmark',
+            name: 'Tanjiro Bookmark 2D Plate',
+            externalPrintsCount: 9_000,
+            reviewCount: 30,
+            tags: ['demon slayer', 'bookmark'],
+            images: [{ sourceUrl: 'https://example.com/bm.jpg', cdnUrl: null, cacheStatus: 'REMOTE', isPrimary: true }],
+            category: { id: 'cat-anime', slug: 'anime-figures', name: 'Anime & Action Figures' },
+          },
+          {
+            ...baseProduct,
+            id: 'prod-bust',
+            slug: 'tanjiro-kamado-bust',
+            name: 'Tanjiro Kamado Bust - Demon Slayer Collector Statue',
+            externalPrintsCount: 250,
+            reviewCount: 6,
+            tags: ['demon slayer', 'tanjiro', 'bust'],
+            images: [
+              { sourceUrl: 'https://example.com/1.jpg', cdnUrl: null, cacheStatus: 'REMOTE', isPrimary: true },
+              { sourceUrl: 'https://example.com/2.jpg', cdnUrl: null, cacheStatus: 'REMOTE', isPrimary: false },
+            ],
+            category: { id: 'cat-anime', slug: 'anime-figures', name: 'Anime & Action Figures' },
+          },
+        ]),
+      },
+    } as unknown as PrismaClient;
+
+    const { app } = await buildApp({
+      env: testEnv,
+      prisma: mockPrisma,
+      redis: createMockRedis(),
+      logger: false,
+    });
+
+    const res = await app.inject({
+      method: 'GET',
+      url: '/api/v1/products?category=anime-figures&sort=popular',
+    });
+    expect(res.statusCode).toBe(200);
+    const body = res.json();
+    expect(body.items[0].name).toBe('Tanjiro Kamado Bust - Demon Slayer Collector Statue');
+    await app.close();
+  });
 });

@@ -427,6 +427,99 @@ function buildSearchFilter(rawTerm: string): SearchFilterContext {
   };
 }
 
+const COLLECTOR_FIGURE_KEYWORDS = [
+  'action figure',
+  'figurine',
+  'figure',
+  'statue',
+  'bust',
+  'chibi',
+  'dummy 13',
+  'lucky 13',
+  'mini 13',
+  'mecha',
+  'articulated',
+  'jointed',
+  'diorama',
+  'gear 5',
+  'gear five',
+  'hinokami',
+  'katana',
+  'sword',
+  'miniblade',
+  'fullblade',
+  'nichirin',
+  'collector',
+  'funko',
+  'lamp',
+];
+
+const FLAT_ACCESSORY_KEYWORDS = [
+  'earring',
+  'bookmark',
+  'coaster',
+  'magnet',
+  'keychain',
+  'keyring',
+  'pencil topper',
+  'cookie cutter',
+  'stencil',
+  'silhouette',
+  'wall art',
+  'hueforge',
+  'lithophane',
+];
+
+function scoreCollectorFigureQuality(
+  p: ProductWithRelations,
+  searchedTermLower?: string
+): number {
+  const nameLower = p.name.toLowerCase();
+  const tagsLower = p.tags.map((t) => t.toLowerCase());
+  const combined = `${nameLower} ${tagsLower.join(' ')}`;
+
+  let score = 0;
+
+  if (
+    nameLower.includes('in one piece') ||
+    nameLower.includes('printed in one') ||
+    nameLower.includes('compliant mechanism') ||
+    nameLower.includes('excavator') ||
+    nameLower.includes('tractor') ||
+    nameLower.includes('submerged era')
+  ) {
+    score -= 600;
+  }
+
+  const isCollectorFigure = COLLECTOR_FIGURE_KEYWORDS.some((kw) => combined.includes(kw));
+  if (isCollectorFigure) {
+    score += 320;
+  }
+
+  const explicitlySearchedAccessory = searchedTermLower
+    ? FLAT_ACCESSORY_KEYWORDS.some((kw) => searchedTermLower.includes(kw))
+    : false;
+
+  if (!explicitlySearchedAccessory && !isCollectorFigure) {
+    if (FLAT_ACCESSORY_KEYWORDS.some((kw) => combined.includes(kw))) {
+      score -= 260;
+    }
+  }
+
+  if (p.images.length >= 4) {
+    score += 130;
+  } else if (p.images.length >= 2) {
+    score += 75;
+  }
+
+  const popularityBonus = Math.min(
+    90,
+    Math.log10((p.externalPrintsCount ?? 0) + 1) * 16 + Math.min(25, p.reviewCount ?? 0)
+  );
+
+  return score + popularityBonus;
+}
+
 function scoreSearchResult(
   p: ProductWithRelations,
   ctx: SearchFilterContext
@@ -501,11 +594,7 @@ function scoreSearchResult(
     }
   }
 
-  const popularityBonus = Math.min(
-    80,
-    Math.log10((p.externalPrintsCount ?? 0) + 1) * 16 + Math.min(20, p.reviewCount ?? 0)
-  );
-  return score + popularityBonus;
+  return score + scoreCollectorFigureQuality(p, primaryLower);
 }
 
 const liveSearchCooldown = new Map<string, number>();
@@ -524,12 +613,17 @@ async function syncMissingSearchResults(
   }
   liveSearchCooldown.set(key, Date.now());
 
-  const providers: IMakerWorldProvider[] = [
-    new PrintablesCatalogProvider({ apiUrl: env.PRINTABLES_API_URL, timeoutMs: 12_000 }),
-    new SketchfabCatalogProvider({ apiToken: env.SKETCHFAB_API_TOKEN, timeoutMs: 12_000 }),
-  ];
+  const printablesProvider = new PrintablesCatalogProvider({
+    apiUrl: env.PRINTABLES_API_URL,
+    timeoutMs: 12_000,
+  });
+  const sketchfabProvider = new SketchfabCatalogProvider({
+    apiToken: env.SKETCHFAB_API_TOKEN,
+    timeoutMs: 12_000,
+  });
+  const extraProviders: IMakerWorldProvider[] = [sketchfabProvider];
   if (env.FETCHLAYER_API_KEY?.trim()) {
-    providers.push(
+    extraProviders.push(
       new FetchLayerMakerWorldProvider({
         apiKey: env.FETCHLAYER_API_KEY.trim(),
         baseUrl: env.FETCHLAYER_BASE_URL,
@@ -539,19 +633,78 @@ async function syncMissingSearchResults(
     );
   }
 
-  const expanded = expandSearchTerms(term);
-  const queriesToSync = [...new Set([term.trim(), ...expanded.slice(0, 3)])];
+  const trimmed = term.trim();
+  const lower = trimmed.toLowerCase();
+  const hasFigureWord = /\b(figure|figurine|statue|bust|sword|katana)\b/i.test(lower);
+  const expanded = expandSearchTerms(trimmed);
+  const queriesToSync = [...new Set([trimmed, ...expanded.slice(0, 3)])];
 
-  const tasks: Array<Promise<unknown>> = [];
+  const tasks: Array<Promise<unknown>> = [
+    // Always fetch popular Printables figures/statues in category 36 (Action Figures & Statues)
+    runMakerWorldSync({
+      prisma,
+      provider: printablesProvider,
+      options: {
+        query: trimmed,
+        categoryIds: ['36'],
+        sortBy: 'likes',
+        limit: 24,
+        pages: 1,
+        fetchDetails: false,
+        cacheImages: true,
+        autoImagePolicy: env.MAKERWORLD_AUTO_IMAGE_POLICY,
+        allowOwnerApprovedMedia: true,
+        autoPublishAllImported: true,
+      },
+    }),
+  ];
+
+  if (!hasFigureWord) {
+    tasks.push(
+      runMakerWorldSync({
+        prisma,
+        provider: printablesProvider,
+        options: {
+          query: `${trimmed} figure`,
+          sortBy: 'likes',
+          limit: 24,
+          pages: 1,
+          fetchDetails: false,
+          cacheImages: true,
+          autoImagePolicy: env.MAKERWORLD_AUTO_IMAGE_POLICY,
+          allowOwnerApprovedMedia: true,
+          autoPublishAllImported: true,
+        },
+      })
+    );
+  }
+
   for (const q of queriesToSync) {
-    for (const provider of providers) {
+    tasks.push(
+      runMakerWorldSync({
+        prisma,
+        provider: printablesProvider,
+        options: {
+          query: q,
+          sortBy: 'likes',
+          limit: 24,
+          pages: 1,
+          fetchDetails: false,
+          cacheImages: true,
+          autoImagePolicy: env.MAKERWORLD_AUTO_IMAGE_POLICY,
+          allowOwnerApprovedMedia: true,
+          autoPublishAllImported: true,
+        },
+      })
+    );
+    for (const provider of extraProviders) {
       tasks.push(
         runMakerWorldSync({
           prisma,
           provider,
           options: {
             query: q,
-            limit: 24,
+            limit: 16,
             pages: 1,
             fetchDetails: false,
             cacheImages: true,
@@ -711,6 +864,14 @@ export async function registerCatalogRoutes(
       andFilters.push({
         category: { slug: query.category },
       });
+      if (query.category === 'anime-figures') {
+        andFilters.push(
+          { NOT: { name: { contains: 'in one piece', mode: 'insensitive' } } },
+          { NOT: { name: { contains: 'printed in one', mode: 'insensitive' } } },
+          { NOT: { name: { contains: 'compliant mechanism', mode: 'insensitive' } } },
+          { NOT: { name: { contains: 'Submerged Era', mode: 'insensitive' } } }
+        );
+      }
     }
 
     if (query.section) {
@@ -815,12 +976,19 @@ export async function registerCatalogRoutes(
         break;
     }
 
-    const useRelevanceSort = Boolean(searchContext && query.sort === 'popular');
+    const useCollectorBrowseRank = Boolean(
+      !searchContext &&
+        (query.category === 'anime-figures' || query.category === 'figurines') &&
+        query.sort === 'popular'
+    );
+    const useRelevanceSort = Boolean(
+      (searchContext || useCollectorBrowseRank) && query.sort === 'popular'
+    );
     const skip = (query.page - 1) * query.limit;
 
     const loadProductsPage = async () => {
-      if (useRelevanceSort && searchContext) {
-        const poolTake = Math.min(240, Math.max(80, query.page * query.limit * 2));
+      if (useRelevanceSort) {
+        const poolTake = Math.min(240, Math.max(96, query.page * query.limit * 2));
         const [count, pool] = await Promise.all([
           prisma.product.count({ where }),
           prisma.product.findMany({
@@ -835,9 +1003,10 @@ export async function registerCatalogRoutes(
             },
           }),
         ]);
-        const ctx = searchContext;
-        const ranked = [...pool].sort(
-          (a, b) => scoreSearchResult(b, ctx) - scoreSearchResult(a, ctx)
+        const ranked = [...pool].sort((a, b) =>
+          searchContext
+            ? scoreSearchResult(b, searchContext) - scoreSearchResult(a, searchContext)
+            : scoreCollectorFigureQuality(b) - scoreCollectorFigureQuality(a)
         );
         return [count, ranked.slice(skip, skip + query.limit)] as const;
       }

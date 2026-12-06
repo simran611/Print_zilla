@@ -52,7 +52,19 @@ export function resolveStoreCategory(
     'samurai',
     'collectible figure',
   ];
-  if (animeAndActionKeywords.some((kw) => combinedText.includes(kw))) {
+  const isSinglePieceHardwareFalsePositive =
+    combinedText.includes('in one piece') ||
+    combinedText.includes('printed in one') ||
+    combinedText.includes('print in one') ||
+    combinedText.includes('compliant mechanism') ||
+    combinedText.includes('excavator') ||
+    combinedText.includes('tractor') ||
+    combinedText.includes('submerged era');
+
+  if (
+    !isSinglePieceHardwareFalsePositive &&
+    animeAndActionKeywords.some((kw) => combinedText.includes(kw))
+  ) {
     const animeCat = storeCategories.find((c) => c.slug === 'anime-figures');
     if (animeCat) return animeCat;
     const figurinesCat = storeCategories.find((c) => c.slug === 'figurines');

@@ -22,6 +22,7 @@ interface PrintablesItem {
   ratingAvg?: number;
   likesCount?: number;
   downloadCount?: number;
+  makesCount?: number;
   user?: {
     publicUsername?: string;
     handle?: string;
@@ -31,14 +32,27 @@ interface PrintablesItem {
   } | null;
   images?: Array<{ filePath?: string }>;
   tags?: Array<{ name?: string }>;
-  category?: { name?: string } | null;
+  category?: { id?: string | number; name?: string } | null;
   license?: { name?: string; abbreviation?: string } | null;
   stls?: Array<{ id?: string; name?: string; filePath?: string }>;
 }
 
 const PRINTABLES_SEARCH_QUERY = `
-  query SearchPrintables($query: String!, $limit: Int, $offset: Int) {
-    result: searchPrints2(query: $query, limit: $limit, offset: $offset, printType: print) {
+  query SearchPrintables(
+    $query: String!
+    $limit: Int
+    $offset: Int
+    $ordering: SearchChoicesEnum
+    $categoryId: ID
+  ) {
+    result: searchPrints2(
+      query: $query
+      limit: $limit
+      offset: $offset
+      printType: print
+      ordering: $ordering
+      categoryId: $categoryId
+    ) {
       items {
         id
         name
@@ -47,16 +61,36 @@ const PRINTABLES_SEARCH_QUERY = `
         ratingAvg
         likesCount
         downloadCount
+        makesCount
         user { publicUsername handle }
         image { filePath }
         images { filePath }
         tags { name }
-        category { name }
+        category { id name }
         license { name abbreviation }
       }
     }
   }
 `;
+
+function mapSortToPrintablesOrdering(
+  sortBy?: MakerWorldSearchParams['sortBy']
+): 'popular' | 'best_match' | 'rating' | 'makes_count' | 'latest' {
+  switch (sortBy) {
+    case 'newest':
+      return 'latest';
+    case 'prints':
+      return 'makes_count';
+    case 'relevance':
+      return 'best_match';
+    case 'likes':
+    case 'downloads':
+    case 'trending':
+    case 'boosts':
+    default:
+      return 'popular';
+  }
+}
 
 export class PrintablesCatalogProvider implements IMakerWorldProvider {
   public readonly providerName = 'printables' as const;
@@ -120,8 +154,11 @@ export class PrintablesCatalogProvider implements IMakerWorldProvider {
       isPrintable: true,
       downloadsCount: item.downloadCount ?? 0,
       likesCount: item.likesCount ?? 0,
-      printsCount: item.downloadCount ? Math.round(item.downloadCount * 0.35) : 0,
-      ratingAvg: item.ratingAvg ?? 4.7,
+      printsCount:
+        (item.makesCount ?? 0) * 30 +
+        (item.likesCount ?? 0) * 2 +
+        (item.downloadCount ? Math.round(item.downloadCount * 0.25) : 0),
+      ratingAvg: item.ratingAvg && item.ratingAvg > 0 ? item.ratingAvg : 4.8,
       printProfiles: [
         {
           profileId: `pr-${id}-std`,
@@ -144,6 +181,9 @@ export class PrintablesCatalogProvider implements IMakerWorldProvider {
   public async searchModels(params: MakerWorldSearchParams): Promise<MakerWorldSearchResult> {
     const limit = Math.min(24, Math.max(1, params.limit ?? 12));
     const offset = params.cursor ? Number(params.cursor) || 0 : 0;
+    const ordering = mapSortToPrintablesOrdering(params.sortBy);
+    const rawCatId = params.categoryIds?.[0];
+    const categoryId = rawCatId && /^\d+$/.test(rawCatId) ? Number(rawCatId) : undefined;
 
     const res = await this.fetchFn(this.apiUrl, {
       method: 'POST',
@@ -154,7 +194,13 @@ export class PrintablesCatalogProvider implements IMakerWorldProvider {
       },
       body: JSON.stringify({
         query: PRINTABLES_SEARCH_QUERY,
-        variables: { query: params.query || 'action figure', limit, offset },
+        variables: {
+          query: params.query ?? 'action figure',
+          limit,
+          offset,
+          ordering,
+          ...(categoryId ? { categoryId } : {}),
+        },
       }),
       signal: AbortSignal.timeout(this.timeoutMs),
     });

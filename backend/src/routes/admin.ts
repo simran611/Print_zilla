@@ -731,26 +731,68 @@ export async function registerAdminRoutes(
         providers: z
           .array(z.enum(['fetchlayer', 'printables', 'sketchfab', 'thingiverse']))
           .optional(),
-        queries: z.array(z.string().trim().min(1).max(120)).max(25).optional(),
+        queries: z.array(z.string().trim().min(0).max(120)).max(60).optional(),
+        categoryIds: z.array(z.string().trim().min(1).max(32)).max(10).optional(),
         limitPerQuery: z.coerce.number().int().min(1).max(24).default(24),
         pagesPerQuery: z.coerce.number().int().min(1).max(3).default(1),
       })
       .parse(request.body ?? {});
 
+    // Move any misclassified single-piece mechanical prints or scenes out of anime-figures
+    const [animeCategory, toysCategory] = await Promise.all([
+      prisma.category.findUnique({ where: { slug: 'anime-figures' } }),
+      prisma.category.findFirst({ where: { slug: { in: ['toys', 'architectural'] } } }),
+    ]);
+
+    let recategorizedMisplaced = 0;
+    if (animeCategory && toysCategory) {
+      const moved = await prisma.product.updateMany({
+        where: {
+          categoryId: animeCategory.id,
+          OR: [
+            { name: { contains: 'in one piece', mode: 'insensitive' } },
+            { name: { contains: 'printed in one', mode: 'insensitive' } },
+            { name: { contains: 'compliant mechanism', mode: 'insensitive' } },
+            { name: { contains: 'excavator', mode: 'insensitive' } },
+            { name: { contains: 'tractor', mode: 'insensitive' } },
+            { name: { contains: 'Submerged Era', mode: 'insensitive' } },
+          ],
+        },
+        data: { categoryId: toysCategory.id },
+      });
+      recategorizedMisplaced = moved.count;
+    }
+
     const targetProviders = body.providers ?? ['printables', 'sketchfab', 'fetchlayer'];
     const queries = body.queries ?? [
-      'action figure',
+      'dummy 13',
       'anime figure',
-      'death note',
+      'action figure',
+      'tanjiro figure',
+      'tanjiro bust',
+      'demon slayer sword',
+      'demon slayer figure',
+      'luffy figure',
+      'one piece figure',
+      'zoro figure',
+      'naruto figure',
+      'kakashi figure',
+      'goku figure',
+      'vegeta bust',
+      'dragon ball figure',
+      'gojo figure',
+      'sukuna figure',
+      'jujutsu kaisen figure',
+      'attack on titan figure',
+      'eren yeager',
+      'levi ackerman',
+      'chainsaw man figure',
+      'solo leveling figure',
       'black clover',
-      'naruto',
-      'one piece',
-      'dragon ball',
-      'jujutsu kaisen',
-      'demon slayer',
-      'chainsaw man',
-      'mecha robot figure',
-      'solo leveling',
+      'death note ryuk',
+      'bleach ichigo',
+      'my hero academia figure',
+      'frieren',
     ];
 
     const results: Array<{
@@ -768,13 +810,29 @@ export async function registerAdminRoutes(
       if (providerType === 'thingiverse' && !env.THINGIVERSE_API_TOKEN?.trim()) continue;
 
       const provider = createProviderByType(env, providerType);
-      for (const query of queries) {
+      const printablesCategoryRuns =
+        providerType === 'printables' && !body.queries
+          ? [
+              { query: '', categoryIds: body.categoryIds ?? ['36'] },
+              { query: 'anime', categoryIds: ['36'] },
+              { query: 'anime', categoryIds: ['14'] },
+            ]
+          : [];
+
+      const providerJobs: Array<{ query: string; categoryIds?: string[] }> = [
+        ...printablesCategoryRuns,
+        ...queries.map((q) => ({ query: q, categoryIds: body.categoryIds })),
+      ];
+
+      for (const job of providerJobs) {
         try {
           const summary = await runMakerWorldSync({
             prisma,
             provider,
             options: {
-              query,
+              query: job.query,
+              categoryIds: job.categoryIds,
+              sortBy: 'likes',
               limit: body.limitPerQuery,
               pages: body.pagesPerQuery,
               fetchDetails: false,
@@ -786,7 +844,7 @@ export async function registerAdminRoutes(
           });
           results.push({
             provider: providerType,
-            query,
+            query: job.categoryIds?.length ? `${job.query || 'popular'} [cat:${job.categoryIds.join(',')}]` : job.query,
             fetched: summary.modelsFetched,
             created: summary.modelsCreated,
             updated: summary.modelsUpdated,
@@ -795,7 +853,7 @@ export async function registerAdminRoutes(
         } catch (err) {
           results.push({
             provider: providerType,
-            query,
+            query: job.query,
             fetched: 0,
             created: 0,
             updated: 0,
@@ -809,6 +867,7 @@ export async function registerAdminRoutes(
     }
 
     return {
+      recategorizedMisplaced,
       totals: {
         fetched: results.reduce((s, r) => s + r.fetched, 0),
         created: results.reduce((s, r) => s + r.created, 0),

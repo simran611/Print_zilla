@@ -18,6 +18,7 @@ import { syncProductVariants } from './variantSyncService.js';
 
 export interface SyncRunOptions {
   query: string;
+  categoryIds?: string[];
   licenses?: string[];
   sortBy?: MakerWorldSearchParams['sortBy'];
   limit?: number;
@@ -125,6 +126,7 @@ export async function runMakerWorldSync(params: {
     for (let pageIdx = 0; pageIdx < maxPages; pageIdx++) {
       const searchRes = await provider.searchModels({
         query: options.query,
+        categoryIds: options.categoryIds,
         sortBy: options.sortBy ?? 'trending',
         licenses: options.licenses,
         printableOnly: true,
