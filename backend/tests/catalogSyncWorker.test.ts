@@ -163,4 +163,35 @@ describe('BullMQ Recurring Sync Worker & Schedule Safeguard', () => {
     expect(run2.totals.modelsCreated).toBe(0);
     expect(run2.totals.modelsUpdated).toBe(1);
   });
+
+  it('rotates one query per tick in 1-minute 5-design drip mode', async () => {
+    const searchCalls: string[] = [];
+    const multiQueryProvider: IMakerWorldProvider = {
+      ...createWorkerStubProvider(),
+      async searchModels(params) {
+        searchCalls.push(params.query);
+        return {
+          items: [],
+          nextCursor: `cursor-${params.query}-5`,
+          hasMore: true,
+          providerNotes: [],
+          creditsOrRequestsUsed: 1,
+        };
+      },
+    };
+
+    const runTick1 = await processCatalogSyncJob({
+      prisma,
+      provider: multiQueryProvider,
+      payload: {
+        queries: ['lamp', 'figurine', 'keychain'],
+        limitPerQuery: 5,
+        rotateSingleQueryPerRun: true,
+        queryIndex: 1,
+      },
+    });
+    expect(new Set(searchCalls)).toEqual(new Set(['figurine']));
+    expect(searchCalls.length).toBeLessThanOrEqual(3);
+    expect(runTick1.nextCursorsByQuery['figurine']).toBe('cursor-figurine-5');
+  });
 });

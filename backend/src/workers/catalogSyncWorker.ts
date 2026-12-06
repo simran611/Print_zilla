@@ -19,6 +19,8 @@ export interface CatalogSyncJobPayload {
   limitPerQuery?: number;
   pagesPerQuery?: number;
   cursorsByQuery?: Record<string, string | undefined>;
+  rotateSingleQueryPerRun?: boolean;
+  queryIndex?: number;
   fetchDetails?: boolean;
   cacheImages?: boolean;
   autoImagePolicy?: AutoImagePolicy;
@@ -152,44 +154,58 @@ export async function processCatalogSyncJob(params: {
     creditsOrRequestsUsed: 0,
   };
 
-  for (const query of payload.queries) {
+  const selectedQueries =
+    payload.rotateSingleQueryPerRun && payload.queries.length > 0
+      ? [payload.queries[(payload.queryIndex ?? 0) % payload.queries.length]]
+      : payload.queries;
+
+  for (const query of selectedQueries) {
     try {
-      const summary = await runMakerWorldSync({
-        prisma,
-        provider,
-        options: {
-          query,
-          licenses:
-            payload.licenses ??
-            (payload.autoPublishAllImported ?? defaultAutoPublishAllImported
-              ? undefined
-              : ['CC0', 'BY', 'BY-SA']),
-          limit: payload.limitPerQuery ?? 5,
-          pages: payload.pagesPerQuery ?? 1,
-          cursor: nextCursorsByQuery[query],
-          fetchDetails: payload.fetchDetails ?? defaultFetchDetails,
-          cacheImages: payload.cacheImages ?? true,
-          autoImagePolicy: payload.autoImagePolicy ?? defaultPolicy,
-          allowOwnerApprovedMedia:
-            payload.allowOwnerApprovedMedia ?? defaultAllowOwnerApprovedMedia,
-          autoPublishAllImported:
-            payload.autoPublishAllImported ?? defaultAutoPublishAllImported,
-        },
-      });
+      const limit = payload.limitPerQuery ?? 5;
+      const maxProbePasses = payload.rotateSingleQueryPerRun ? 3 : 1;
+      for (let pass = 0; pass < maxProbePasses; pass++) {
+        const summary = await runMakerWorldSync({
+          prisma,
+          provider,
+          options: {
+            query,
+            licenses:
+              payload.licenses ??
+              (payload.autoPublishAllImported ?? defaultAutoPublishAllImported
+                ? undefined
+                : ['CC0', 'BY', 'BY-SA']),
+            limit,
+            pages: payload.pagesPerQuery ?? 1,
+            cursor: nextCursorsByQuery[query],
+            fetchDetails: payload.fetchDetails ?? defaultFetchDetails,
+            cacheImages: payload.cacheImages ?? true,
+            autoImagePolicy: payload.autoImagePolicy ?? defaultPolicy,
+            allowOwnerApprovedMedia:
+              payload.allowOwnerApprovedMedia ?? defaultAllowOwnerApprovedMedia,
+            autoPublishAllImported:
+              payload.autoPublishAllImported ?? defaultAutoPublishAllImported,
+          },
+        });
 
-      queryResults[query] = summary;
-      nextCursorsByQuery[query] = summary.nextCursor;
+        queryResults[query] = summary;
+        nextCursorsByQuery[query] = summary.nextCursor;
 
-      totals.modelsFetched += summary.modelsFetched;
-      totals.modelsCommerciallyVerified += summary.modelsCommerciallyVerified;
-      totals.modelsRejectedLicense += summary.modelsRejectedLicense;
-      totals.modelsHeldCommercialReview += summary.modelsHeldCommercialReview;
-      totals.modelsHeldImageRights += summary.modelsHeldImageRights;
-      totals.imagesVerifiedAndCached += summary.imagesVerifiedAndCached;
-      totals.modelsCreated += summary.modelsCreated;
-      totals.modelsUpdated += summary.modelsUpdated;
-      totals.modelsPublished += summary.modelsPublished;
-      totals.creditsOrRequestsUsed += summary.creditsOrRequestsUsed;
+        totals.modelsFetched += summary.modelsFetched;
+        totals.modelsCommerciallyVerified += summary.modelsCommerciallyVerified;
+        totals.modelsRejectedLicense += summary.modelsRejectedLicense;
+        totals.modelsHeldCommercialReview += summary.modelsHeldCommercialReview;
+        totals.modelsHeldImageRights += summary.modelsHeldImageRights;
+        totals.imagesVerifiedAndCached += summary.imagesVerifiedAndCached;
+        totals.modelsCreated += summary.modelsCreated;
+        totals.modelsUpdated += summary.modelsUpdated;
+        totals.modelsPublished += summary.modelsPublished;
+        totals.creditsOrRequestsUsed += summary.creditsOrRequestsUsed;
+
+        // If this 1-minute drip page already imported new designs or has no further cursor, stop
+        if (summary.modelsCreated > 0 || !summary.nextCursor) {
+          break;
+        }
+      }
     } catch (err) {
       const statusCode =
         err && typeof err === 'object' && 'statusCode' in err
@@ -224,8 +240,11 @@ export function startCatalogSyncWorker(params: {
     getAll: (providerName: string) => Promise<Record<string, string | undefined>>;
     saveAll: (providerName: string, cursors: Record<string, string | undefined>) => Promise<void>;
   };
+  rotationStore?: {
+    nextIndex: () => Promise<number>;
+  };
 }): Worker<CatalogSyncJobPayload, RecurringSyncBatchResult> {
-  const { env, prisma, cursorStore } = params;
+  const { env, prisma, cursorStore, rotationStore } = params;
   const activeProviders =
     params.providers && params.providers.length > 0
       ? params.providers
@@ -236,20 +255,59 @@ export function startCatalogSyncWorker(params: {
   return new Worker<CatalogSyncJobPayload, RecurringSyncBatchResult>(
     CATALOG_SYNC_QUEUE_NAME,
     async (job: Job<CatalogSyncJobPayload>) => {
-      let lastResult!: RecurringSyncBatchResult;
+      const tickIndex = rotationStore ? await rotationStore.nextIndex() : 0;
+      let lastResult: RecurringSyncBatchResult | null = null;
+
       for (const activeProvider of activeProviders) {
-        lastResult = await processCatalogSyncJob({
-          prisma,
-          provider: activeProvider,
-          payload: job.data,
-          defaultPolicy: env.MAKERWORLD_AUTO_IMAGE_POLICY,
-          defaultAllowOwnerApprovedMedia: env.MAKERWORLD_ALLOW_OWNER_APPROVED_MEDIA,
-          defaultAutoPublishAllImported: env.MAKERWORLD_AUTO_PUBLISH_ALL,
-          defaultFetchDetails: env.SYNC_FETCH_DETAILS,
-          cursorStore,
-        });
+        try {
+          const result = await processCatalogSyncJob({
+            prisma,
+            provider: activeProvider,
+            payload: {
+              ...job.data,
+              queryIndex: job.data.queryIndex ?? tickIndex,
+            },
+            defaultPolicy: env.MAKERWORLD_AUTO_IMAGE_POLICY,
+            defaultAllowOwnerApprovedMedia: env.MAKERWORLD_ALLOW_OWNER_APPROVED_MEDIA,
+            defaultAutoPublishAllImported: env.MAKERWORLD_AUTO_PUBLISH_ALL,
+            defaultFetchDetails: env.SYNC_FETCH_DETAILS,
+            cursorStore,
+          });
+          lastResult = result;
+          // In single-query 1-minute drip mode, stop once one provider supplies a batch of new/updated designs
+          if (job.data.rotateSingleQueryPerRun && result.totals.modelsCreated > 0) {
+            console.log(
+              `[DripSync] tick=${tickIndex} provider=${activeProvider.providerName} created=${result.totals.modelsCreated} published=${result.totals.modelsPublished}`
+            );
+            return result;
+          }
+        } catch (err) {
+          console.warn(
+            `[DripSync] provider=${activeProvider.providerName} skipped on tick=${tickIndex}:`,
+            err instanceof Error ? err.message : err
+          );
+        }
       }
-      return lastResult;
+
+      return (
+        lastResult ?? {
+          executedAt: new Date().toISOString(),
+          queryResults: {},
+          nextCursorsByQuery: {},
+          totals: {
+            modelsFetched: 0,
+            modelsCommerciallyVerified: 0,
+            modelsRejectedLicense: 0,
+            modelsHeldCommercialReview: 0,
+            modelsHeldImageRights: 0,
+            imagesVerifiedAndCached: 0,
+            modelsCreated: 0,
+            modelsUpdated: 0,
+            modelsPublished: 0,
+            creditsOrRequestsUsed: 0,
+          },
+        }
+      );
     },
     {
       connection: buildBullMqConnectionOptions(env.REDIS_URL),
@@ -289,6 +347,19 @@ async function runCliWorker() {
     },
   };
 
+  let memoryTick = 0;
+  const rotationStore = {
+    async nextIndex() {
+      try {
+        if (redis.status === 'wait') await redis.connect();
+        const val = await redis.incr('pz:sync:rotationIndex');
+        return Math.max(0, val - 1);
+      } catch {
+        return memoryTick++;
+      }
+    },
+  };
+
   const scheduleState = await configureRecurringCatalogSync({
     queue,
     enabled: env.ENABLE_RECURRING_SYNC,
@@ -309,8 +380,9 @@ async function runCliWorker() {
         'architectural home decor',
       ],
       licenses: env.MAKERWORLD_AUTO_PUBLISH_ALL ? undefined : ['CC0', 'BY', 'BY-SA'],
-      limitPerQuery: 24,
+      limitPerQuery: env.SYNC_BATCH_SIZE,
       pagesPerQuery: 1,
+      rotateSingleQueryPerRun: true,
       fetchDetails: env.SYNC_FETCH_DETAILS,
       cacheImages: true,
       autoImagePolicy: env.MAKERWORLD_AUTO_IMAGE_POLICY,
@@ -321,10 +393,21 @@ async function runCliWorker() {
 
   console.log(
     'BullMQ catalog sync worker initialized:',
-    JSON.stringify({ ...scheduleState, providers: providers.map((p) => p.providerName) })
+    JSON.stringify({
+      ...scheduleState,
+      cron: env.MAKERWORLD_SYNC_CRON,
+      batchSize: env.SYNC_BATCH_SIZE,
+      providers: providers.map((p) => p.providerName),
+    })
   );
 
-  const worker = startCatalogSyncWorker({ env, prisma, providers, cursorStore });
+  const worker = startCatalogSyncWorker({
+    env,
+    prisma,
+    providers,
+    cursorStore,
+    rotationStore,
+  });
 
   const shutdown = async () => {
     await worker.close();
