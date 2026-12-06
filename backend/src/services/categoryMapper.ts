@@ -6,6 +6,28 @@ export function resolveStoreCategory(
   title: string,
   storeCategories: Category[]
 ): Category {
+  const combinedText = `${title} ${sourceCategories.join(' ')} ${tags.join(' ')}`.toLowerCase();
+
+  // Prioritize Action Figures & Character Sculptures into 'figurines'
+  const actionFigureKeywords = [
+    'action figure',
+    'articulated figure',
+    'dummy 13',
+    'lucky 13',
+    'mecha',
+    'anime figure',
+    'superhero',
+    'samurai',
+    'collectible figure',
+    'figurine',
+    'statue',
+    'gundam',
+  ];
+  if (actionFigureKeywords.some((kw) => combinedText.includes(kw))) {
+    const figurinesCat = storeCategories.find((c) => c.slug === 'figurines');
+    if (figurinesCat) return figurinesCat;
+  }
+
   const tokens = [
     ...sourceCategories,
     ...tags,

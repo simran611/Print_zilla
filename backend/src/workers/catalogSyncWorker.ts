@@ -369,6 +369,9 @@ export async function bootEmbeddedCatalogSyncWorker(params: {
     cronExpression: env.MAKERWORLD_SYNC_CRON,
     jobData: {
       queries: [
+        'action figure',
+        'articulated action figure',
+        'mecha robot figure',
         'figurine',
         'lamp',
         'desk organizer',

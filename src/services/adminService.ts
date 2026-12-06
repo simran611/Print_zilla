@@ -138,7 +138,7 @@ export interface AdminCustomer {
 export interface AdminSyncSource {
   id: string;
   name: string;
-  providerType: 'fetchlayer' | 'sketchfab' | 'thingiverse' | 'custom_site';
+  providerType: 'fetchlayer' | 'sketchfab' | 'thingiverse' | 'printables' | 'custom_site';
   baseUrl: string | null;
   defaultQuery: string;
   isEnabled: boolean;
@@ -268,7 +268,7 @@ export const adminService = {
 
   async addSyncSource(payload: {
     name: string;
-    providerType: 'custom_site' | 'fetchlayer' | 'sketchfab' | 'thingiverse';
+    providerType: 'custom_site' | 'fetchlayer' | 'sketchfab' | 'thingiverse' | 'printables';
     baseUrl: string;
     defaultQuery: string;
   }): Promise<void> {
@@ -280,7 +280,7 @@ export const adminService = {
   },
 
   async runSync(payload: {
-    providerType: 'fetchlayer' | 'sketchfab' | 'thingiverse' | 'custom_site';
+    providerType: 'fetchlayer' | 'sketchfab' | 'thingiverse' | 'printables' | 'custom_site';
     query: string;
     limit?: number;
     pages?: number;
@@ -296,5 +296,19 @@ export const adminService = {
     };
   }> {
     return apiPost('/api/v1/admin/sync/run', payload);
+  },
+
+  async syncActionFiguresBatch(payload: {
+    providers?: Array<'fetchlayer' | 'printables' | 'sketchfab' | 'thingiverse'>;
+    limitPerQuery?: number;
+  } = {}): Promise<{
+    totals: {
+      fetched: number;
+      created: number;
+      updated: number;
+      published: number;
+    };
+  }> {
+    return apiPost('/api/v1/admin/sync/action-figures', payload);
   },
 };

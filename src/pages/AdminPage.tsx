@@ -119,27 +119,31 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
     setLoading(true);
     setErrorMsg(null);
     try {
-      const [ov, ordList, quoteList, prodList, custList, syncData] = await Promise.all([
+      const [ov, ordList, quoteList, custList, syncData] = await Promise.all([
         adminService.getOverview(),
         adminService.listOrders(),
         adminService.listCustomQuotes(),
-        ownerCatalogService.listProducts(),
         adminService.listCustomers(),
         adminService.getSyncSources(),
       ]);
       setOverview(ov);
       setOrders(ordList);
       setQuotes(quoteList);
-      setProducts(prodList);
       setCustomers(custList);
       setSyncSources(syncData.sources);
       setSyncLogs(syncData.logs);
       setSelectedOrder((prev) =>
         prev ? ordList.find((o) => o.id === prev.id) ?? null : null
       );
+      setLoading(false);
+
+      // Load full synced catalog asynchronously so Orders & Overview appear immediately
+      void ownerCatalogService
+        .listProducts()
+        .then(setProducts)
+        .catch(() => {});
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Unable to load admin data.');
-    } finally {
       setLoading(false);
     }
   }, []);
@@ -824,35 +828,35 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
                               <td className="py-3 px-3 font-bold text-zinc-900">
                                 {formatINR(o.totalAmountInr)}
                               </td>
-                              <td className="py-3 px-3">
+                              <td className="py-3 px-3 whitespace-nowrap">
                                 <span
-                                  className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${statusPillClass(
+                                  className={`inline-block whitespace-nowrap px-2 py-0.5 rounded-full text-[10px] font-semibold border ${statusPillClass(
                                     o.paymentStatus
                                   )}`}
                                 >
                                   {o.paymentStatus === 'PENDING' ? 'Payment pending' : o.paymentStatus}
                                 </span>
                               </td>
-                              <td className="py-3 px-3">
+                              <td className="py-3 px-3 whitespace-nowrap">
                                 <span
-                                  className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${statusPillClass(
+                                  className={`inline-block whitespace-nowrap px-2 py-0.5 rounded-full text-[10px] font-semibold border ${statusPillClass(
                                     o.status
                                   )}`}
                                 >
                                   {o.status.replace(/_/g, ' ')}
                                 </span>
                               </td>
-                              <td className="py-3 px-3 text-zinc-600">
+                              <td className="py-3 px-3 text-zinc-600 whitespace-nowrap">
                                 {o.itemsCount} {o.itemsCount === 1 ? 'item' : 'items'}
                               </td>
-                              <td className="py-3 px-3">
+                              <td className="py-3 px-3 whitespace-nowrap">
                                 {downloadableCount > 0 ? (
-                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold">
+                                  <span className="inline-flex whitespace-nowrap items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold">
                                     <Download className="w-3 h-3" />
                                     Ready ({downloadableCount}/{o.items.length})
                                   </span>
                                 ) : (
-                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 text-[10px] font-semibold">
+                                  <span className="inline-flex whitespace-nowrap items-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 text-[10px] font-semibold">
                                     Open Source / Attach STL
                                   </span>
                                 )}
@@ -1453,16 +1457,53 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
             </div>
           )}
 
-          {/* SYNC SOURCES TAB (Bambu Lab MakerWorld + Sketchfab + Thingiverse + Custom Websites) */}
+          {/* SYNC SOURCES TAB (Bambu Lab MakerWorld + Printables + Sketchfab + Thingiverse + Custom Websites) */}
           {tab === 'sync' && (
             <div className="max-w-6xl mx-auto space-y-6">
-              <div>
-                <h1 className="text-xl font-extrabold text-zinc-900">
-                  Multi-Website Store Sync (Bambu Lab MakerWorld &amp; External Sites)
-                </h1>
-                <p className="text-xs text-zinc-500 mt-0.5">
-                  Sync 3D printable products from Bambu Lab MakerWorld, Sketchfab, Thingiverse, or add custom JSON catalog feeds from other websites.
-                </p>
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <h1 className="text-xl font-extrabold text-zinc-900">
+                    Multi-Website Store Sync (Bambu Lab MakerWorld, Printables &amp; External Sites)
+                  </h1>
+                  <p className="text-xs text-zinc-500 mt-0.5">
+                    Sync 3D printable products from Bambu Lab MakerWorld, Printables, Sketchfab, Thingiverse, or custom website feeds.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={busyKey === 'sync-action-figures'}
+                  onClick={() => {
+                    setBusyKey('sync-action-figures');
+                    void adminService
+                      .syncActionFiguresBatch({ limitPerQuery: 24 })
+                      .then((res) => {
+                        pushToast({
+                          title: 'Action Figures Batch Synced',
+                          description: `Fetched ${res.totals.fetched} • Created ${res.totals.created} • Published ${res.totals.published}`,
+                          variant: 'gold',
+                        });
+                        return loadAll();
+                      })
+                      .catch((err) => {
+                        pushToast({
+                          title: 'Action Figures Sync Error',
+                          description: err instanceof Error ? err.message : 'Sync failed',
+                          variant: 'error',
+                        });
+                      })
+                      .finally(() => setBusyKey(null));
+                  }}
+                  className="px-4 h-9 rounded-lg bg-[#C69A3B] text-[#111111] text-xs font-extrabold hover:opacity-90 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shrink-0"
+                >
+                  <RefreshCw
+                    className={`w-3.5 h-3.5 ${
+                      busyKey === 'sync-action-figures' ? 'animate-spin' : ''
+                    }`}
+                  />
+                  {busyKey === 'sync-action-figures'
+                    ? 'Syncing Action Figures...'
+                    : 'Sync Action Figures Batch'}
+                </button>
               </div>
 
               {/* Connected Sources Grid */}

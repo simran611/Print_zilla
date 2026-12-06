@@ -36,7 +36,7 @@ export interface MakerWorldImageCandidate {
 }
 
 export interface MakerWorldDesignMetadata {
-  providerSource: 'fetchlayer' | 'apish' | 'sketchfab' | 'thingiverse' | 'custom_site';
+  providerSource: 'fetchlayer' | 'apish' | 'sketchfab' | 'thingiverse' | 'printables' | 'custom_site';
   makerworldModelId: string;
   makerworldUrl: string;
   title: string;
@@ -97,7 +97,7 @@ export interface MakerWorldCategoryNode {
 }
 
 export interface IMakerWorldProvider {
-  readonly providerName: 'fetchlayer' | 'apish' | 'sketchfab' | 'thingiverse' | 'custom_site';
+  readonly providerName: 'fetchlayer' | 'apish' | 'sketchfab' | 'thingiverse' | 'printables' | 'custom_site';
   searchModels(params: MakerWorldSearchParams): Promise<MakerWorldSearchResult>;
   getModelById(makerworldModelIdOrUrl: string): Promise<{
     model: MakerWorldDesignMetadata | null;

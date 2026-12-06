@@ -6,6 +6,8 @@ import type { Redis } from 'ioredis';
 import { buildApp } from '../src/app.js';
 import { parseEnv } from '../src/config/env.js';
 import { CustomSiteCatalogProvider } from '../src/integrations/customSite/customSite.provider.js';
+import { PrintablesCatalogProvider } from '../src/integrations/printables/printables.provider.js';
+import { resolveStoreCategory } from '../src/services/categoryMapper.js';
 
 const testEnv = parseEnv({
   NODE_ENV: 'test',
@@ -193,5 +195,53 @@ describe('Admin Panel APIs, STL Print-File Download & Multi-Site Sync', () => {
     expect(res.items[0].providerSource).toBe('custom_site');
     expect(res.items[0].printFileUrl).toBe('https://models.example.com/files/42.stl');
     expect(res.items[0].printProfiles[0].estimatedFilamentGrams).toBe(187);
+  });
+
+  it('parses Printables GraphQL action figure models and maps action figures to figurines category', async () => {
+    const provider = new PrintablesCatalogProvider({
+      fetchImpl: (async () =>
+        new Response(
+          JSON.stringify({
+            data: {
+              result: {
+                items: [
+                  {
+                    id: '501',
+                    name: 'Articulated Mecha Action Figure',
+                    slug: 'articulated-mecha-action-figure',
+                    summary: 'Poseable 3D printed mecha action figure',
+                    ratingAvg: 4.9,
+                    likesCount: 420,
+                    downloadCount: 2500,
+                    user: { publicUsername: 'PrintMaker', handle: 'printmaker' },
+                    image: { filePath: 'media/prints/501/images/cover.jpg' },
+                    tags: [{ name: 'action figure' }, { name: 'mecha' }],
+                    category: { name: 'Toys & Games' },
+                    license: { abbreviation: 'CC BY 4.0' },
+                  },
+                ],
+              },
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        )) as unknown as typeof fetch,
+    });
+
+    const res = await provider.searchModels({ query: 'action figure', limit: 5 });
+    expect(res.items).toHaveLength(1);
+    expect(res.items[0].providerSource).toBe('printables');
+    expect(res.items[0].makerworldModelId).toBe('pr-501');
+    expect(res.items[0].imageUrls[0]).toBe('https://media.printables.com/media/prints/501/images/cover.jpg');
+
+    const cat = resolveStoreCategory(
+      res.items[0].categories,
+      res.items[0].tags,
+      res.items[0].title,
+      [
+        { id: '1', slug: 'toys', name: 'Toys', makerworldCategoryMap: ['Toys & Games'] },
+        { id: '2', slug: 'figurines', name: 'Figurines', makerworldCategoryMap: ['Art', 'Figures'] },
+      ] as never[]
+    );
+    expect(cat.slug).toBe('figurines');
   });
 });

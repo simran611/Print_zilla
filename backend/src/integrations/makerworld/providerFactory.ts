@@ -1,6 +1,7 @@
 import type { AppEnv } from '../../config/env.js';
 import { AppError } from '../../middleware/errorHandler.js';
 import { CustomSiteCatalogProvider } from '../customSite/customSite.provider.js';
+import { PrintablesCatalogProvider } from '../printables/printables.provider.js';
 import { SketchfabCatalogProvider } from '../sketchfab/sketchfab.provider.js';
 import { ThingiverseCatalogProvider } from '../thingiverse/thingiverse.provider.js';
 import { FetchLayerMakerWorldProvider } from './fetchlayer.provider.js';
@@ -53,6 +54,11 @@ export function createProviderByType(
   if (normalized === 'thingiverse') {
     return new ThingiverseCatalogProvider({
       apiToken: env.THINGIVERSE_API_TOKEN,
+    });
+  }
+  if (normalized === 'printables') {
+    return new PrintablesCatalogProvider({
+      apiUrl: env.PRINTABLES_API_URL || options?.feedUrl,
     });
   }
   if (normalized === 'custom_site' && options?.feedUrl) {

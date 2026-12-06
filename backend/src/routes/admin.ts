@@ -585,6 +585,21 @@ export async function registerAdminRoutes(
         lastSyncedAt:
           recentLogs.find((l) => l.provider === 'thingiverse')?.finishedAt?.toISOString() ?? null,
       },
+      {
+        id: 'builtin-printables',
+        name: 'Printables.com',
+        providerType: 'printables',
+        baseUrl: 'https://www.printables.com',
+        defaultQuery: 'action figure',
+        isEnabled: true,
+        configured: true,
+        builtIn: true,
+        configHint: env.PRINTABLES_API_URL?.trim()
+          ? `Connected via ${env.PRINTABLES_API_URL}`
+          : 'Printables GraphQL API (or set PRINTABLES_API_URL relay if Cloudflare blocks direct calls)',
+        lastSyncedAt:
+          recentLogs.find((l) => l.provider === 'printables')?.finishedAt?.toISOString() ?? null,
+      },
     ];
 
     return {
@@ -624,7 +639,9 @@ export async function registerAdminRoutes(
     const body = z
       .object({
         name: z.string().trim().min(2).max(120),
-        providerType: z.enum(['custom_site', 'fetchlayer', 'sketchfab', 'thingiverse']).default('custom_site'),
+        providerType: z
+          .enum(['custom_site', 'fetchlayer', 'sketchfab', 'thingiverse', 'printables'])
+          .default('custom_site'),
         baseUrl: z.string().url(),
         defaultQuery: z.string().trim().min(1).max(200).default('3d print'),
       })
@@ -655,7 +672,7 @@ export async function registerAdminRoutes(
     const body = z
       .object({
         providerType: z
-          .enum(['fetchlayer', 'sketchfab', 'thingiverse', 'custom_site'])
+          .enum(['fetchlayer', 'sketchfab', 'thingiverse', 'printables', 'custom_site'])
           .default('fetchlayer'),
         query: z.string().trim().min(1).max(200).default('figurine'),
         limit: z.coerce.number().int().min(1).max(25).default(8),
@@ -705,5 +722,93 @@ export async function registerAdminRoutes(
     }
 
     return { summary };
+  });
+
+  app.post('/api/v1/admin/sync/action-figures', async (request) => {
+    ensureAdminAccess(request);
+    const body = z
+      .object({
+        providers: z
+          .array(z.enum(['fetchlayer', 'printables', 'sketchfab', 'thingiverse']))
+          .optional(),
+        limitPerQuery: z.coerce.number().int().min(1).max(24).default(24),
+        pagesPerQuery: z.coerce.number().int().min(1).max(3).default(1),
+      })
+      .parse(request.body ?? {});
+
+    const targetProviders = body.providers ?? ['sketchfab', 'fetchlayer', 'printables'];
+    const queries = [
+      'action figure',
+      'articulated action figure',
+      'mecha robot figure',
+      'anime action figure',
+      'samurai figure',
+      'superhero figure',
+    ];
+
+    const results: Array<{
+      provider: string;
+      query: string;
+      fetched: number;
+      created: number;
+      updated: number;
+      published: number;
+      error?: string;
+    }> = [];
+
+    for (const providerType of targetProviders) {
+      if (providerType === 'fetchlayer' && !env.FETCHLAYER_API_KEY?.trim()) continue;
+      if (providerType === 'thingiverse' && !env.THINGIVERSE_API_TOKEN?.trim()) continue;
+
+      const provider = createProviderByType(env, providerType);
+      for (const query of queries) {
+        try {
+          const summary = await runMakerWorldSync({
+            prisma,
+            provider,
+            options: {
+              query,
+              limit: body.limitPerQuery,
+              pages: body.pagesPerQuery,
+              fetchDetails: false,
+              cacheImages: true,
+              autoImagePolicy: env.MAKERWORLD_AUTO_IMAGE_POLICY,
+              allowOwnerApprovedMedia: true,
+              autoPublishAllImported: true,
+            },
+          });
+          results.push({
+            provider: providerType,
+            query,
+            fetched: summary.modelsFetched,
+            created: summary.modelsCreated,
+            updated: summary.modelsUpdated,
+            published: summary.modelsPublished,
+          });
+        } catch (err) {
+          results.push({
+            provider: providerType,
+            query,
+            fetched: 0,
+            created: 0,
+            updated: 0,
+            published: 0,
+            error: err instanceof Error ? err.message : 'Sync failed',
+          });
+          // Stop querying this provider if quota/auth/Cloudflare blocked it
+          break;
+        }
+      }
+    }
+
+    return {
+      totals: {
+        fetched: results.reduce((s, r) => s + r.fetched, 0),
+        created: results.reduce((s, r) => s + r.created, 0),
+        updated: results.reduce((s, r) => s + r.updated, 0),
+        published: results.reduce((s, r) => s + r.published, 0),
+      },
+      results,
+    };
   });
 }

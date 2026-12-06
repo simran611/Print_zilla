@@ -187,6 +187,91 @@ function publishedWhereClause(): Prisma.ProductWhereInput {
   };
 }
 
+const CATEGORY_IMAGE_KEYWORDS: Record<string, string[]> = {
+  figurines: ['action figure', 'figure', 'figurine', 'dragon', 'statue', 'hero', 'samurai', 'mecha', 'anime'],
+  'lamps-lighting': ['lamp', 'moon', 'lantern', 'light', 'voronoi', 'led', 'shade'],
+  portraits: ['lithophane', 'portrait', 'frame', 'bust', 'relief'],
+  miniatures: ['mini', 'miniature', 'knight', 'capybara', 'cat', 'tabletop', 'rpg'],
+  'home-decor': ['vase', 'planter', 'bowl', 'decor', 'pot', 'clock', 'wall'],
+  keychains: ['keychain', 'keyring', 'pendant', 'charm'],
+  'desk-accessories': ['desk', 'organizer', 'drawer', 'stand', 'holder', 'cable', 'gridfinity'],
+  toys: ['fidget', 'toy', 'spinner', 'clicker', 'cube', 'puzzle', 'spiral'],
+  animals: ['wolf', 'lion', 'löwe', 'cat', 'horse', 'dragon', 'fox', 'animal', 'dog'],
+  'couple-gifts': ['couple', 'valentine', 'heart', 'love', 'embrace'],
+  'personalized-gifts': ['personalized', 'custom', 'name', 'monogram', 'portachiavi'],
+  architectural: ['architectural', 'building', 'tower', 'brick', 'lego', 'toolbox', 'city'],
+};
+
+async function resolveBestCategoryThumbnails(
+  prisma: PrismaClient,
+  categories: Array<{ id: string; slug: string; imageUrl: string | null }>
+): Promise<Map<string, string>> {
+  const result = new Map<string, string>();
+  const baseWhere = publishedWhereClause();
+
+  await Promise.all(
+    categories.map(async (cat) => {
+      const candidates = await prisma.product.findMany({
+        where: {
+          AND: [
+            baseWhere,
+            { categoryId: cat.id },
+            {
+              images: {
+                some: {
+                  deletedAt: null,
+                  rightsStatus: { in: ['VERIFIED', 'STUDIO_CREATED', 'OWNER_APPROVED'] },
+                },
+              },
+            },
+          ],
+        },
+        orderBy: [
+          { externalPrintsCount: 'desc' },
+          { ratingAvg: 'desc' },
+          { reviewCount: 'desc' },
+          { createdAt: 'desc' },
+        ],
+        take: 25,
+        select: {
+          name: true,
+          images: {
+            where: {
+              deletedAt: null,
+              rightsStatus: { in: ['VERIFIED', 'STUDIO_CREATED', 'OWNER_APPROVED'] },
+            },
+            orderBy: [{ isPrimary: 'desc' }, { sortOrder: 'asc' }],
+            take: 1,
+            select: {
+              cdnUrl: true,
+              sourceUrl: true,
+              cacheStatus: true,
+            },
+          },
+        },
+      });
+
+      const keywords = CATEGORY_IMAGE_KEYWORDS[cat.slug] ?? [];
+      const keywordMatch =
+        keywords.length > 0
+          ? candidates.find((p) => {
+              const lower = p.name.toLowerCase();
+              return keywords.some((kw) => lower.includes(kw)) && p.images.length > 0;
+            })
+          : undefined;
+
+      const best = keywordMatch ?? candidates.find((p) => p.images.length > 0);
+      const bestImg = best?.images[0];
+      const bestUrl =
+        bestImg && (bestImg.cacheStatus === 'CACHED' && bestImg.cdnUrl ? bestImg.cdnUrl : bestImg.sourceUrl);
+
+      result.set(cat.id, bestUrl || resolveCategoryImage(cat.slug, cat.imageUrl));
+    })
+  );
+
+  return result;
+}
+
 export async function registerCatalogRoutes(
   app: FastifyInstance,
   prisma: PrismaClient,
@@ -207,13 +292,15 @@ export async function registerCatalogRoutes(
       },
     });
 
+    const bestThumbnails = await resolveBestCategoryThumbnails(prisma, categories);
+
     return {
       items: categories.map((c) => ({
         id: c.slug,
         slug: c.slug,
         name: c.name,
         description: c.description ?? '',
-        image: resolveCategoryImage(c.slug, c.imageUrl),
+        image: bestThumbnails.get(c.id) ?? resolveCategoryImage(c.slug, c.imageUrl),
         itemCount: c._count.products,
         featured: true,
       })),
@@ -242,8 +329,9 @@ export async function registerCatalogRoutes(
 
     const baseWhere = publishedWhereClause();
 
-    const [trending, bestsellers, newArrivals, personalized, under500] =
+    const [bestThumbnails, trending, bestsellers, newArrivals, personalized, under500] =
       await Promise.all([
+        resolveBestCategoryThumbnails(prisma, categories),
         prisma.product.findMany({
           where: { AND: [baseWhere, { isFeaturedTrending: true }] },
           orderBy: [
@@ -297,7 +385,7 @@ export async function registerCatalogRoutes(
         slug: c.slug,
         name: c.name,
         description: c.description ?? '',
-        image: resolveCategoryImage(c.slug, c.imageUrl),
+        image: bestThumbnails.get(c.id) ?? resolveCategoryImage(c.slug, c.imageUrl),
         itemCount: c._count.products,
         featured: true,
       })),
