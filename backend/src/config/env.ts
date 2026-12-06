@@ -9,6 +9,12 @@ export const envSchema = z.object({
     .enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'])
     .default('info'),
   CORS_ORIGIN: z.string().default('http://localhost:5173'),
+  AUTH_JWT_SECRET: z.string().default('print-zilla-dev-jwt-secret-change-in-prod'),
+  PAYMENT_WEBHOOK_SECRET: z.string().default('print-zilla-dev-webhook-secret-change-in-prod'),
+  REQUIRE_ADMIN_AUTH: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((v) => v === 'true'),
   DATABASE_URL: z.string().min(1, 'DATABASE_URL is required'),
   REDIS_URL: z.string().min(1).default('redis://127.0.0.1:6379'),
   MAKERWORLD_PROVIDER: z.enum(['fetchlayer', 'apish', 'sketchfab']).default('fetchlayer'),

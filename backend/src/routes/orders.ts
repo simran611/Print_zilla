@@ -1,0 +1,552 @@
+import crypto from 'node:crypto';
+import type { FastifyInstance } from 'fastify';
+import type { OrderStatus, PaymentMethodType, PrismaClient } from '@prisma/client';
+import { z } from 'zod';
+import { AppError } from '../middleware/errorHandler.js';
+import {
+  getOptionalAuthUser,
+  requireAdminUser,
+  requireAuthUser,
+} from '../utils/auth.js';
+import {
+  FREE_DELIVERY_THRESHOLD_PAISE,
+  STANDARD_DELIVERY_FEE_PAISE,
+} from './cart.js';
+
+const shippingAddressSchema = z.object({
+  fullName: z.string().trim().min(2).max(160),
+  phone: z.string().trim().min(6).max(32),
+  street: z.string().trim().min(3).max(500),
+  landmark: z.string().trim().max(255).optional().nullable(),
+  city: z.string().trim().min(2).max(120),
+  state: z.string().trim().min(2).max(120),
+  pinCode: z.string().trim().min(4).max(16),
+  label: z.string().trim().max(32).optional(),
+});
+
+const placeOrderSchema = z.object({
+  paymentMethod: z.enum(['UPI', 'CARD', 'COD', 'NETBANKING']),
+  addressId: z.string().uuid().optional(),
+  shippingAddress: shippingAddressSchema.optional(),
+  items: z
+    .array(
+      z.object({
+        productId: z.string().uuid(),
+        variantSku: z.string().trim().max(120).optional(),
+        sizeLabel: z.string().trim().max(80).optional(),
+        colorName: z.string().trim().max(80).optional(),
+        quantity: z.coerce.number().int().min(1).max(20),
+        customNote: z.string().trim().max(500).optional(),
+      })
+    )
+    .optional(),
+});
+
+const confirmPaymentSchema = z.object({
+  provider: z.string().trim().max(40).default('razorpay'),
+  providerOrderId: z.string().trim().max(160).optional(),
+  providerPaymentId: z.string().trim().max(160).optional(),
+  signature: z.string().trim().max(256).optional(),
+});
+
+const updateStatusSchema = z.object({
+  status: z.enum([
+    'ORDER_PLACED',
+    'PRINTING',
+    'QUALITY_INSPECTION',
+    'SHIPPED',
+    'DELIVERED',
+    'CANCELLED',
+  ]),
+  trackingNumber: z.string().trim().max(120).optional(),
+  courierName: z.string().trim().max(120).optional(),
+  note: z.string().trim().max(500).optional(),
+});
+
+function generateOrderNumber(): string {
+  const num = 100000 + crypto.randomInt(899999);
+  return `#PZ${num}`;
+}
+
+function formatEstimatedDelivery(): Date {
+  return new Date(Date.now() + 5 * 24 * 60 * 60 * 1000);
+}
+
+function serializeOrder(order: {
+  id: string;
+  orderNumber: string;
+  status: OrderStatus;
+  paymentStatus: string;
+  paymentMethod: PaymentMethodType;
+  subtotalMrpPaise: number;
+  discountPaise: number;
+  deliveryFeePaise: number;
+  totalAmountPaise: number;
+  shippingAddressSnapshot: unknown;
+  estimatedDeliveryDate: Date | null;
+  trackingNumber: string | null;
+  courierName: string | null;
+  createdAt: Date;
+  items: Array<{
+    id: string;
+    productId: string | null;
+    productNameSnapshot: string;
+    imageUrlSnapshot: string | null;
+    sizeSnapshot: string | null;
+    colorSnapshot: string | null;
+    materialSnapshot: string | null;
+    customNote: string | null;
+    quantity: number;
+    unitMrpPaise: number;
+    unitPricePaise: number;
+  }>;
+  statusHistory?: Array<{
+    fromStatus: OrderStatus | null;
+    toStatus: OrderStatus;
+    note: string | null;
+    createdAt: Date;
+  }>;
+}) {
+  return {
+    id: order.orderNumber,
+    orderId: order.id,
+    orderNumber: order.orderNumber,
+    status: order.status,
+    paymentStatus: order.paymentStatus,
+    paymentMethod: order.paymentMethod,
+    subtotalMrpInr: Math.round(order.subtotalMrpPaise / 100),
+    discountInr: Math.round(order.discountPaise / 100),
+    deliveryFeeInr: Math.round(order.deliveryFeePaise / 100),
+    totalAmount: Math.round(order.totalAmountPaise / 100),
+    address: order.shippingAddressSnapshot,
+    estimatedDelivery: order.estimatedDeliveryDate
+      ? order.estimatedDeliveryDate.toLocaleDateString('en-IN', {
+          day: 'numeric',
+          month: 'short',
+          year: 'numeric',
+        })
+      : '3–5 business days',
+    trackingNumber: order.trackingNumber,
+    courierName: order.courierName,
+    createdAt: order.createdAt.toISOString(),
+    items: order.items.map((item) => ({
+      id: item.id,
+      productId: item.productId,
+      name: item.productNameSnapshot,
+      imageUrl: item.imageUrlSnapshot,
+      selectedSize: item.sizeSnapshot ?? 'Standard',
+      selectedColor: item.colorSnapshot ?? 'Obsidian Black',
+      material: item.materialSnapshot ?? 'PLA+',
+      customNote: item.customNote ?? undefined,
+      quantity: item.quantity,
+      unitPriceInr: Math.round(item.unitPricePaise / 100),
+      unitMrpInr: Math.round(item.unitMrpPaise / 100),
+    })),
+    statusHistory: order.statusHistory?.map((h) => ({
+      fromStatus: h.fromStatus,
+      toStatus: h.toStatus,
+      note: h.note,
+      createdAt: h.createdAt.toISOString(),
+    })),
+  };
+}
+
+export async function registerOrderRoutes(
+  app: FastifyInstance,
+  prisma: PrismaClient,
+  options: { jwtSecret: string; paymentWebhookSecret: string; requireAdminAuth: boolean }
+) {
+  const { jwtSecret, paymentWebhookSecret, requireAdminAuth } = options;
+
+  app.get('/api/v1/orders', async (request) => {
+    const auth = requireAuthUser(request, jwtSecret);
+    const orders = await prisma.order.findMany({
+      where: { userId: auth.userId },
+      orderBy: { createdAt: 'desc' },
+      include: {
+        items: true,
+        statusHistory: { orderBy: { createdAt: 'asc' } },
+      },
+    });
+    return { items: orders.map(serializeOrder) };
+  });
+
+  app.get('/api/v1/orders/track/:orderNumber', async (request) => {
+    const { orderNumber } = z.object({ orderNumber: z.string().min(3) }).parse(request.params);
+    const { phone } = z.object({ phone: z.string().optional() }).parse(request.query);
+    const normalized = orderNumber.startsWith('#') ? orderNumber : `#${orderNumber}`;
+
+    const auth = getOptionalAuthUser(request, jwtSecret);
+
+    const order = await prisma.order.findFirst({
+      where: {
+        OR: [{ orderNumber: normalized }, { orderNumber }],
+      },
+      include: {
+        items: true,
+        statusHistory: { orderBy: { createdAt: 'asc' } },
+      },
+    });
+    if (!order) {
+      throw new AppError('Order not found', 404, 'ORDER_NOT_FOUND');
+    }
+
+    const snap = order.shippingAddressSnapshot as { phone?: string };
+    const phoneDigits = (phone ?? '').replace(/\D/g, '');
+    const orderPhoneDigits = (snap.phone ?? '').replace(/\D/g, '');
+    const phoneMatches =
+      phoneDigits.length >= 4 && orderPhoneDigits.endsWith(phoneDigits);
+    const ownerMatches = auth && (auth.userId === order.userId || auth.role !== 'CUSTOMER');
+
+    if (!ownerMatches && !phoneMatches) {
+      throw new AppError(
+        'Provide matching phone digits or sign in to view order details',
+        403,
+        'FORBIDDEN'
+      );
+    }
+
+    return { order: serializeOrder(order) };
+  });
+
+  app.post('/api/v1/orders', async (request, reply) => {
+    const auth = requireAuthUser(request, jwtSecret);
+    const body = placeOrderSchema.parse(request.body);
+
+    let addressSnapshot: Record<string, unknown> | null = null;
+    if (body.addressId) {
+      const saved = await prisma.address.findFirst({
+        where: { id: body.addressId, userId: auth.userId },
+      });
+      if (!saved) {
+        throw new AppError('Selected shipping address not found', 404, 'ADDRESS_NOT_FOUND');
+      }
+      addressSnapshot = {
+        id: saved.id,
+        label: saved.label,
+        fullName: saved.fullName,
+        phone: saved.phone,
+        street: saved.street,
+        landmark: saved.landmark,
+        city: saved.city,
+        state: saved.state,
+        pinCode: saved.pinCode,
+      };
+    } else if (body.shippingAddress) {
+      addressSnapshot = body.shippingAddress;
+    }
+
+    if (!addressSnapshot) {
+      throw new AppError(
+        'Either addressId or shippingAddress is required to place an order',
+        400,
+        'ADDRESS_REQUIRED'
+      );
+    }
+
+    // Resolve line items from explicit request items or user's DB cart
+    let requestedLines = body.items ?? [];
+    if (requestedLines.length === 0) {
+      const dbCart = await prisma.cart.findUnique({
+        where: { userId: auth.userId },
+        include: { items: { where: { savedForLater: false }, include: { variant: true } } },
+      });
+      if (!dbCart || dbCart.items.length === 0) {
+        throw new AppError('Cannot place order with an empty cart', 400, 'EMPTY_CART');
+      }
+      requestedLines = dbCart.items.map((ci) => ({
+        productId: ci.productId,
+        variantSku: ci.variant?.sku,
+        quantity: ci.quantity,
+        customNote: ci.customNote ?? undefined,
+      }));
+    }
+
+    const order = await prisma.$transaction(async (tx) => {
+      let subtotalMrpPaise = 0;
+      let subtotalSellingPaise = 0;
+
+      const orderItemsCreate: Array<{
+        productId: string;
+        variantId: string | null;
+        productNameSnapshot: string;
+        imageUrlSnapshot: string | null;
+        sizeSnapshot: string;
+        colorSnapshot: string;
+        materialSnapshot: string;
+        customNote: string | null;
+        quantity: number;
+        unitMrpPaise: number;
+        unitPricePaise: number;
+        makerworldModelIdSnapshot: string | null;
+        makerworldUrlSnapshot: string | null;
+        makerworldProfileIdSnapshot: string | null;
+      }> = [];
+
+      for (const line of requestedLines) {
+        const product = await tx.product.findFirst({
+          where: { id: line.productId, publishStatus: 'PUBLISHED' },
+          include: {
+            variants: true,
+            images: { orderBy: { sortOrder: 'asc' } },
+            makerworldRef: true,
+          },
+        });
+        if (!product) {
+          throw new AppError(
+            `Product ${line.productId} is unavailable for checkout`,
+            400,
+            'PRODUCT_UNAVAILABLE'
+          );
+        }
+
+        const variant =
+          (line.variantSku
+            ? product.variants.find((v) => v.sku === line.variantSku)
+            : undefined) ??
+          product.variants.find(
+            (v) =>
+              (!line.sizeLabel || v.sizeLabel === line.sizeLabel) &&
+              (!line.colorName || v.colorName === line.colorName)
+          ) ??
+          product.variants[0] ??
+          null;
+
+        const unitPricePaise =
+          variant?.sellingPricePaise ??
+          (variant ? product.sellingPricePaise + variant.priceDeltaPaise : product.sellingPricePaise);
+        const unitMrpPaise = Math.max(unitPricePaise, product.mrpPaise);
+
+        subtotalSellingPaise += unitPricePaise * line.quantity;
+        subtotalMrpPaise += unitMrpPaise * line.quantity;
+
+        const primaryImg =
+          product.images.find((i) => i.cacheStatus === 'CACHED' && i.cdnUrl) ??
+          product.images[0];
+
+        orderItemsCreate.push({
+          productId: product.id,
+          variantId: variant?.id ?? null,
+          productNameSnapshot: product.name,
+          imageUrlSnapshot: primaryImg?.cdnUrl ?? primaryImg?.sourceUrl ?? null,
+          sizeSnapshot: variant?.sizeLabel ?? line.sizeLabel ?? 'Standard',
+          colorSnapshot: variant?.colorName ?? line.colorName ?? 'Obsidian Black',
+          materialSnapshot: variant?.material ?? product.baseMaterial,
+          customNote: line.customNote ?? null,
+          quantity: line.quantity,
+          unitMrpPaise,
+          unitPricePaise,
+          makerworldModelIdSnapshot: product.makerworldRef?.makerworldModelId ?? null,
+          makerworldUrlSnapshot: product.makerworldRef?.makerworldUrl ?? null,
+          makerworldProfileIdSnapshot:
+            variant?.sourceProfileId ?? product.makerworldRef?.selectedProfileId ?? null,
+        });
+      }
+
+      const deliveryFeePaise =
+        subtotalSellingPaise >= FREE_DELIVERY_THRESHOLD_PAISE
+          ? 0
+          : STANDARD_DELIVERY_FEE_PAISE;
+      const totalAmountPaise = subtotalSellingPaise + deliveryFeePaise;
+      const discountPaise = Math.max(0, subtotalMrpPaise - subtotalSellingPaise);
+
+      const createdOrder = await tx.order.create({
+        data: {
+          orderNumber: generateOrderNumber(),
+          userId: auth.userId,
+          status: 'ORDER_PLACED',
+          paymentStatus: 'PENDING',
+          paymentMethod: body.paymentMethod,
+          subtotalMrpPaise,
+          discountPaise,
+          deliveryFeePaise,
+          totalAmountPaise,
+          shippingAddressSnapshot: addressSnapshot as object,
+          estimatedDeliveryDate: formatEstimatedDelivery(),
+          items: {
+            create: orderItemsCreate,
+          },
+          payments: {
+            create: {
+              provider: body.paymentMethod === 'COD' ? 'cod' : 'razorpay',
+              amountPaise: totalAmountPaise,
+              currency: 'INR',
+              status: 'PENDING',
+            },
+          },
+          statusHistory: {
+            create: {
+              fromStatus: null,
+              toStatus: 'ORDER_PLACED',
+              changedByUserId: auth.userId,
+              note: `Order placed via ${body.paymentMethod}.`,
+            },
+          },
+        },
+        include: {
+          items: true,
+          statusHistory: { orderBy: { createdAt: 'asc' } },
+        },
+      });
+
+      // Clear active items from user's persisted cart after successful order
+      const cart = await tx.cart.findUnique({ where: { userId: auth.userId } });
+      if (cart) {
+        await tx.cartItem.deleteMany({ where: { cartId: cart.id, savedForLater: false } });
+      }
+
+      return createdOrder;
+    });
+
+    return reply.status(201).send({ order: serializeOrder(order) });
+  });
+
+  app.post('/api/v1/orders/:orderNumber/payment/confirm', async (request) => {
+    const auth = requireAuthUser(request, jwtSecret);
+    const { orderNumber } = z.object({ orderNumber: z.string().min(3) }).parse(request.params);
+    const body = confirmPaymentSchema.parse(request.body);
+    const normalized = orderNumber.startsWith('#') ? orderNumber : `#${orderNumber}`;
+
+    const order = await prisma.order.findFirst({
+      where: {
+        userId: auth.userId,
+        OR: [{ orderNumber: normalized }, { orderNumber }],
+      },
+      include: { payments: true },
+    });
+    if (!order) {
+      throw new AppError('Order not found', 404, 'ORDER_NOT_FOUND');
+    }
+
+    if (body.providerOrderId && body.providerPaymentId && body.signature) {
+      const expected = crypto
+        .createHmac('sha256', paymentWebhookSecret)
+        .update(`${body.providerOrderId}|${body.providerPaymentId}`)
+        .digest('hex');
+      if (
+        expected.length !== body.signature.length ||
+        !crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(body.signature))
+      ) {
+        throw new AppError('Invalid payment signature', 400, 'INVALID_PAYMENT_SIGNATURE');
+      }
+    }
+
+    const updated = await prisma.$transaction(async (tx) => {
+      if (order.payments[0]) {
+        await tx.payment.update({
+          where: { id: order.payments[0].id },
+          data: {
+            provider: body.provider,
+            providerOrderId: body.providerOrderId ?? order.payments[0].providerOrderId,
+            providerPaymentId: body.providerPaymentId ?? `pay_${crypto.randomBytes(6).toString('hex')}`,
+            status: 'PAID',
+          },
+        });
+      }
+      return tx.order.update({
+        where: { id: order.id },
+        data: { paymentStatus: 'PAID' },
+        include: {
+          items: true,
+          statusHistory: { orderBy: { createdAt: 'asc' } },
+        },
+      });
+    });
+
+    return { order: serializeOrder(updated) };
+  });
+
+  app.post('/api/v1/payments/webhook', async (request) => {
+    const sig = request.headers['x-webhook-signature'];
+    const rawStr = JSON.stringify(request.body ?? {});
+    const expected = crypto
+      .createHmac('sha256', paymentWebhookSecret)
+      .update(rawStr)
+      .digest('hex');
+
+    if (
+      typeof sig !== 'string' ||
+      sig.length !== expected.length ||
+      !crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expected))
+    ) {
+      throw new AppError('Invalid webhook signature', 401, 'INVALID_WEBHOOK_SIGNATURE');
+    }
+
+    const webhookSchema = z.object({
+      orderNumber: z.string().min(3),
+      providerPaymentId: z.string().min(2),
+      status: z.enum(['PAID', 'FAILED', 'REFUNDED']),
+    });
+    const payload = webhookSchema.parse(request.body);
+    const normalized = payload.orderNumber.startsWith('#')
+      ? payload.orderNumber
+      : `#${payload.orderNumber}`;
+
+    const order = await prisma.order.findFirst({
+      where: { OR: [{ orderNumber: normalized }, { orderNumber: payload.orderNumber }] },
+      include: { payments: true },
+    });
+    if (!order) {
+      throw new AppError('Order not found for webhook', 404, 'ORDER_NOT_FOUND');
+    }
+
+    await prisma.$transaction(async (tx) => {
+      if (order.payments[0]) {
+        await tx.payment.update({
+          where: { id: order.payments[0].id },
+          data: {
+            providerPaymentId: payload.providerPaymentId,
+            status: payload.status,
+            rawWebhookPayload: payload as unknown as object,
+          },
+        });
+      }
+      await tx.order.update({
+        where: { id: order.id },
+        data: { paymentStatus: payload.status },
+      });
+    });
+
+    return { received: true, orderNumber: order.orderNumber, paymentStatus: payload.status };
+  });
+
+  app.patch('/api/v1/orders/:id/status', async (request) => {
+    const auth = requireAdminAuth
+      ? requireAdminUser(request, jwtSecret)
+      : getOptionalAuthUser(request, jwtSecret);
+    const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
+    const body = updateStatusSchema.parse(request.body);
+
+    const existing = await prisma.order.findUnique({ where: { id } });
+    if (!existing) {
+      throw new AppError('Order not found', 404, 'ORDER_NOT_FOUND');
+    }
+
+    const updated = await prisma.$transaction(async (tx) => {
+      await tx.orderStatusHistory.create({
+        data: {
+          orderId: existing.id,
+          fromStatus: existing.status,
+          toStatus: body.status,
+          changedByUserId: auth?.userId ?? null,
+          note: body.note ?? `Order transitioned to ${body.status}.`,
+        },
+      });
+
+      return tx.order.update({
+        where: { id: existing.id },
+        data: {
+          status: body.status,
+          ...(body.trackingNumber !== undefined ? { trackingNumber: body.trackingNumber } : {}),
+          ...(body.courierName !== undefined ? { courierName: body.courierName } : {}),
+        },
+        include: {
+          items: true,
+          statusHistory: { orderBy: { createdAt: 'asc' } },
+        },
+      });
+    });
+
+    return { order: serializeOrder(updated) };
+  });
+}

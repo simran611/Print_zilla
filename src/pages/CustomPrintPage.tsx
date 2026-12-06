@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useStore } from '../context/StoreContext';
+import { apiPost } from '../services/apiClient';
 import { formatINR } from '../utils/format';
 
 const MATERIALS = [
@@ -37,6 +38,8 @@ export const CustomPrintPage: React.FC = () => {
   const { pushToast } = useStore();
   const [fileName, setFileName] = useState<string>('custom-sculpture-v2.stl');
   const [fileSize, setFileSize] = useState<string>('14.8 MB');
+  const [fileDataBase64, setFileDataBase64] = useState<string | undefined>(undefined);
+  const [submitting, setSubmitting] = useState(false);
   const [materialId, setMaterialId] = useState('silk');
   const [colorName, setColorName] = useState('Metallic Gold');
   const [sizeId, setSizeId] = useState('md');
@@ -54,18 +57,49 @@ export const CustomPrintPage: React.FC = () => {
     if (!file) return;
     setFileName(file.name);
     setFileSize(`${(file.size / (1024 * 1024)).toFixed(2)} MB`);
+    if (file.size <= 25 * 1024 * 1024) {
+      const reader = new FileReader();
+      reader.onload = () => {
+        if (typeof reader.result === 'string') {
+          setFileDataBase64(reader.result);
+        }
+      };
+      reader.readAsDataURL(file);
+    }
     pushToast({ title: '3D model attached', description: file.name, variant: 'gold' });
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const qid = `PZ-Q${Math.floor(10400 + Math.random() * 89000)}`;
-    setSubmittedQuoteId(qid);
-    pushToast({
-      title: 'Custom Print Quote Requested',
-      description: `Reference ${qid} received`,
-      variant: 'gold',
-    });
+    setSubmitting(true);
+    try {
+      const res = await apiPost<{ quote: { quoteNumber: string } }>(
+        '/api/v1/custom-prints/quotes',
+        {
+          fileName,
+          dataBase64: fileDataBase64,
+          materialId,
+          colorName,
+          sizeId,
+          quantity,
+          instructions: instructions.trim() || undefined,
+        }
+      );
+      setSubmittedQuoteId(res.quote.quoteNumber);
+      pushToast({
+        title: 'Custom Print Quote Submitted',
+        description: `Saved Reference ${res.quote.quoteNumber}`,
+        variant: 'gold',
+      });
+    } catch (err) {
+      pushToast({
+        title: 'Quote submission failed',
+        description: err instanceof Error ? err.message : 'Unable to reach studio server',
+        variant: 'error',
+      });
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -338,9 +372,10 @@ export const CustomPrintPage: React.FC = () => {
 
                 <button
                   type="submit"
-                  className="w-full h-12 rounded-xl gold-shimmer-btn font-extrabold text-sm tracking-wide cursor-pointer"
+                  disabled={submitting}
+                  className="w-full h-12 rounded-xl gold-shimmer-btn font-extrabold text-sm tracking-wide cursor-pointer disabled:opacity-60"
                 >
-                  REQUEST STUDIO QUOTE
+                  {submitting ? 'SUBMITTING QUOTE...' : 'REQUEST STUDIO QUOTE'}
                 </button>
 
                 <div className="flex items-center gap-2 text-[11px] text-zinc-500">

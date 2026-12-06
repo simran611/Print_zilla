@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import type { PrismaClient } from '@prisma/client';
 import { z } from 'zod';
 import { AppError } from '../middleware/errorHandler.js';
+import { requireAdminUser } from '../utils/auth.js';
 
 const targetParamSchema = z.object({
   id: z.string().min(1),
@@ -45,9 +46,17 @@ async function archiveProductForOwner(prisma: PrismaClient, idOrSlug: string) {
 
 export async function registerOwnerCatalogRoutes(
   app: FastifyInstance,
-  prisma: PrismaClient
+  prisma: PrismaClient,
+  options: { jwtSecret?: string; requireAdminAuth?: boolean } = {}
 ) {
-  app.get('/api/v1/owner/products', async () => {
+  const ensureOwnerAccess = (request: Parameters<typeof requireAdminUser>[0]) => {
+    if (options.requireAdminAuth && options.jwtSecret) {
+      requireAdminUser(request, options.jwtSecret);
+    }
+  };
+
+  app.get('/api/v1/owner/products', async (request) => {
+    ensureOwnerAccess(request);
     const products = await prisma.product.findMany({
       orderBy: { updatedAt: 'desc' },
       include: {
@@ -88,6 +97,7 @@ export async function registerOwnerCatalogRoutes(
   });
 
   app.post('/api/v1/owner/products/:id/remove', async (request) => {
+    ensureOwnerAccess(request);
     const { id } = targetParamSchema.parse(request.params);
     const updated = await archiveProductForOwner(prisma, id);
     return {
@@ -101,6 +111,7 @@ export async function registerOwnerCatalogRoutes(
   });
 
   app.delete('/api/v1/owner/products/:id', async (request) => {
+    ensureOwnerAccess(request);
     const { id } = targetParamSchema.parse(request.params);
     const updated = await archiveProductForOwner(prisma, id);
     return {
@@ -114,6 +125,7 @@ export async function registerOwnerCatalogRoutes(
   });
 
   app.post('/api/v1/owner/products/:id/restore', async (request) => {
+    ensureOwnerAccess(request);
     const { id } = targetParamSchema.parse(request.params);
     const existing = await findProductByIdOrSlug(prisma, id);
     if (!existing) {

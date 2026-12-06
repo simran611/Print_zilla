@@ -85,6 +85,14 @@ enum SyncJobStatus {
   FAILED
 }
 
+enum CustomQuoteStatus {
+  SUBMITTED
+  QUOTED
+  APPROVED
+  IN_PRODUCTION
+  COMPLETED
+}
+
 // ---------------------------------------------------------------------------
 // Users & Addresses
 // ---------------------------------------------------------------------------
@@ -105,6 +113,7 @@ model User {
   cart                Cart?
   orders              Order[]
   statusChangesMade   OrderStatusHistory[] @relation("OrderStatusChangedBy")
+  customPrintQuotes   CustomPrintQuote[]
 
   @@map("users")
 }
@@ -494,4 +503,30 @@ model CatalogSyncLog {
 
   @@index([provider, startedAt])
   @@map("catalog_sync_logs")
+}
+
+model CustomPrintQuote {
+  id                  String            @id @default(uuid()) @db.Uuid
+  quoteNumber         String            @unique @map("quote_number") @db.VarChar(32)
+  userId              String?           @map("user_id") @db.Uuid
+  guestToken          String?           @map("guest_token") @db.VarChar(128)
+  fileName            String            @map("file_name") @db.VarChar(255)
+  storedFileKey       String?           @map("stored_file_key") @db.Text
+  fileSizeBytes       Int               @default(0) @map("file_size_bytes")
+  material            String            @db.VarChar(120)
+  colorName           String            @map("color_name") @db.VarChar(80)
+  sizeLabel           String            @map("size_label") @db.VarChar(120)
+  quantity            Int               @default(1)
+  instructions        String?           @db.Text
+  estimatedUnitPaise  Int               @map("estimated_unit_paise")
+  estimatedTotalPaise Int               @map("estimated_total_paise")
+  status              CustomQuoteStatus @default(SUBMITTED)
+  createdAt           DateTime          @default(now()) @map("created_at")
+  updatedAt           DateTime          @updatedAt @map("updated_at")
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([userId, createdAt])
+  @@index([guestToken])
+  @@map("custom_print_quotes")
 }
