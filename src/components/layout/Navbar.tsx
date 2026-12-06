@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
+  Bell,
   ChevronDown,
   Heart,
   Home,
@@ -18,9 +19,21 @@ import { BrandLogo } from '../common/BrandLogo';
 import { SearchBar } from './SearchBar';
 
 export const Navbar: React.FC = () => {
-  const { cartSummary, wishlistIds, isAuthenticated, user } = useStore();
+  const {
+    cartSummary,
+    wishlistIds,
+    isAuthenticated,
+    user,
+    openAuthModal,
+    notifications,
+    unreadNotificationsCount,
+    markNotificationRead,
+    markAllNotificationsRead,
+    enablePushNotifications,
+  } = useStore();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [catMenuOpen, setCatMenuOpen] = useState(false);
+  const [notifOpen, setNotifOpen] = useState(false);
   const [categories, setCategories] = useState<Category[]>([]);
   const location = useLocation();
 
@@ -86,18 +99,99 @@ export const Navbar: React.FC = () => {
 
             {/* Utility Actions */}
             <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
-              <Link
-                to="/account"
-                className="inline-flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-[#FAF9F6] transition text-[#111111]"
-              >
-                <User className="w-5 h-5 text-[#111111]" />
-                <div className="hidden xl:flex flex-col text-left leading-tight">
-                  <span className="text-[10px] text-zinc-500">
-                    {isAuthenticated ? 'Hello, ' + user.name.split(' ')[0] : 'Sign In'}
-                  </span>
-                  <span className="text-xs font-bold">Account</span>
+              {isAuthenticated ? (
+                <Link
+                  to="/account"
+                  className="inline-flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-[#FAF9F6] transition text-[#111111]"
+                >
+                  <User className="w-5 h-5 text-[#111111]" />
+                  <div className="hidden xl:flex flex-col text-left leading-tight">
+                    <span className="text-[10px] text-zinc-500">
+                      Hello, {user.name.split(' ')[0]}
+                    </span>
+                    <span className="text-xs font-bold">Account</span>
+                  </div>
+                </Link>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => openAuthModal('Log in or create an account to shop & track orders.')}
+                  className="inline-flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-[#FAF9F6] transition text-[#111111] cursor-pointer"
+                >
+                  <User className="w-5 h-5 text-[#111111]" />
+                  <div className="hidden xl:flex flex-col text-left leading-tight">
+                    <span className="text-[10px] text-zinc-500">Sign In / OTP</span>
+                    <span className="text-xs font-bold">Account</span>
+                  </div>
+                </button>
+              )}
+
+              {isAuthenticated && (
+                <div className="relative">
+                  <button
+                    type="button"
+                    onClick={() => setNotifOpen((prev) => !prev)}
+                    aria-label="Notifications"
+                    className="relative inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg hover:bg-[#FAF9F6] transition text-[#111111] cursor-pointer"
+                  >
+                    <Bell className="w-5 h-5" />
+                    {unreadNotificationsCount > 0 && (
+                      <span className="absolute -top-0.5 right-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-[#C69A3B] text-[#111111] text-[10px] font-extrabold flex items-center justify-center">
+                        {unreadNotificationsCount}
+                      </span>
+                    )}
+                  </button>
+
+                  {notifOpen && (
+                    <div className="absolute right-0 mt-2 w-80 bg-white border border-[#E6E2D8] rounded-xl shadow-xl z-50 overflow-hidden">
+                      <div className="px-4 py-2.5 bg-[#FAF9F6] border-b border-[#E6E2D8] flex items-center justify-between gap-2">
+                        <span className="text-xs font-bold text-[#111111]">Notifications</span>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => void enablePushNotifications()}
+                            className="text-[11px] font-semibold text-[#9E7722] hover:underline cursor-pointer"
+                          >
+                            Enable Alerts
+                          </button>
+                          {unreadNotificationsCount > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => void markAllNotificationsRead()}
+                              className="text-[11px] font-semibold text-zinc-600 hover:text-[#111111] cursor-pointer"
+                            >
+                              Mark all read
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                      <div className="max-h-72 overflow-y-auto divide-y divide-zinc-100">
+                        {notifications.length === 0 ? (
+                          <p className="px-4 py-6 text-xs text-center text-zinc-500">
+                            No notifications yet. Order and quote updates will appear here.
+                          </p>
+                        ) : (
+                          notifications.map((n) => (
+                            <button
+                              key={n.id}
+                              type="button"
+                              onClick={() => {
+                                if (!n.isRead) void markNotificationRead(n.id);
+                              }}
+                              className={`w-full text-left px-4 py-3 hover:bg-[#FAF9F6] transition cursor-pointer ${
+                                n.isRead ? 'opacity-70' : 'bg-[#FAF3DE]/25'
+                              }`}
+                            >
+                              <p className="text-xs font-bold text-[#111111]">{n.title}</p>
+                              <p className="text-[11px] text-zinc-600 mt-0.5">{n.body}</p>
+                            </button>
+                          ))
+                        )}
+                      </div>
+                    </div>
+                  )}
                 </div>
-              </Link>
+              )}
 
               <Link
                 to="/wishlist"

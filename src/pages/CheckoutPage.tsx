@@ -18,7 +18,16 @@ import type { Address, PaymentMethodType } from '../types';
 import { formatINR } from '../utils/format';
 
 export const CheckoutPage: React.FC = () => {
-  const { cart, cartSummary, addresses, addAddress, placeMockOrder, pushToast } = useStore();
+  const {
+    cart,
+    cartSummary,
+    addresses,
+    addAddress,
+    placeOrder,
+    pushToast,
+    isAuthenticated,
+    openAuthModal,
+  } = useStore();
   const navigate = useNavigate();
 
   const [step, setStep] = useState<1 | 2 | 3>(1);
@@ -40,6 +49,20 @@ export const CheckoutPage: React.FC = () => {
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethodType>('UPI');
   const [upiId, setUpiId] = useState('aarav.mehta@okaxis');
 
+  if (!isAuthenticated) {
+    return (
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 py-16">
+        <EmptyState
+          icon={<ShoppingBag className="w-6 h-6" />}
+          title="Sign in to complete checkout"
+          description="Log in with your phone OTP or password to confirm your delivery address and place your order."
+          actionLabel="SIGN IN TO CHECKOUT"
+          onAction={() => openAuthModal('Please log in to complete your order.')}
+        />
+      </div>
+    );
+  }
+
   if (cart.length === 0) {
     return (
       <div className="max-w-7xl mx-auto px-4 sm:px-6 py-16">
@@ -57,7 +80,7 @@ export const CheckoutPage: React.FC = () => {
   const activeAddress =
     addresses.find((a) => a.id === selectedAddressId) ?? addresses[0];
 
-  const handleSaveNewAddress = (e: React.FormEvent) => {
+  const handleSaveNewAddress = async (e: React.FormEvent) => {
     e.preventDefault();
     if (
       !newAddress.fullName.trim() ||
@@ -70,22 +93,38 @@ export const CheckoutPage: React.FC = () => {
       pushToast({ title: 'Please fill all required address fields', variant: 'error' });
       return;
     }
-    const created = addAddress(newAddress);
-    setSelectedAddressId(created.id);
-    setShowNewAddressForm(false);
-    setStep(2);
+    try {
+      const created = await addAddress(newAddress);
+      setSelectedAddressId(created.id);
+      setShowNewAddressForm(false);
+      setStep(2);
+    } catch (err) {
+      pushToast({
+        title: 'Could not save address',
+        description: err instanceof Error ? err.message : 'Please try again',
+        variant: 'error',
+      });
+    }
   };
 
-  const handlePlaceOrder = () => {
+  const handlePlaceOrder = async () => {
     if (!activeAddress) {
       setStep(1);
       return;
     }
-    const order = placeMockOrder({
-      address: activeAddress,
-      paymentMethod,
-    });
-    navigate('/order-success', { state: { order } });
+    try {
+      const order = await placeOrder({
+        address: activeAddress,
+        paymentMethod,
+      });
+      navigate('/order-success', { state: { order } });
+    } catch (err) {
+      pushToast({
+        title: 'Order could not be placed',
+        description: err instanceof Error ? err.message : 'Please try again',
+        variant: 'error',
+      });
+    }
   };
 
   const steps = [

@@ -11,6 +11,7 @@ import {
   User,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { AuthPanel } from '../components/auth/AuthModal';
 import { EmptyState } from '../components/common/EmptyState';
 import { ProductGrid } from '../components/product/ProductGrid';
 import { useStore } from '../context/StoreContext';
@@ -31,8 +32,7 @@ export const AccountPage: React.FC<{ defaultTab?: AccountTab }> = ({
   const {
     user,
     isAuthenticated,
-    loginDemo,
-    logoutDemo,
+    logout,
     orders,
     wishlistProducts,
     addresses,
@@ -47,14 +47,10 @@ export const AccountPage: React.FC<{ defaultTab?: AccountTab }> = ({
 
   if (!isAuthenticated) {
     return (
-      <div className="max-w-xl mx-auto px-4 py-16">
-        <EmptyState
-          icon={<User className="w-6 h-6" />}
-          title="Welcome to Print Zilla"
-          description="Sign in to view your orders, track 3D-printing progress, manage saved addresses, and access your wishlist."
-          actionLabel="SIGN IN (DEMO ACCOUNT)"
-          onAction={loginDemo}
-        />
+      <div className="max-w-md mx-auto px-4 py-12">
+        <div className="bg-white border border-[#E6E2D8] rounded-2xl p-6 shadow-sm">
+          <AuthPanel />
+        </div>
       </div>
     );
   }
@@ -112,7 +108,7 @@ export const AccountPage: React.FC<{ defaultTab?: AccountTab }> = ({
 
             <button
               type="button"
-              onClick={logoutDemo}
+              onClick={() => void logout()}
               className="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold text-red-600 hover:bg-red-50 transition cursor-pointer"
             >
               <LogOut className="w-4 h-4 shrink-0" />

@@ -15,6 +15,8 @@ export const CartPage: React.FC = () => {
     cart,
     savedForLater,
     cartSummary,
+    isAuthenticated,
+    openAuthModal,
     updateCartQuantity,
     removeFromCart,
     saveItemForLater,
@@ -44,7 +46,15 @@ export const CartPage: React.FC = () => {
         </span>
       </div>
 
-      {cart.length === 0 ? (
+      {!isAuthenticated ? (
+        <EmptyState
+          icon={<ShoppingBag className="w-6 h-6" />}
+          title="Sign in to add & buy designs"
+          description="You can browse all 3D printed designs freely. Sign in with your phone OTP or account to add items to your cart and place orders."
+          actionLabel="SIGN IN / CREATE ACCOUNT"
+          onAction={() => openAuthModal('Sign in to access your shopping cart.')}
+        />
+      ) : cart.length === 0 ? (
         <EmptyState
           icon={<ShoppingBag className="w-6 h-6" />}
           title="Your cart is empty"

@@ -15,6 +15,7 @@ import { registerCatalogRoutes } from './routes/catalog.js';
 import { registerCustomPrintRoutes } from './routes/customPrint.js';
 import { registerHealthRoutes } from './routes/health.js';
 import { registerMediaAcquisitionRoutes } from './routes/mediaAcquisition.js';
+import { registerNotificationRoutes } from './routes/notifications.js';
 import { registerOrderRoutes } from './routes/orders.js';
 import { registerOwnerCatalogRoutes } from './routes/ownerCatalog.js';
 
@@ -63,21 +64,40 @@ export async function buildApp(options: BuildAppOptions): Promise<{
     environment: env.NODE_ENV,
   });
 
+  const vapid = {
+    publicKey: env.VAPID_PUBLIC_KEY,
+    privateKey: env.VAPID_PRIVATE_KEY,
+    subject: env.VAPID_SUBJECT,
+  };
+
   await registerCatalogRoutes(app, prisma);
   await registerMediaAcquisitionRoutes(app, prisma);
   await registerOwnerCatalogRoutes(app, prisma, {
     jwtSecret: env.AUTH_JWT_SECRET,
     requireAdminAuth: env.REQUIRE_ADMIN_AUTH,
   });
-  await registerAuthRoutes(app, prisma, env.AUTH_JWT_SECRET);
+  await registerAuthRoutes(app, prisma, {
+    jwtSecret: env.AUTH_JWT_SECRET,
+    nodeEnv: env.NODE_ENV,
+    smsProvider: env.SMS_PROVIDER,
+    vapid,
+  });
   await registerAddressRoutes(app, prisma, env.AUTH_JWT_SECRET);
   await registerCartRoutes(app, prisma, env.AUTH_JWT_SECRET);
   await registerOrderRoutes(app, prisma, {
     jwtSecret: env.AUTH_JWT_SECRET,
     paymentWebhookSecret: env.PAYMENT_WEBHOOK_SECRET,
     requireAdminAuth: env.REQUIRE_ADMIN_AUTH,
+    vapid,
   });
-  await registerCustomPrintRoutes(app, prisma, env.AUTH_JWT_SECRET);
+  await registerCustomPrintRoutes(app, prisma, {
+    jwtSecret: env.AUTH_JWT_SECRET,
+    vapid,
+  });
+  await registerNotificationRoutes(app, prisma, {
+    jwtSecret: env.AUTH_JWT_SECRET,
+    vapid,
+  });
 
   return { app, prisma, redis };
 }

@@ -2,6 +2,45 @@ export const API_BASE_URL = (
   import.meta.env.VITE_API_BASE_URL || 'http://localhost:4000'
 ).replace(/\/+$/, '');
 
+const AUTH_TOKEN_KEY = 'print_zilla_auth_token_v1';
+const DEVICE_ID_KEY = 'print_zilla_device_id_v1';
+
+export function getAuthToken(): string | null {
+  try {
+    return localStorage.getItem(AUTH_TOKEN_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function setAuthToken(token: string | null): void {
+  try {
+    if (token) {
+      localStorage.setItem(AUTH_TOKEN_KEY, token);
+    } else {
+      localStorage.removeItem(AUTH_TOKEN_KEY);
+    }
+  } catch {
+    // ignore storage failures
+  }
+}
+
+export function getOrCreateDeviceId(): string {
+  try {
+    let existing = localStorage.getItem(DEVICE_ID_KEY);
+    if (!existing) {
+      existing =
+        typeof crypto !== 'undefined' && 'randomUUID' in crypto
+          ? crypto.randomUUID()
+          : `dev-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+      localStorage.setItem(DEVICE_ID_KEY, existing);
+    }
+    return existing;
+  } catch {
+    return `dev-${Date.now()}`;
+  }
+}
+
 export function resolveMediaUrl(url: string): string {
   if (!url) return '/images/hero-showcase.jpg';
   if (url.startsWith('/api/')) {
@@ -21,16 +60,7 @@ export class ApiError extends Error {
   }
 }
 
-export async function apiGet<T>(
-  path: string,
-  signal?: AbortSignal
-): Promise<T> {
-  const res = await fetch(`${API_BASE_URL}${path}`, {
-    method: 'GET',
-    headers: { Accept: 'application/json' },
-    signal,
-  });
-
+async function handleResponse<T>(res: Response): Promise<T> {
   if (!res.ok) {
     let message = `Request failed (${res.status})`;
     let code = 'API_ERROR';
@@ -43,36 +73,69 @@ export async function apiGet<T>(
     } catch {
       // ignore non-JSON error bodies
     }
+
+    if (
+      res.status === 401 ||
+      code === 'ACCOUNT_TEMPORARILY_BLOCKED' ||
+      code === 'ACCOUNT_PERMANENTLY_BANNED'
+    ) {
+      if (
+        code === 'SESSION_REVOKED' ||
+        code === 'SESSION_INACTIVE_EXPIRED' ||
+        code === 'TOKEN_EXPIRED' ||
+        code === 'ACCOUNT_TEMPORARILY_BLOCKED' ||
+        code === 'ACCOUNT_PERMANENTLY_BANNED'
+      ) {
+        setAuthToken(null);
+      }
+    }
+
     throw new ApiError(message, res.status, code);
   }
 
   return (await res.json()) as T;
 }
 
+function buildAuthHeaders(extra: Record<string, string> = {}): Record<string, string> {
+  const token = getAuthToken();
+  return {
+    Accept: 'application/json',
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    ...extra,
+  };
+}
+
+export async function apiGet<T>(path: string, signal?: AbortSignal): Promise<T> {
+  const res = await fetch(`${API_BASE_URL}${path}`, {
+    method: 'GET',
+    headers: buildAuthHeaders(),
+    signal,
+  });
+  return handleResponse<T>(res);
+}
+
 export async function apiPost<T>(path: string, body: unknown = {}): Promise<T> {
   const res = await fetch(`${API_BASE_URL}${path}`, {
     method: 'POST',
-    headers: {
-      Accept: 'application/json',
-      'Content-Type': 'application/json',
-    },
+    headers: buildAuthHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify(body),
   });
+  return handleResponse<T>(res);
+}
 
-  if (!res.ok) {
-    let message = `Request failed (${res.status})`;
-    let code = 'API_ERROR';
-    try {
-      const errBody = (await res.json()) as {
-        error?: { message?: string; code?: string };
-      };
-      if (errBody.error?.message) message = errBody.error.message;
-      if (errBody.error?.code) code = errBody.error.code;
-    } catch {
-      // ignore non-JSON error bodies
-    }
-    throw new ApiError(message, res.status, code);
-  }
+export async function apiPatch<T>(path: string, body: unknown = {}): Promise<T> {
+  const res = await fetch(`${API_BASE_URL}${path}`, {
+    method: 'PATCH',
+    headers: buildAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(body),
+  });
+  return handleResponse<T>(res);
+}
 
-  return (await res.json()) as T;
+export async function apiDelete<T>(path: string): Promise<T> {
+  const res = await fetch(`${API_BASE_URL}${path}`, {
+    method: 'DELETE',
+    headers: buildAuthHeaders(),
+  });
+  return handleResponse<T>(res);
 }

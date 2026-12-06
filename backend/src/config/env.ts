@@ -15,6 +15,10 @@ export const envSchema = z.object({
     .enum(['true', 'false'])
     .default('false')
     .transform((v) => v === 'true'),
+  SMS_PROVIDER: z.enum(['console', 'twilio', 'msg91']).default('console'),
+  VAPID_PUBLIC_KEY: z.string().optional().default(''),
+  VAPID_PRIVATE_KEY: z.string().optional().default(''),
+  VAPID_SUBJECT: z.string().default('mailto:concierge@printzilla.in'),
   DATABASE_URL: z.string().min(1, 'DATABASE_URL is required'),
   REDIS_URL: z.string().min(1).default('redis://127.0.0.1:6379'),
   MAKERWORLD_PROVIDER: z.enum(['fetchlayer', 'apish', 'sketchfab']).default('fetchlayer'),

@@ -3,10 +3,12 @@ import type { FastifyInstance } from 'fastify';
 import type { OrderStatus, PaymentMethodType, PrismaClient } from '@prisma/client';
 import { z } from 'zod';
 import { AppError } from '../middleware/errorHandler.js';
+import { dispatchUserNotification, type VapidConfig } from '../services/notificationService.js';
+import { recordTamperAttempt, rejectTamperedPayloadFields } from '../services/securityGuard.js';
 import {
   getOptionalAuthUser,
+  requireActiveSession,
   requireAdminUser,
-  requireAuthUser,
 } from '../utils/auth.js';
 import {
   FREE_DELIVERY_THRESHOLD_PAISE,
@@ -154,14 +156,19 @@ function serializeOrder(order: {
 export async function registerOrderRoutes(
   app: FastifyInstance,
   prisma: PrismaClient,
-  options: { jwtSecret: string; paymentWebhookSecret: string; requireAdminAuth: boolean }
+  options: {
+    jwtSecret: string;
+    paymentWebhookSecret: string;
+    requireAdminAuth: boolean;
+    vapid?: VapidConfig;
+  }
 ) {
-  const { jwtSecret, paymentWebhookSecret, requireAdminAuth } = options;
+  const { jwtSecret, paymentWebhookSecret, requireAdminAuth, vapid } = options;
 
   app.get('/api/v1/orders', async (request) => {
-    const auth = requireAuthUser(request, jwtSecret);
+    const auth = await requireActiveSession(request, prisma, jwtSecret);
     const orders = await prisma.order.findMany({
-      where: { userId: auth.userId },
+      where: { userId: auth.userId, deletedAt: null },
       orderBy: { createdAt: 'desc' },
       include: {
         items: true,
@@ -180,6 +187,7 @@ export async function registerOrderRoutes(
 
     const order = await prisma.order.findFirst({
       where: {
+        deletedAt: null,
         OR: [{ orderNumber: normalized }, { orderNumber }],
       },
       include: {
@@ -199,6 +207,15 @@ export async function registerOrderRoutes(
     const ownerMatches = auth && (auth.userId === order.userId || auth.role !== 'CUSTOMER');
 
     if (!ownerMatches && !phoneMatches) {
+      if (auth) {
+        await recordTamperAttempt({
+          prisma,
+          userId: auth.userId,
+          ipAddress: request.ip,
+          endpoint: `/api/v1/orders/track/${orderNumber}`,
+          reason: 'IDOR attempt to access another customer order.',
+        });
+      }
       throw new AppError(
         'Provide matching phone digits or sign in to view order details',
         403,
@@ -210,16 +227,43 @@ export async function registerOrderRoutes(
   });
 
   app.post('/api/v1/orders', async (request, reply) => {
-    const auth = requireAuthUser(request, jwtSecret);
+    const auth = await requireActiveSession(request, prisma, jwtSecret);
+    await rejectTamperedPayloadFields({
+      prisma,
+      userId: auth.userId,
+      ipAddress: request.ip,
+      endpoint: '/api/v1/orders',
+      body: request.body,
+      forbiddenFields: [
+        'totalAmountPaise',
+        'subtotalMrpPaise',
+        'discountPaise',
+        'deliveryFeePaise',
+        'unitPricePaise',
+        'paymentStatus',
+        'status',
+        'userId',
+      ],
+    });
+
     const body = placeOrderSchema.parse(request.body);
 
     let addressSnapshot: Record<string, unknown> | null = null;
     if (body.addressId) {
       const saved = await prisma.address.findFirst({
-        where: { id: body.addressId, userId: auth.userId },
+        where: { id: body.addressId, deletedAt: null },
       });
       if (!saved) {
         throw new AppError('Selected shipping address not found', 404, 'ADDRESS_NOT_FOUND');
+      }
+      if (saved.userId !== auth.userId) {
+        await recordTamperAttempt({
+          prisma,
+          userId: auth.userId,
+          ipAddress: request.ip,
+          endpoint: '/api/v1/orders',
+          reason: 'IDOR attempt to inspect/use another user addressId during checkout.',
+        });
       }
       addressSnapshot = {
         id: saved.id,
@@ -238,18 +282,22 @@ export async function registerOrderRoutes(
 
     if (!addressSnapshot) {
       throw new AppError(
-        'Either addressId or shippingAddress is required to place an order',
+        'Delivery address is required to place an order. You can add one now or select a saved address.',
         400,
         'ADDRESS_REQUIRED'
       );
     }
 
-    // Resolve line items from explicit request items or user's DB cart
     let requestedLines = body.items ?? [];
     if (requestedLines.length === 0) {
       const dbCart = await prisma.cart.findUnique({
         where: { userId: auth.userId },
-        include: { items: { where: { savedForLater: false }, include: { variant: true } } },
+        include: {
+          items: {
+            where: { savedForLater: false, deletedAt: null },
+            include: { variant: true },
+          },
+        },
       });
       if (!dbCart || dbCart.items.length === 0) {
         throw new AppError('Cannot place order with an empty cart', 400, 'EMPTY_CART');
@@ -285,10 +333,10 @@ export async function registerOrderRoutes(
 
       for (const line of requestedLines) {
         const product = await tx.product.findFirst({
-          where: { id: line.productId, publishStatus: 'PUBLISHED' },
+          where: { id: line.productId, publishStatus: 'PUBLISHED', deletedAt: null },
           include: {
-            variants: true,
-            images: { orderBy: { sortOrder: 'asc' } },
+            variants: { where: { deletedAt: null } },
+            images: { where: { deletedAt: null }, orderBy: { sortOrder: 'asc' } },
             makerworldRef: true,
           },
         });
@@ -363,9 +411,7 @@ export async function registerOrderRoutes(
           totalAmountPaise,
           shippingAddressSnapshot: addressSnapshot as object,
           estimatedDeliveryDate: formatEstimatedDelivery(),
-          items: {
-            create: orderItemsCreate,
-          },
+          items: { create: orderItemsCreate },
           payments: {
             create: {
               provider: body.paymentMethod === 'COD' ? 'cod' : 'razorpay',
@@ -389,33 +435,54 @@ export async function registerOrderRoutes(
         },
       });
 
-      // Clear active items from user's persisted cart after successful order
       const cart = await tx.cart.findUnique({ where: { userId: auth.userId } });
       if (cart) {
-        await tx.cartItem.deleteMany({ where: { cartId: cart.id, savedForLater: false } });
+        await tx.cartItem.updateMany({
+          where: { cartId: cart.id, savedForLater: false, deletedAt: null },
+          data: { deletedAt: new Date() },
+        });
       }
 
       return createdOrder;
+    });
+
+    await dispatchUserNotification({
+      prisma,
+      userId: auth.userId,
+      title: `Order ${order.orderNumber} Confirmed`,
+      body: `We've received your order (₹${Math.round(order.totalAmountPaise / 100)}). Print queue preparation starts soon!`,
+      type: 'ORDER_UPDATE',
+      linkUrl: `/track-order`,
+      vapid,
     });
 
     return reply.status(201).send({ order: serializeOrder(order) });
   });
 
   app.post('/api/v1/orders/:orderNumber/payment/confirm', async (request) => {
-    const auth = requireAuthUser(request, jwtSecret);
+    const auth = await requireActiveSession(request, prisma, jwtSecret);
     const { orderNumber } = z.object({ orderNumber: z.string().min(3) }).parse(request.params);
     const body = confirmPaymentSchema.parse(request.body);
     const normalized = orderNumber.startsWith('#') ? orderNumber : `#${orderNumber}`;
 
     const order = await prisma.order.findFirst({
       where: {
-        userId: auth.userId,
+        deletedAt: null,
         OR: [{ orderNumber: normalized }, { orderNumber }],
       },
       include: { payments: true },
     });
     if (!order) {
       throw new AppError('Order not found', 404, 'ORDER_NOT_FOUND');
+    }
+    if (order.userId !== auth.userId) {
+      await recordTamperAttempt({
+        prisma,
+        userId: auth.userId,
+        ipAddress: request.ip,
+        endpoint: `/api/v1/orders/${orderNumber}/payment/confirm`,
+        reason: 'IDOR attempt to confirm payment on another customer order.',
+      });
     }
 
     if (body.providerOrderId && body.providerPaymentId && body.signature) {
@@ -427,7 +494,13 @@ export async function registerOrderRoutes(
         expected.length !== body.signature.length ||
         !crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(body.signature))
       ) {
-        throw new AppError('Invalid payment signature', 400, 'INVALID_PAYMENT_SIGNATURE');
+        await recordTamperAttempt({
+          prisma,
+          userId: auth.userId,
+          ipAddress: request.ip,
+          endpoint: `/api/v1/orders/${orderNumber}/payment/confirm`,
+          reason: 'Invalid/tampered payment confirmation signature.',
+        });
       }
     }
 
@@ -483,7 +556,7 @@ export async function registerOrderRoutes(
       : `#${payload.orderNumber}`;
 
     const order = await prisma.order.findFirst({
-      where: { OR: [{ orderNumber: normalized }, { orderNumber: payload.orderNumber }] },
+      where: { deletedAt: null, OR: [{ orderNumber: normalized }, { orderNumber: payload.orderNumber }] },
       include: { payments: true },
     });
     if (!order) {
@@ -507,6 +580,18 @@ export async function registerOrderRoutes(
       });
     });
 
+    if (payload.status === 'PAID') {
+      await dispatchUserNotification({
+        prisma,
+        userId: order.userId,
+        title: `Payment Received for ${order.orderNumber}`,
+        body: 'Your payment succeeded and your 3D print is entering production.',
+        type: 'PAYMENT_PAID',
+        linkUrl: '/track-order',
+        vapid,
+      });
+    }
+
     return { received: true, orderNumber: order.orderNumber, paymentStatus: payload.status };
   });
 
@@ -517,7 +602,7 @@ export async function registerOrderRoutes(
     const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
     const body = updateStatusSchema.parse(request.body);
 
-    const existing = await prisma.order.findUnique({ where: { id } });
+    const existing = await prisma.order.findFirst({ where: { id, deletedAt: null } });
     if (!existing) {
       throw new AppError('Order not found', 404, 'ORDER_NOT_FOUND');
     }
@@ -547,6 +632,42 @@ export async function registerOrderRoutes(
       });
     });
 
+    await dispatchUserNotification({
+      prisma,
+      userId: existing.userId,
+      title: `Order ${existing.orderNumber}: ${body.status.replace('_', ' ')}`,
+      body: body.trackingNumber
+        ? `Courier ${body.courierName ?? ''} • Tracking: ${body.trackingNumber}`.trim()
+        : body.note ?? `Your Print Zilla order is now ${body.status.replace('_', ' ').toLowerCase()}.`,
+      type: 'ORDER_UPDATE',
+      linkUrl: '/track-order',
+      vapid,
+    });
+
     return { order: serializeOrder(updated) };
+  });
+
+  // Soft delete order
+  app.delete('/api/v1/orders/:id', async (request) => {
+    const auth = await requireActiveSession(request, prisma, jwtSecret);
+    const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
+
+    const existing = await prisma.order.findFirst({ where: { id, deletedAt: null } });
+    if (!existing) throw new AppError('Order not found', 404, 'ORDER_NOT_FOUND');
+    if (existing.userId !== auth.userId && auth.role === 'CUSTOMER') {
+      await recordTamperAttempt({
+        prisma,
+        userId: auth.userId,
+        ipAddress: request.ip,
+        endpoint: `/api/v1/orders/${id}`,
+        reason: 'Attempted unauthorized soft-delete of another user order.',
+      });
+    }
+
+    await prisma.order.update({
+      where: { id: existing.id },
+      data: { deletedAt: new Date(), status: 'CANCELLED' },
+    });
+    return { softDeleted: true, id: existing.id };
   });
 }

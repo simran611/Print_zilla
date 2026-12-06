@@ -5,7 +5,9 @@ import type { FastifyInstance } from 'fastify';
 import type { PrismaClient } from '@prisma/client';
 import { z } from 'zod';
 import { AppError } from '../middleware/errorHandler.js';
-import { getOptionalAuthUser } from '../utils/auth.js';
+import { dispatchUserNotification, type VapidConfig } from '../services/notificationService.js';
+import { rejectTamperedPayloadFields } from '../services/securityGuard.js';
+import { requireActiveSession } from '../utils/auth.js';
 
 const CUSTOM_MODEL_DIR = path.resolve(process.cwd(), 'storage', 'custom-models');
 const MAX_CUSTOM_MODEL_BYTES = 25 * 1024 * 1024; // 25 MB
@@ -39,12 +41,25 @@ const submitQuoteSchema = z.object({
 export async function registerCustomPrintRoutes(
   app: FastifyInstance,
   prisma: PrismaClient,
-  jwtSecret: string
+  options: { jwtSecret: string; vapid?: VapidConfig }
 ) {
+  const { jwtSecret, vapid } = options;
+
+  // Submitting custom print quote ("add to ask") requires login
   app.post(
     '/api/v1/custom-prints/quotes',
     { bodyLimit: 36 * 1024 * 1024 },
     async (request, reply) => {
+      const auth = await requireActiveSession(request, prisma, jwtSecret);
+      await rejectTamperedPayloadFields({
+        prisma,
+        userId: auth.userId,
+        ipAddress: request.ip,
+        endpoint: '/api/v1/custom-prints/quotes',
+        body: request.body,
+        forbiddenFields: ['estimatedUnitPaise', 'estimatedTotalPaise', 'status', 'userId'],
+      });
+
       const body = submitQuoteSchema.parse(request.body);
       const ext = path.extname(body.fileName).toLowerCase();
       if (!ALLOWED_MODEL_EXTENSIONS.has(ext)) {
@@ -54,13 +69,6 @@ export async function registerCustomPrintRoutes(
           'INVALID_MODEL_FORMAT'
         );
       }
-
-      const auth = getOptionalAuthUser(request, jwtSecret);
-      const guestTokenHeader = request.headers['x-guest-token'];
-      const guestToken =
-        typeof guestTokenHeader === 'string' && guestTokenHeader.trim()
-          ? guestTokenHeader.trim().slice(0, 128)
-          : null;
 
       let storedFileKey: string | null = null;
       let fileSizeBytes = body.fileSizeBytes ?? 0;
@@ -90,8 +98,7 @@ export async function registerCustomPrintRoutes(
       const created = await prisma.customPrintQuote.create({
         data: {
           quoteNumber,
-          userId: auth?.userId ?? null,
-          guestToken,
+          userId: auth.userId,
           fileName: path.basename(body.fileName).slice(0, 255),
           storedFileKey,
           fileSizeBytes,
@@ -104,6 +111,16 @@ export async function registerCustomPrintRoutes(
           estimatedTotalPaise,
           status: 'SUBMITTED',
         },
+      });
+
+      await dispatchUserNotification({
+        prisma,
+        userId: auth.userId,
+        title: `Custom Quote ${created.quoteNumber} Submitted`,
+        body: `File ${created.fileName} (${created.material}) queued for engineering review.`,
+        type: 'QUOTE_UPDATE',
+        linkUrl: '/custom-printing',
+        vapid,
       });
 
       return reply.status(201).send({
@@ -126,9 +143,10 @@ export async function registerCustomPrintRoutes(
   );
 
   app.get('/api/v1/custom-prints/quotes/:quoteNumber', async (request) => {
+    const auth = await requireActiveSession(request, prisma, jwtSecret);
     const { quoteNumber } = z.object({ quoteNumber: z.string().min(3) }).parse(request.params);
-    const quote = await prisma.customPrintQuote.findUnique({
-      where: { quoteNumber },
+    const quote = await prisma.customPrintQuote.findFirst({
+      where: { quoteNumber, userId: auth.userId, deletedAt: null },
     });
     if (!quote) {
       throw new AppError('Custom print quote not found', 404, 'QUOTE_NOT_FOUND');
@@ -150,5 +168,22 @@ export async function registerCustomPrintRoutes(
         createdAt: quote.createdAt.toISOString(),
       },
     };
+  });
+
+  // Soft delete custom print quote
+  app.delete('/api/v1/custom-prints/quotes/:quoteNumber', async (request) => {
+    const auth = await requireActiveSession(request, prisma, jwtSecret);
+    const { quoteNumber } = z.object({ quoteNumber: z.string().min(3) }).parse(request.params);
+    const quote = await prisma.customPrintQuote.findFirst({
+      where: { quoteNumber, userId: auth.userId, deletedAt: null },
+    });
+    if (!quote) {
+      throw new AppError('Custom print quote not found', 404, 'QUOTE_NOT_FOUND');
+    }
+    await prisma.customPrintQuote.update({
+      where: { id: quote.id },
+      data: { deletedAt: new Date() },
+    });
+    return { softDeleted: true, quoteNumber: quote.quoteNumber };
   });
 }

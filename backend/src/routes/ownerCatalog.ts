@@ -30,16 +30,17 @@ async function archiveProductForOwner(prisma: PrismaClient, idOrSlug: string) {
   }
 
   return prisma.$transaction(async (tx) => {
+    const now = new Date();
     if (existing.makerworldRefId) {
       await tx.makerWorldModel.update({
         where: { id: existing.makerworldRefId },
-        data: { syncStatus: 'REMOVED_UPSTREAM' },
+        data: { syncStatus: 'REMOVED_UPSTREAM', deletedAt: now },
       });
     }
 
     return tx.product.update({
       where: { id: existing.id },
-      data: { publishStatus: 'ARCHIVED' },
+      data: { publishStatus: 'ARCHIVED', deletedAt: now },
     });
   });
 }
@@ -138,13 +139,13 @@ export async function registerOwnerCatalogRoutes(
       if (existing.makerworldRefId) {
         await tx.makerWorldModel.update({
           where: { id: existing.makerworldRefId },
-          data: { syncStatus: 'ACTIVE' },
+          data: { syncStatus: 'ACTIVE', deletedAt: null },
         });
       }
 
       return tx.product.update({
         where: { id: existing.id },
-        data: { publishStatus: canPublish ? 'PUBLISHED' : 'PENDING_REVIEW' },
+        data: { publishStatus: canPublish ? 'PUBLISHED' : 'PENDING_REVIEW', deletedAt: null },
       });
     });
 

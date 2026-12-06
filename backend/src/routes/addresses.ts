@@ -2,7 +2,8 @@ import type { FastifyInstance } from 'fastify';
 import type { PrismaClient } from '@prisma/client';
 import { z } from 'zod';
 import { AppError } from '../middleware/errorHandler.js';
-import { requireAuthUser } from '../utils/auth.js';
+import { rejectTamperedPayloadFields } from '../services/securityGuard.js';
+import { normalizePhone, requireActiveSession } from '../utils/auth.js';
 
 const addressBodySchema = z.object({
   label: z.string().trim().min(1).max(32).default('Home'),
@@ -28,27 +29,35 @@ export async function registerAddressRoutes(
   jwtSecret: string
 ) {
   app.get('/api/v1/addresses', async (request) => {
-    const auth = requireAuthUser(request, jwtSecret);
+    const auth = await requireActiveSession(request, prisma, jwtSecret);
     const items = await prisma.address.findMany({
-      where: { userId: auth.userId },
+      where: { userId: auth.userId, deletedAt: null },
       orderBy: [{ isDefault: 'desc' }, { createdAt: 'desc' }],
     });
     return { items };
   });
 
   app.post('/api/v1/addresses', async (request, reply) => {
-    const auth = requireAuthUser(request, jwtSecret);
-    const body = addressBodySchema.parse(request.body);
+    const auth = await requireActiveSession(request, prisma, jwtSecret);
+    await rejectTamperedPayloadFields({
+      prisma,
+      userId: auth.userId,
+      ipAddress: request.ip,
+      endpoint: '/api/v1/addresses',
+      body: request.body,
+      forbiddenFields: ['userId', 'deletedAt'],
+    });
 
+    const body = addressBodySchema.parse(request.body);
     const existingCount = await prisma.address.count({
-      where: { userId: auth.userId },
+      where: { userId: auth.userId, deletedAt: null },
     });
     const shouldBeDefault = body.isDefault || existingCount === 0;
 
     const created = await prisma.$transaction(async (tx) => {
       if (shouldBeDefault) {
         await tx.address.updateMany({
-          where: { userId: auth.userId },
+          where: { userId: auth.userId, deletedAt: null },
           data: { isDefault: false },
         });
       }
@@ -58,7 +67,7 @@ export async function registerAddressRoutes(
           userId: auth.userId,
           label: body.label,
           fullName: body.fullName,
-          phone: body.phone,
+          phone: normalizePhone(body.phone),
           street: body.street,
           landmark: body.landmark ?? null,
           city: body.city,
@@ -73,12 +82,20 @@ export async function registerAddressRoutes(
   });
 
   app.patch('/api/v1/addresses/:id', async (request) => {
-    const auth = requireAuthUser(request, jwtSecret);
+    const auth = await requireActiveSession(request, prisma, jwtSecret);
     const { id } = idParamSchema.parse(request.params);
+    await rejectTamperedPayloadFields({
+      prisma,
+      userId: auth.userId,
+      ipAddress: request.ip,
+      endpoint: `/api/v1/addresses/${id}`,
+      body: request.body,
+      forbiddenFields: ['userId', 'deletedAt'],
+    });
     const body = addressPatchSchema.parse(request.body);
 
     const existing = await prisma.address.findFirst({
-      where: { id, userId: auth.userId },
+      where: { id, userId: auth.userId, deletedAt: null },
     });
     if (!existing) {
       throw new AppError('Address not found', 404, 'ADDRESS_NOT_FOUND');
@@ -87,7 +104,7 @@ export async function registerAddressRoutes(
     const updated = await prisma.$transaction(async (tx) => {
       if (body.isDefault) {
         await tx.address.updateMany({
-          where: { userId: auth.userId },
+          where: { userId: auth.userId, deletedAt: null },
           data: { isDefault: false },
         });
       }
@@ -96,7 +113,7 @@ export async function registerAddressRoutes(
         data: {
           ...(body.label !== undefined ? { label: body.label } : {}),
           ...(body.fullName !== undefined ? { fullName: body.fullName } : {}),
-          ...(body.phone !== undefined ? { phone: body.phone } : {}),
+          ...(body.phone !== undefined ? { phone: normalizePhone(body.phone) } : {}),
           ...(body.street !== undefined ? { street: body.street } : {}),
           ...(body.landmark !== undefined ? { landmark: body.landmark } : {}),
           ...(body.city !== undefined ? { city: body.city } : {}),
@@ -111,11 +128,11 @@ export async function registerAddressRoutes(
   });
 
   app.post('/api/v1/addresses/:id/default', async (request) => {
-    const auth = requireAuthUser(request, jwtSecret);
+    const auth = await requireActiveSession(request, prisma, jwtSecret);
     const { id } = idParamSchema.parse(request.params);
 
     const existing = await prisma.address.findFirst({
-      where: { id, userId: auth.userId },
+      where: { id, userId: auth.userId, deletedAt: null },
     });
     if (!existing) {
       throw new AppError('Address not found', 404, 'ADDRESS_NOT_FOUND');
@@ -123,7 +140,7 @@ export async function registerAddressRoutes(
 
     const updated = await prisma.$transaction(async (tx) => {
       await tx.address.updateMany({
-        where: { userId: auth.userId },
+        where: { userId: auth.userId, deletedAt: null },
         data: { isDefault: false },
       });
       return tx.address.update({
@@ -135,18 +152,22 @@ export async function registerAddressRoutes(
     return { address: updated };
   });
 
+  // Soft delete address
   app.delete('/api/v1/addresses/:id', async (request) => {
-    const auth = requireAuthUser(request, jwtSecret);
+    const auth = await requireActiveSession(request, prisma, jwtSecret);
     const { id } = idParamSchema.parse(request.params);
 
     const existing = await prisma.address.findFirst({
-      where: { id, userId: auth.userId },
+      where: { id, userId: auth.userId, deletedAt: null },
     });
     if (!existing) {
       throw new AppError('Address not found', 404, 'ADDRESS_NOT_FOUND');
     }
 
-    await prisma.address.delete({ where: { id: existing.id } });
-    return { deleted: true, id: existing.id };
+    await prisma.address.update({
+      where: { id: existing.id },
+      data: { deletedAt: new Date(), isDefault: false },
+    });
+    return { deleted: true, softDeleted: true, id: existing.id };
   });
 }

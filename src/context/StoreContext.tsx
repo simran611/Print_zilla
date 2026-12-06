@@ -1,14 +1,21 @@
-import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { INITIAL_PAYMENT_METHODS } from '../data/mockUser';
 import {
-  INITIAL_ADDRESSES,
-  INITIAL_PAYMENT_METHODS,
-  MOCK_USER,
-} from '../data/mockUser';
+  apiDelete,
+  apiGet,
+  apiPatch,
+  apiPost,
+  getAuthToken,
+  getOrCreateDeviceId,
+  resolveMediaUrl,
+  setAuthToken,
+} from '../services/apiClient';
 import type {
   Address,
   CartItem,
   CartSummary,
   Order,
+  OrderStatus,
   PaymentMethodType,
   Product,
   SavedForLaterItem,
@@ -23,6 +30,27 @@ export interface ToastMessage {
   variant?: 'default' | 'gold' | 'error';
 }
 
+export interface UserNotification {
+  id: string;
+  title: string;
+  body: string;
+  type: string;
+  linkUrl?: string | null;
+  isRead: boolean;
+  createdAt: string;
+}
+
+interface OptionalSignupAddress {
+  label: 'Home' | 'Work' | 'Studio';
+  fullName?: string;
+  phone?: string;
+  street: string;
+  landmark?: string;
+  city: string;
+  state: string;
+  pinCode: string;
+}
+
 interface StoreContextValue {
   // Cart
   cart: CartItem[];
@@ -31,7 +59,7 @@ interface StoreContextValue {
   addToCart: (
     product: Product,
     options?: { size?: string; color?: string; customNote?: string; quantity?: number }
-  ) => void;
+  ) => boolean;
   updateCartQuantity: (itemId: string, quantity: number) => void;
   removeFromCart: (itemId: string) => void;
   saveItemForLater: (itemId: string) => void;
@@ -53,22 +81,56 @@ interface StoreContextValue {
   recentlyViewedProducts: Product[];
   recordProductView: (product: Product) => void;
 
-  // User, Addresses, Payment, Orders (placeholder until auth phase)
+  // User, Auth Modal, OTP, 6-month Device Session & Soft-Delete Addresses
   user: UserProfile;
   isAuthenticated: boolean;
-  loginDemo: () => void;
-  logoutDemo: () => void;
-  updateProfile: (updates: Partial<UserProfile>) => void;
+  authLoading: boolean;
+  authModalOpen: boolean;
+  authModalReason: string | null;
+  openAuthModal: (reason?: string) => void;
+  closeAuthModal: () => void;
+  requestPhoneOtp: (phone: string) => Promise<{
+    sent: boolean;
+    phone: string;
+    isExistingUser: boolean;
+    devOtp?: string;
+  }>;
+  verifyPhoneOtp: (params: {
+    phone: string;
+    otp: string;
+    fullName?: string;
+    email?: string;
+    password?: string;
+    address?: OptionalSignupAddress;
+  }) => Promise<void>;
+  loginWithPassword: (params: { emailOrPhone: string; password: string }) => Promise<void>;
+  registerWithPassword: (params: {
+    fullName: string;
+    phone?: string;
+    email?: string;
+    password: string;
+    address?: OptionalSignupAddress;
+  }) => Promise<void>;
+  logout: () => Promise<void>;
+  updateProfile: (updates: Partial<UserProfile>) => Promise<void>;
+
   addresses: Address[];
-  addAddress: (addr: Omit<Address, 'id'>) => Address;
-  removeAddress: (id: string) => void;
-  setDefaultAddress: (id: string) => void;
+  addAddress: (addr: Omit<Address, 'id'>) => Promise<Address>;
+  removeAddress: (id: string) => Promise<void>;
+  setDefaultAddress: (id: string) => Promise<void>;
   paymentMethods: SavedPaymentMethod[];
   orders: Order[];
-  placeMockOrder: (params: {
+  placeOrder: (params: {
     address: Address;
     paymentMethod: PaymentMethodType;
-  }) => Order;
+  }) => Promise<Order>;
+
+  // Notifications & Web Push (app closed support)
+  notifications: UserNotification[];
+  unreadNotificationsCount: number;
+  markNotificationRead: (id: string) => Promise<void>;
+  markAllNotificationsRead: () => Promise<void>;
+  enablePushNotifications: () => Promise<boolean>;
 
   // Toasts
   toasts: ToastMessage[];
@@ -78,118 +140,558 @@ interface StoreContextValue {
 
 const StoreContext = createContext<StoreContextValue | undefined>(undefined);
 
-const STORAGE_KEY = 'print_zilla_store_v3';
+const LOCAL_PREFS_KEY = 'print_zilla_prefs_v4';
 
-interface PersistedState {
-  cart: CartItem[];
-  savedForLater: SavedForLaterItem[];
-  wishlistItems: Product[];
-  recentSearches: string[];
-  recentlyViewedItems: Product[];
-  addresses: Address[];
-  orders: Order[];
-  isAuthenticated: boolean;
-  user: UserProfile;
+const EMPTY_USER: UserProfile = {
+  name: 'Guest',
+  email: '',
+  phone: '',
+  memberSince: new Date().getFullYear().toString(),
+  tier: 'Standard',
+};
+
+interface BackendCartLine {
+  id: string;
+  productId: string;
+  slug: string;
+  name: string;
+  categoryName: string;
+  imageUrl: string | null;
+  selectedSize: string;
+  selectedColor: string;
+  material: string;
+  unitPriceInr: number;
+  unitMrpInr: number;
+  quantity: number;
+  customNote?: string | null;
 }
 
-function loadState(): PersistedState {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw) as Partial<PersistedState>;
-      return {
-        cart: parsed.cart ?? [],
-        savedForLater: parsed.savedForLater ?? [],
-        wishlistItems: parsed.wishlistItems ?? [],
-        recentSearches: parsed.recentSearches ?? [],
-        recentlyViewedItems: parsed.recentlyViewedItems ?? [],
-        addresses: parsed.addresses?.length ? parsed.addresses : INITIAL_ADDRESSES,
-        orders: parsed.orders ?? [],
-        isAuthenticated: parsed.isAuthenticated ?? true,
-        user: parsed.user ?? MOCK_USER,
-      };
-    }
-  } catch {
-    // Fallback to empty state if storage unavailable
-  }
-
-  return {
-    cart: [],
-    savedForLater: [],
-    wishlistItems: [],
-    recentSearches: [],
-    recentlyViewedItems: [],
-    addresses: INITIAL_ADDRESSES,
-    orders: [],
-    isAuthenticated: true,
-    user: MOCK_USER,
+interface BackendCartResponse {
+  items: BackendCartLine[];
+  savedForLater: BackendCartLine[];
+  summary: {
+    itemCount: number;
+    subtotalMrpInr: number;
+    subtotalInr: number;
+    discountInr: number;
+    deliveryFeeInr: number;
+    totalInr: number;
+    freeDeliveryRemainingInr: number;
   };
 }
 
+interface BackendOrderPayload {
+  id: string;
+  createdAt: string;
+  estimatedDelivery: string;
+  status: string;
+  paymentMethod: PaymentMethodType;
+  subtotalMrpInr: number;
+  discountInr: number;
+  deliveryFeeInr: number;
+  totalAmount: number;
+  address: Address;
+  items: Array<{
+    id: string;
+    productId: string | null;
+    name: string;
+    imageUrl: string | null;
+    selectedSize: string;
+    selectedColor: string;
+    material: string;
+    customNote?: string;
+    quantity: number;
+    unitPriceInr: number;
+    unitMrpInr: number;
+  }>;
+  statusHistory?: Array<{
+    toStatus: string;
+    note: string | null;
+    createdAt: string;
+  }>;
+}
+
+function mapStatusToUi(raw: string): OrderStatus {
+  switch (raw) {
+    case 'PRINTING':
+      return '3D Printing in Progress';
+    case 'QUALITY_INSPECTION':
+      return 'Quality Inspection';
+    case 'SHIPPED':
+      return 'Shipped';
+    case 'DELIVERED':
+      return 'Delivered';
+    default:
+      return 'Order Placed';
+  }
+}
+
+function mapBackendCartLine(line: BackendCartLine): CartItem {
+  const placeholderProduct: Product = {
+    id: line.productId,
+    slug: line.slug,
+    name: line.name,
+    shortDescription: '',
+    description: '',
+    categoryId: '',
+    categoryName: line.categoryName,
+    images: [line.imageUrl ? resolveMediaUrl(line.imageUrl) : '/images/hero-showcase.jpg'],
+    originalPrice: line.unitMrpInr,
+    price: line.unitPriceInr,
+    discountPercent: 0,
+    rating: 4.8,
+    reviewCount: 0,
+    badges: [],
+    sizes: [line.selectedSize],
+    colors: [{ name: line.selectedColor, hex: '#18181B' }],
+    material: line.material,
+    customizable: false,
+    inStock: true,
+    stockCount: 25,
+    deliveryDays: '3–5 business days',
+    tags: [],
+    sections: [],
+    specifications: {
+      material: line.material,
+      dimensions: 'Standard',
+      weight: 'Estimated',
+      layerResolution: '0.16 mm',
+      finish: 'Studio Finish',
+      origin: 'Print Zilla Studio',
+    },
+    reviews: [],
+  };
+
+  return {
+    id: line.id,
+    productId: line.productId,
+    product: placeholderProduct,
+    selectedSize: line.selectedSize,
+    selectedColor: line.selectedColor,
+    customNote: line.customNote ?? undefined,
+    quantity: line.quantity,
+  };
+}
+
+function mapBackendOrder(o: BackendOrderPayload): Order {
+  const mappedStatus = mapStatusToUi(o.status);
+  const stages: OrderStatus[] = [
+    'Order Placed',
+    '3D Printing in Progress',
+    'Quality Inspection',
+    'Shipped',
+    'Delivered',
+  ];
+  const currentIdx = Math.max(0, stages.indexOf(mappedStatus));
+
+  return {
+    id: o.id,
+    createdAt: new Date(o.createdAt).toLocaleDateString('en-IN', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+    }),
+    estimatedDelivery: o.estimatedDelivery,
+    status: mappedStatus,
+    address: o.address,
+    paymentMethod: o.paymentMethod,
+    subtotalOriginal: o.subtotalMrpInr,
+    discount: o.discountInr,
+    deliveryFee: o.deliveryFeeInr,
+    totalAmount: o.totalAmount,
+    items: o.items.map((item) => ({
+      id: item.id,
+      productId: item.productId ?? item.id,
+      selectedSize: item.selectedSize,
+      selectedColor: item.selectedColor,
+      customNote: item.customNote,
+      quantity: item.quantity,
+      product: {
+        id: item.productId ?? item.id,
+        slug: item.id,
+        name: item.name,
+        shortDescription: '',
+        description: '',
+        categoryId: '',
+        categoryName: '',
+        images: [item.imageUrl ? resolveMediaUrl(item.imageUrl) : '/images/hero-showcase.jpg'],
+        originalPrice: item.unitMrpInr,
+        price: item.unitPriceInr,
+        discountPercent: 0,
+        rating: 4.8,
+        reviewCount: 0,
+        badges: [],
+        sizes: [item.selectedSize],
+        colors: [{ name: item.selectedColor, hex: '#18181B' }],
+        material: item.material,
+        customizable: false,
+        inStock: true,
+        stockCount: 10,
+        deliveryDays: '3–5 business days',
+        tags: [],
+        sections: [],
+        specifications: {
+          material: item.material,
+          dimensions: 'Standard',
+          weight: 'Estimated',
+          layerResolution: '0.16 mm',
+          finish: 'Studio Finish',
+          origin: 'Print Zilla Studio',
+        },
+        reviews: [],
+      },
+    })),
+    timeline: stages.map((label, idx) => ({
+      label,
+      date: idx <= currentIdx ? 'Completed' : 'Pending',
+      completed: idx < currentIdx || (idx === 0 && currentIdx === 0),
+      current: idx === currentIdx,
+    })),
+  };
+}
+
+function urlBase64ToUint8Array(base64String: string): Uint8Array {
+  const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+  const rawData = window.atob(base64);
+  const outputArray = new Uint8Array(rawData.length);
+  for (let i = 0; i < rawData.length; ++i) {
+    outputArray[i] = rawData.charCodeAt(i);
+  }
+  return outputArray;
+}
+
+function loadLocalPrefs(): {
+  wishlistItems: Product[];
+  recentSearches: string[];
+  recentlyViewedItems: Product[];
+} {
+  try {
+    const raw = localStorage.getItem(LOCAL_PREFS_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as {
+        wishlistItems?: Product[];
+        recentSearches?: string[];
+        recentlyViewedItems?: Product[];
+      };
+      return {
+        wishlistItems: parsed.wishlistItems ?? [],
+        recentSearches: parsed.recentSearches ?? [],
+        recentlyViewedItems: parsed.recentlyViewedItems ?? [],
+      };
+    }
+  } catch {
+    // ignore
+  }
+  return { wishlistItems: [], recentSearches: [], recentlyViewedItems: [] };
+}
+
 export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [state, setState] = useState<PersistedState>(loadState);
+  const initialPrefs = useMemo(() => loadLocalPrefs(), []);
+  const [wishlistItems, setWishlistItems] = useState<Product[]>(initialPrefs.wishlistItems);
+  const [recentSearches, setRecentSearches] = useState<string[]>(initialPrefs.recentSearches);
+  const [recentlyViewedItems, setRecentlyViewedItems] = useState<Product[]>(
+    initialPrefs.recentlyViewedItems
+  );
+
+  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(Boolean(getAuthToken()));
+  const [authLoading, setAuthLoading] = useState<boolean>(Boolean(getAuthToken()));
+  const [user, setUser] = useState<UserProfile>(EMPTY_USER);
+  const [addresses, setAddresses] = useState<Address[]>([]);
+  const [cart, setCart] = useState<CartItem[]>([]);
+  const [savedForLater, setSavedForLater] = useState<SavedForLaterItem[]>([]);
+  const [cartSummary, setCartSummary] = useState<CartSummary>({
+    subtotalOriginal: 0,
+    subtotalDiscounted: 0,
+    totalDiscount: 0,
+    deliveryFee: 0,
+    freeDeliveryThreshold: 999,
+    grandTotal: 0,
+    itemCount: 0,
+  });
+  const [orders, setOrders] = useState<Order[]>([]);
+  const [notifications, setNotifications] = useState<UserNotification[]>([]);
   const [paymentMethods] = useState<SavedPaymentMethod[]>(INITIAL_PAYMENT_METHODS);
+
+  const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [authModalReason, setAuthModalReason] = useState<string | null>(null);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
 
   useEffect(() => {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      localStorage.setItem(
+        LOCAL_PREFS_KEY,
+        JSON.stringify({ wishlistItems, recentSearches, recentlyViewedItems })
+      );
     } catch {
-      // ignore storage quota errors
+      // ignore storage errors
     }
-  }, [state]);
+  }, [wishlistItems, recentSearches, recentlyViewedItems]);
 
-  const pushToast = (toast: Omit<ToastMessage, 'id'>) => {
+  const pushToast = useCallback((toast: Omit<ToastMessage, 'id'>) => {
     const id = `toast-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     setToasts((prev) => [...prev, { ...toast, id }]);
     window.setTimeout(() => {
       setToasts((prev) => prev.filter((t) => t.id !== id));
-    }, 3200);
-  };
+    }, 3500);
+  }, []);
 
   const dismissToast = (id: string) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
   };
 
-  const addToCart: StoreContextValue['addToCart'] = (product, options) => {
-    const size = options?.size ?? product.sizes[0] ?? 'Standard';
-    const color = options?.color ?? product.colors[0]?.name ?? 'Default';
-    const customNote = options?.customNote?.trim() || undefined;
-    const qty = Math.max(1, options?.quantity ?? 1);
-    const key = `${product.id}__${size}__${color}${customNote ? `__${customNote}` : ''}`;
+  const openAuthModal = (reason?: string) => {
+    setAuthModalReason(reason ?? null);
+    setAuthModalOpen(true);
+  };
 
-    setState((prev) => {
-      const existing = prev.cart.find((item) => item.id === key);
-      if (existing) {
+  const closeAuthModal = () => {
+    setAuthModalOpen(false);
+    setAuthModalReason(null);
+  };
+
+  const applyCartPayload = useCallback((res: BackendCartResponse) => {
+    setCart(res.items.map(mapBackendCartLine));
+    setSavedForLater(
+      res.savedForLater.map((s) => {
+        const mapped = mapBackendCartLine(s);
         return {
-          ...prev,
-          cart: prev.cart.map((item) =>
-            item.id === key ? { ...item, quantity: item.quantity + qty } : item
-          ),
+          id: mapped.id,
+          product: mapped.product,
+          selectedSize: mapped.selectedSize,
+          selectedColor: mapped.selectedColor,
+          customNote: mapped.customNote,
         };
-      }
-      return {
-        ...prev,
-        cart: [
-          ...prev.cart,
-          {
-            id: key,
-            productId: product.id,
-            product,
-            selectedSize: size,
-            selectedColor: color,
-            customNote,
-            quantity: qty,
-          },
-        ],
-      };
+      })
+    );
+    setCartSummary({
+      subtotalOriginal: res.summary.subtotalMrpInr,
+      subtotalDiscounted: res.summary.subtotalInr,
+      totalDiscount: res.summary.discountInr,
+      deliveryFee: res.summary.deliveryFeeInr,
+      freeDeliveryThreshold: 999,
+      grandTotal: res.summary.totalInr,
+      itemCount: res.summary.itemCount,
     });
+  }, []);
 
+  const enablePushNotifications = useCallback(async (): Promise<boolean> => {
+    if (
+      typeof window === 'undefined' ||
+      !('serviceWorker' in navigator) ||
+      !('PushManager' in window) ||
+      !getAuthToken()
+    ) {
+      return false;
+    }
+    try {
+      const reg = await navigator.serviceWorker.register('/sw.js');
+      const keyRes = await apiGet<{ publicKey: string | null; enabled: boolean }>(
+        '/api/v1/notifications/vapid-public-key'
+      );
+      if (!keyRes.enabled || !keyRes.publicKey) return false;
+
+      if (Notification.permission === 'default') {
+        const perm = await Notification.requestPermission();
+        if (perm !== 'granted') return false;
+      } else if (Notification.permission !== 'granted') {
+        return false;
+      }
+
+      const existingSub = await reg.pushManager.getSubscription();
+      const sub =
+        existingSub ??
+        (await reg.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: urlBase64ToUint8Array(keyRes.publicKey) as unknown as BufferSource,
+        }));
+
+      const subJson = sub.toJSON();
+      if (subJson.endpoint && subJson.keys?.p256dh && subJson.keys?.auth) {
+        await apiPost('/api/v1/notifications/push-subscribe', {
+          deviceId: getOrCreateDeviceId(),
+          subscription: {
+            endpoint: subJson.endpoint,
+            keys: { p256dh: subJson.keys.p256dh, auth: subJson.keys.auth },
+          },
+        });
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  }, []);
+
+  const hydrateAuthenticatedSession = useCallback(async () => {
+    const token = getAuthToken();
+    if (!token) {
+      setIsAuthenticated(false);
+      setAuthLoading(false);
+      return;
+    }
+    setAuthLoading(true);
+    try {
+      const [meRes, cartRes, ordRes, notifRes] = await Promise.all([
+        apiGet<{
+          user: {
+            fullName: string;
+            email: string | null;
+            phone: string | null;
+            tier: string;
+            createdAt: string;
+          };
+          addresses: Address[];
+        }>('/api/v1/auth/me'),
+        apiGet<BackendCartResponse>('/api/v1/cart'),
+        apiGet<{ items: BackendOrderPayload[] }>('/api/v1/orders'),
+        apiGet<{ items: UserNotification[] }>('/api/v1/notifications'),
+      ]);
+
+      setUser({
+        name: meRes.user.fullName,
+        email: meRes.user.email ?? '',
+        phone: meRes.user.phone ?? '',
+        memberSince: new Date(meRes.user.createdAt).toLocaleDateString('en-IN', {
+          month: 'short',
+          year: 'numeric',
+        }),
+        tier: meRes.user.tier === 'Gold Atelier Member' ? 'Gold Atelier Member' : 'Standard',
+      });
+      setAddresses(meRes.addresses);
+      applyCartPayload(cartRes);
+      setOrders(ordRes.items.map(mapBackendOrder));
+      setNotifications(notifRes.items);
+      setIsAuthenticated(true);
+      void enablePushNotifications();
+    } catch (err) {
+      setAuthToken(null);
+      setIsAuthenticated(false);
+      setUser(EMPTY_USER);
+      setCart([]);
+      setOrders([]);
+      if (err instanceof Error && /blocked|banned|6 months/i.test(err.message)) {
+        pushToast({ title: 'Session Alert', description: err.message, variant: 'error' });
+      }
+    } finally {
+      setAuthLoading(false);
+    }
+  }, [applyCartPayload, enablePushNotifications, pushToast]);
+
+  useEffect(() => {
+    void hydrateAuthenticatedSession();
+  }, [hydrateAuthenticatedSession]);
+
+  const requestPhoneOtp: StoreContextValue['requestPhoneOtp'] = async (phone) => {
+    return apiPost('/api/v1/auth/otp/request', { phone, purpose: 'LOGIN' });
+  };
+
+  const verifyPhoneOtp: StoreContextValue['verifyPhoneOtp'] = async (params) => {
+    const res = await apiPost<{ token: string; user: { fullName: string } }>(
+      '/api/v1/auth/otp/verify',
+      {
+        ...params,
+        deviceId: getOrCreateDeviceId(),
+        deviceName: navigator.userAgent.slice(0, 120),
+      }
+    );
+    setAuthToken(res.token);
+    await hydrateAuthenticatedSession();
     pushToast({
-      title: 'Added to Cart',
-      description: `${product.name} (${size})`,
+      title: `Welcome, ${res.user.fullName}`,
+      description: 'Logged in securely on this device for 6 months',
       variant: 'gold',
     });
+  };
+
+  const loginWithPassword: StoreContextValue['loginWithPassword'] = async (params) => {
+    const res = await apiPost<{ token: string; user: { fullName: string } }>(
+      '/api/v1/auth/login',
+      {
+        ...params,
+        deviceId: getOrCreateDeviceId(),
+        deviceName: navigator.userAgent.slice(0, 120),
+      }
+    );
+    setAuthToken(res.token);
+    await hydrateAuthenticatedSession();
+    pushToast({
+      title: `Welcome back, ${res.user.fullName}`,
+      variant: 'gold',
+    });
+  };
+
+  const registerWithPassword: StoreContextValue['registerWithPassword'] = async (params) => {
+    const res = await apiPost<{ token: string; user: { fullName: string } }>(
+      '/api/v1/auth/register',
+      {
+        ...params,
+        deviceId: getOrCreateDeviceId(),
+        deviceName: navigator.userAgent.slice(0, 120),
+      }
+    );
+    setAuthToken(res.token);
+    await hydrateAuthenticatedSession();
+    pushToast({
+      title: `Account created for ${res.user.fullName}`,
+      description: 'Logged in securely on this device for 6 months',
+      variant: 'gold',
+    });
+  };
+
+  const logout = async () => {
+    try {
+      await apiPost('/api/v1/auth/logout');
+    } catch {
+      // ignore
+    }
+    setAuthToken(null);
+    setIsAuthenticated(false);
+    setUser(EMPTY_USER);
+    setAddresses([]);
+    setCart([]);
+    setSavedForLater([]);
+    setOrders([]);
+    setNotifications([]);
+    pushToast({ title: 'Signed out successfully' });
+  };
+
+  const addToCart: StoreContextValue['addToCart'] = (product, options) => {
+    if (!isAuthenticated) {
+      openAuthModal('Please log in with your phone/account to add items to cart or buy.');
+      return false;
+    }
+    const size = options?.size ?? product.sizes[0] ?? 'Standard';
+    const color = options?.color ?? product.colors[0]?.name ?? 'Obsidian Black';
+    const qty = Math.max(1, options?.quantity ?? 1);
+    const matchingVariant = product.variantOptions?.find(
+      (v) => v.sizeLabel === size && v.colorName === color
+    );
+
+    void apiPost<BackendCartResponse>('/api/v1/cart/items', {
+      productId: product.id,
+      variantSku: matchingVariant?.sku,
+      sizeLabel: size,
+      colorName: color,
+      quantity: qty,
+      customNote: options?.customNote?.trim() || undefined,
+    })
+      .then((res) => {
+        applyCartPayload(res);
+        pushToast({
+          title: 'Added to Cart',
+          description: `${product.name} (${size})`,
+          variant: 'gold',
+        });
+      })
+      .catch((err) => {
+        pushToast({
+          title: 'Unable to add item',
+          description: err instanceof Error ? err.message : 'Please try again',
+          variant: 'error',
+        });
+      });
+
+    return true;
   };
 
   const updateCartQuantity = (itemId: string, quantity: number) => {
@@ -197,112 +699,48 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       removeFromCart(itemId);
       return;
     }
-    setState((prev) => ({
-      ...prev,
-      cart: prev.cart.map((item) => (item.id === itemId ? { ...item, quantity } : item)),
-    }));
+    void apiPatch<BackendCartResponse>(`/api/v1/cart/items/${itemId}`, { quantity })
+      .then(applyCartPayload)
+      .catch(() => {});
   };
 
   const removeFromCart = (itemId: string) => {
-    setState((prev) => ({
-      ...prev,
-      cart: prev.cart.filter((item) => item.id !== itemId),
-    }));
+    void apiDelete<BackendCartResponse>(`/api/v1/cart/items/${itemId}`)
+      .then(applyCartPayload)
+      .catch(() => {});
   };
 
   const saveItemForLater = (itemId: string) => {
-    setState((prev) => {
-      const target = prev.cart.find((c) => c.id === itemId);
-      if (!target) return prev;
-      const alreadySaved = prev.savedForLater.some((s) => s.id === target.id);
-      return {
-        ...prev,
-        cart: prev.cart.filter((c) => c.id !== itemId),
-        savedForLater: alreadySaved
-          ? prev.savedForLater
-          : [
-              ...prev.savedForLater,
-              {
-                id: target.id,
-                product: target.product,
-                selectedSize: target.selectedSize,
-                selectedColor: target.selectedColor,
-                customNote: target.customNote,
-              },
-            ],
-      };
-    });
-    pushToast({ title: 'Saved for later' });
+    void apiPatch<BackendCartResponse>(`/api/v1/cart/items/${itemId}`, { savedForLater: true })
+      .then((res) => {
+        applyCartPayload(res);
+        pushToast({ title: 'Saved for later' });
+      })
+      .catch(() => {});
   };
 
   const moveSavedToCart = (savedId: string) => {
-    const target = state.savedForLater.find((s) => s.id === savedId);
-    if (!target) return;
-    setState((prev) => ({
-      ...prev,
-      savedForLater: prev.savedForLater.filter((s) => s.id !== savedId),
-    }));
-    addToCart(target.product, {
-      size: target.selectedSize,
-      color: target.selectedColor,
-      customNote: target.customNote,
-      quantity: 1,
-    });
+    void apiPatch<BackendCartResponse>(`/api/v1/cart/items/${savedId}`, { savedForLater: false })
+      .then(applyCartPayload)
+      .catch(() => {});
   };
 
   const removeSavedItem = (savedId: string) => {
-    setState((prev) => ({
-      ...prev,
-      savedForLater: prev.savedForLater.filter((s) => s.id !== savedId),
-    }));
+    removeFromCart(savedId);
   };
 
   const clearCart = () => {
-    setState((prev) => ({ ...prev, cart: [] }));
+    void apiDelete<BackendCartResponse>('/api/v1/cart').then(applyCartPayload).catch(() => {});
   };
 
-  const cartSummary = useMemo<CartSummary>(() => {
-    const freeDeliveryThreshold = 999;
-    const subtotalOriginal = state.cart.reduce(
-      (sum, item) => sum + item.product.originalPrice * item.quantity,
-      0
-    );
-    const subtotalDiscounted = state.cart.reduce(
-      (sum, item) => sum + item.product.price * item.quantity,
-      0
-    );
-    const totalDiscount = Math.max(0, subtotalOriginal - subtotalDiscounted);
-    const deliveryFee =
-      subtotalDiscounted === 0 || subtotalDiscounted >= freeDeliveryThreshold ? 0 : 79;
-    const grandTotal = subtotalDiscounted + deliveryFee;
-    const itemCount = state.cart.reduce((sum, item) => sum + item.quantity, 0);
-
-    return {
-      subtotalOriginal,
-      subtotalDiscounted,
-      totalDiscount,
-      deliveryFee,
-      freeDeliveryThreshold,
-      grandTotal,
-      itemCount,
-    };
-  }, [state.cart]);
-
-  const wishlistIds = useMemo(
-    () => state.wishlistItems.map((p) => p.id),
-    [state.wishlistItems]
-  );
-
+  const wishlistIds = useMemo(() => wishlistItems.map((p) => p.id), [wishlistItems]);
   const isWishlisted = (productId: string) => wishlistIds.includes(productId);
 
   const toggleWishlist = (product: Product) => {
-    const exists = wishlistIds.includes(product.id);
-    setState((prev) => ({
-      ...prev,
-      wishlistItems: exists
-        ? prev.wishlistItems.filter((item) => item.id !== product.id)
-        : [product, ...prev.wishlistItems],
-    }));
+    const exists = wishlistItems.some((item) => item.id === product.id);
+    setWishlistItems((prev) =>
+      exists ? prev.filter((item) => item.id !== product.id) : [product, ...prev]
+    );
     pushToast({
       title: exists ? 'Removed from Wishlist' : 'Saved to Wishlist',
       description: product.name,
@@ -313,118 +751,125 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const addRecentSearch = (term: string) => {
     const clean = term.trim();
     if (!clean) return;
-    setState((prev) => ({
-      ...prev,
-      recentSearches: [
-        clean,
-        ...prev.recentSearches.filter((s) => s.toLowerCase() !== clean.toLowerCase()),
-      ].slice(0, 6),
-    }));
+    setRecentSearches((prev) => [clean, ...prev.filter((t) => t !== clean)].slice(0, 6));
   };
 
-  const clearRecentSearches = () => {
-    setState((prev) => ({ ...prev, recentSearches: [] }));
-  };
+  const clearRecentSearches = () => setRecentSearches([]);
 
   const recordProductView = (product: Product) => {
-    setState((prev) => ({
-      ...prev,
-      recentlyViewedItems: [
-        product,
-        ...prev.recentlyViewedItems.filter((item) => item.id !== product.id),
-      ].slice(0, 10),
-    }));
+    setRecentlyViewedItems((prev) =>
+      [product, ...prev.filter((item) => item.id !== product.id)].slice(0, 10)
+    );
   };
 
   const recentlyViewedIds = useMemo(
-    () => state.recentlyViewedItems.map((p) => p.id),
-    [state.recentlyViewedItems]
+    () => recentlyViewedItems.map((p) => p.id),
+    [recentlyViewedItems]
   );
 
-  const loginDemo = () => {
-    setState((prev) => ({ ...prev, isAuthenticated: true }));
-    pushToast({ title: 'Signed in as Aarav Mehta', variant: 'gold' });
-  };
-
-  const logoutDemo = () => {
-    setState((prev) => ({ ...prev, isAuthenticated: false }));
-    pushToast({ title: 'Signed out successfully' });
-  };
-
-  const updateProfile = (updates: Partial<UserProfile>) => {
-    setState((prev) => ({ ...prev, user: { ...prev.user, ...updates } }));
+  const updateProfile = async (updates: Partial<UserProfile>) => {
+    await apiPatch('/api/v1/auth/me', {
+      fullName: updates.name,
+      phone: updates.phone,
+      email: updates.email,
+    });
+    setUser((prev) => ({ ...prev, ...updates }));
     pushToast({ title: 'Profile updated', variant: 'gold' });
   };
 
-  const addAddress = (addr: Omit<Address, 'id'>): Address => {
-    const newAddr: Address = {
-      ...addr,
-      id: `addr-${Date.now()}`,
-    };
-    setState((prev) => ({
-      ...prev,
-      addresses: addr.isDefault
-        ? [newAddr, ...prev.addresses.map((a) => ({ ...a, isDefault: false }))]
-        : [...prev.addresses, newAddr],
-    }));
+  const addAddress = async (addr: Omit<Address, 'id'>): Promise<Address> => {
+    const res = await apiPost<{ address: Address }>('/api/v1/addresses', addr);
+    setAddresses((prev) =>
+      addr.isDefault
+        ? [res.address, ...prev.map((a) => ({ ...a, isDefault: false }))]
+        : [res.address, ...prev]
+    );
     pushToast({ title: 'Delivery address saved', variant: 'gold' });
-    return newAddr;
+    return res.address;
   };
 
-  const removeAddress = (id: string) => {
-    setState((prev) => ({
-      ...prev,
-      addresses: prev.addresses.filter((a) => a.id !== id),
-    }));
+  const removeAddress = async (id: string) => {
+    await apiDelete(`/api/v1/addresses/${id}`);
+    setAddresses((prev) => prev.filter((a) => a.id !== id));
+    pushToast({ title: 'Address removed' });
   };
 
-  const setDefaultAddress = (id: string) => {
-    setState((prev) => ({
-      ...prev,
-      addresses: prev.addresses.map((a) => ({ ...a, isDefault: a.id === id })),
-    }));
+  const setDefaultAddress = async (id: string) => {
+    await apiPost(`/api/v1/addresses/${id}/default`);
+    setAddresses((prev) => prev.map((a) => ({ ...a, isDefault: a.id === id })));
   };
 
-  const placeMockOrder: StoreContextValue['placeMockOrder'] = ({
-    address,
-    paymentMethod,
-  }) => {
-    const randomDigits = Math.floor(100000 + Math.random() * 899999);
-    const newOrder: Order = {
-      id: `#PZ${randomDigits}`,
-      createdAt: '04 Dec 2026',
-      estimatedDelivery: '09 Dec 2026',
-      status: 'Order Placed',
-      items: [...state.cart],
-      address,
+  const placeOrder: StoreContextValue['placeOrder'] = async ({ address, paymentMethod }) => {
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+      address.id
+    );
+    const created = await apiPost<{ order: BackendOrderPayload }>('/api/v1/orders', {
       paymentMethod,
-      subtotalOriginal: cartSummary.subtotalOriginal,
-      discount: cartSummary.totalDiscount,
-      deliveryFee: cartSummary.deliveryFee,
-      totalAmount: cartSummary.grandTotal,
-      timeline: [
-        { label: 'Order Placed', date: 'Just now', completed: true, current: true },
-        { label: '3D Printing in Progress', date: 'Scheduled today', completed: false },
-        { label: 'Quality Inspection', date: 'Pending', completed: false },
-        { label: 'Shipped', date: 'Pending', completed: false },
-        { label: 'Delivered', date: 'Est. 09 Dec', completed: false },
-      ],
-    };
+      ...(isUuid
+        ? { addressId: address.id }
+        : {
+            shippingAddress: {
+              fullName: address.fullName,
+              phone: address.phone,
+              street: address.street,
+              landmark: address.landmark,
+              city: address.city,
+              state: address.state,
+              pinCode: address.pinCode,
+              label: address.label,
+            },
+          }),
+    });
 
-    setState((prev) => ({
-      ...prev,
-      orders: [newOrder, ...prev.orders],
-      cart: [],
-    }));
+    let finalized = created.order;
+    if (paymentMethod !== 'COD') {
+      const paid = await apiPost<{ order: BackendOrderPayload }>(
+        `/api/v1/orders/${encodeURIComponent(created.order.id)}/payment/confirm`,
+        { provider: 'razorpay' }
+      );
+      finalized = paid.order;
+    }
 
-    return newOrder;
+    const mapped = mapBackendOrder(finalized);
+    setOrders((prev) => [mapped, ...prev]);
+    setCart([]);
+    setCartSummary({
+      subtotalOriginal: 0,
+      subtotalDiscounted: 0,
+      totalDiscount: 0,
+      deliveryFee: 0,
+      freeDeliveryThreshold: 999,
+      grandTotal: 0,
+      itemCount: 0,
+    });
+
+    void apiGet<{ items: UserNotification[] }>('/api/v1/notifications')
+      .then((n) => setNotifications(n.items))
+      .catch(() => {});
+
+    return mapped;
+  };
+
+  const unreadNotificationsCount = useMemo(
+    () => notifications.filter((n) => !n.isRead).length,
+    [notifications]
+  );
+
+  const markNotificationRead = async (id: string) => {
+    await apiPost(`/api/v1/notifications/${id}/read`);
+    setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, isRead: true } : n)));
+  };
+
+  const markAllNotificationsRead = async () => {
+    await apiPost('/api/v1/notifications/read-all');
+    setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
   };
 
   return (
     <StoreContext.Provider
       value={{
-        cart: state.cart,
-        savedForLater: state.savedForLater,
+        cart,
+        savedForLater,
         cartSummary,
         addToCart,
         updateCartQuantity,
@@ -434,27 +879,40 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         removeSavedItem,
         clearCart,
         wishlistIds,
-        wishlistProducts: state.wishlistItems,
+        wishlistProducts: wishlistItems,
         isWishlisted,
         toggleWishlist,
-        recentSearches: state.recentSearches,
+        recentSearches,
         addRecentSearch,
         clearRecentSearches,
         recentlyViewedIds,
-        recentlyViewedProducts: state.recentlyViewedItems,
+        recentlyViewedProducts: recentlyViewedItems,
         recordProductView,
-        user: state.user,
-        isAuthenticated: state.isAuthenticated,
-        loginDemo,
-        logoutDemo,
+        user,
+        isAuthenticated,
+        authLoading,
+        authModalOpen,
+        authModalReason,
+        openAuthModal,
+        closeAuthModal,
+        requestPhoneOtp,
+        verifyPhoneOtp,
+        loginWithPassword,
+        registerWithPassword,
+        logout,
         updateProfile,
-        addresses: state.addresses,
+        addresses,
         addAddress,
         removeAddress,
         setDefaultAddress,
         paymentMethods,
-        orders: state.orders,
-        placeMockOrder,
+        orders,
+        placeOrder,
+        notifications,
+        unreadNotificationsCount,
+        markNotificationRead,
+        markAllNotificationsRead,
+        enablePushNotifications,
         toasts,
         pushToast,
         dismissToast,

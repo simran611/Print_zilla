@@ -58,7 +58,7 @@ export const ProductDetails: React.FC<ProductDetailsProps> = ({ product }) => {
   };
 
   const handleBuyNow = () => {
-    addToCart(
+    const added = addToCart(
       activeVariant ? { ...product, price: displayPrice, originalPrice: displayOriginalPrice } : product,
       {
         size: selectedSize,
@@ -67,7 +67,9 @@ export const ProductDetails: React.FC<ProductDetailsProps> = ({ product }) => {
         quantity,
       }
     );
-    navigate('/checkout');
+    if (added) {
+      navigate('/checkout');
+    }
   };
 
   return (

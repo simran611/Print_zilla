@@ -160,17 +160,20 @@ function serializeProduct(p: ProductWithRelations) {
 function publishedWhereClause(): Prisma.ProductWhereInput {
   return {
     publishStatus: 'PUBLISHED',
+    deletedAt: null,
     OR: [
       { makerworldRefId: null },
       {
         images: {
           some: {
+            deletedAt: null,
             cacheStatus: 'CACHED',
             cachedStorageKey: { not: null },
             rightsStatus: { in: ['VERIFIED', 'STUDIO_CREATED', 'OWNER_APPROVED'] },
           },
         },
         makerworldRef: {
+          deletedAt: null,
           syncStatus: 'ACTIVE',
         },
       },
@@ -184,7 +187,7 @@ export async function registerCatalogRoutes(
 ) {
   app.get('/api/v1/categories', async () => {
     const categories = await prisma.category.findMany({
-      where: { isActive: true },
+      where: { isActive: true, deletedAt: null },
       orderBy: { displayOrder: 'asc' },
       include: {
         _count: {
@@ -212,7 +215,7 @@ export async function registerCatalogRoutes(
 
   app.get('/api/v1/home', async () => {
     const categories = await prisma.category.findMany({
-      where: { isActive: true },
+      where: { isActive: true, deletedAt: null },
       orderBy: { displayOrder: 'asc' },
       include: {
         _count: {

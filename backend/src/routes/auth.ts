@@ -1,36 +1,92 @@
+import crypto from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import type { PrismaClient } from '@prisma/client';
 import { z } from 'zod';
 import { AppError } from '../middleware/errorHandler.js';
+import { dispatchUserNotification, type VapidConfig } from '../services/notificationService.js';
+import { recordTamperAttempt, rejectTamperedPayloadFields } from '../services/securityGuard.js';
 import {
+  getOptionalAuthUser,
   hashPassword,
-  requireAuthUser,
-  signJwtToken,
+  hashSha256,
+  issueDeviceSession,
+  normalizePhone,
+  requireActiveSession,
+  timingSafeHashEquals,
   verifyPassword,
 } from '../utils/auth.js';
 
-const registerSchema = z.object({
-  email: z.string().trim().email().max(255),
-  password: z.string().min(8).max(128),
-  fullName: z.string().trim().min(2).max(160),
+const optionalAddressSchema = z.object({
+  label: z.string().trim().min(1).max(32).default('Home'),
+  fullName: z.string().trim().min(2).max(160).optional(),
   phone: z.string().trim().min(6).max(32).optional(),
+  street: z.string().trim().min(3).max(500),
+  landmark: z.string().trim().max(255).optional().nullable(),
+  city: z.string().trim().min(2).max(120),
+  state: z.string().trim().min(2).max(120),
+  pinCode: z.string().trim().min(4).max(16),
 });
 
-const loginSchema = z.object({
-  email: z.string().trim().email().max(255),
-  password: z.string().min(1).max(128),
+const otpRequestSchema = z.object({
+  phone: z.string().trim().min(8).max(32),
+  purpose: z.enum(['LOGIN', 'REGISTER']).default('LOGIN'),
 });
+
+const otpVerifySchema = z.object({
+  phone: z.string().trim().min(8).max(32),
+  otp: z.string().trim().length(6),
+  fullName: z.string().trim().min(2).max(160).optional(),
+  email: z.string().trim().email().max(255).optional(),
+  password: z.string().min(8).max(128).optional(),
+  address: optionalAddressSchema.optional().nullable(),
+  deviceId: z.string().trim().max(128).optional(),
+  deviceName: z.string().trim().max(160).optional(),
+});
+
+const registerSchema = z
+  .object({
+    email: z.string().trim().email().max(255).optional(),
+    phone: z.string().trim().min(8).max(32).optional(),
+    password: z.string().min(8).max(128),
+    fullName: z.string().trim().min(2).max(160),
+    address: optionalAddressSchema.optional().nullable(),
+    deviceId: z.string().trim().max(128).optional(),
+    deviceName: z.string().trim().max(160).optional(),
+  })
+  .refine((d) => Boolean(d.email || d.phone), {
+    message: 'Either email or phone number is required',
+  });
+
+const loginSchema = z
+  .object({
+    emailOrPhone: z.string().trim().min(3).max(255).optional(),
+    email: z.string().trim().email().max(255).optional(),
+    phone: z.string().trim().min(8).max(32).optional(),
+    password: z.string().min(1).max(128),
+    deviceId: z.string().trim().max(128).optional(),
+    deviceName: z.string().trim().max(160).optional(),
+  })
+  .refine((d) => Boolean(d.emailOrPhone || d.email || d.phone), {
+    message: 'Email or phone number is required',
+  });
 
 const updateProfileSchema = z.object({
   fullName: z.string().trim().min(2).max(160).optional(),
-  phone: z.string().trim().min(6).max(32).nullable().optional(),
+  phone: z.string().trim().min(8).max(32).optional(),
+  email: z.string().trim().email().max(255).optional(),
+});
+
+const tamperReportSchema = z.object({
+  reason: z.string().trim().min(3).max(500),
+  endpoint: z.string().trim().max(255).optional(),
 });
 
 function sanitizeUser(u: {
   id: string;
-  email: string;
+  email: string | null;
   fullName: string;
   phone: string | null;
+  phoneVerified: boolean;
   role: 'CUSTOMER' | 'ADMIN' | 'SUPER_ADMIN';
   tier: string;
   createdAt: Date;
@@ -40,82 +96,358 @@ function sanitizeUser(u: {
     email: u.email,
     fullName: u.fullName,
     phone: u.phone,
+    phoneVerified: u.phoneVerified,
     role: u.role,
     tier: u.tier,
     createdAt: u.createdAt.toISOString(),
   };
 }
 
+function assertLoginAllowed(user: {
+  permanentlyBanned: boolean;
+  blockedUntil: Date | null;
+  isActive: boolean;
+  deletedAt: Date | null;
+}) {
+  if (user.deletedAt) {
+    throw new AppError('Invalid credentials or account deleted', 401, 'INVALID_CREDENTIALS');
+  }
+  if (user.permanentlyBanned) {
+    throw new AppError(
+      'This account has been permanently blocked due to repeated tampering attempts.',
+      403,
+      'ACCOUNT_PERMANENTLY_BANNED'
+    );
+  }
+  if (user.blockedUntil && user.blockedUntil > new Date()) {
+    throw new AppError(
+      `Account is temporarily blocked for 30 days until ${user.blockedUntil.toISOString()} due to unauthorized tampering.`,
+      403,
+      'ACCOUNT_TEMPORARILY_BLOCKED',
+      { blockedUntil: user.blockedUntil.toISOString() }
+    );
+  }
+  if (!user.isActive) {
+    throw new AppError('Account is inactive', 403, 'ACCOUNT_INACTIVE');
+  }
+}
+
 export async function registerAuthRoutes(
   app: FastifyInstance,
   prisma: PrismaClient,
-  jwtSecret: string
+  options: {
+    jwtSecret: string;
+    nodeEnv?: string;
+    smsProvider?: string;
+    vapid?: VapidConfig;
+  }
 ) {
-  app.post('/api/v1/auth/register', async (request, reply) => {
-    const body = registerSchema.parse(request.body);
-    const normalizedEmail = body.email.toLowerCase();
+  const { jwtSecret, nodeEnv = 'development', smsProvider = 'console', vapid } = options;
 
-    const existing = await prisma.user.findUnique({
-      where: { email: normalizedEmail },
-      select: { id: true },
-    });
-    if (existing) {
-      throw new AppError(
-        'An account with this email already exists',
-        409,
-        'EMAIL_ALREADY_EXISTS'
-      );
-    }
+  app.post('/api/v1/auth/otp/request', async (request) => {
+    const body = otpRequestSchema.parse(request.body);
+    const phone = normalizePhone(body.phone);
+    const otp = String(crypto.randomInt(100_000, 1_000_000));
+    const expiresAt = new Date(Date.now() + 5 * 60 * 1000);
 
-    const user = await prisma.user.create({
+    await prisma.phoneOtp.create({
       data: {
-        email: normalizedEmail,
-        passwordHash: hashPassword(body.password),
-        fullName: body.fullName,
-        phone: body.phone ?? null,
-        role: 'CUSTOMER',
+        phone,
+        otpHash: hashSha256(otp),
+        purpose: body.purpose,
+        expiresAt,
       },
     });
 
-    const token = signJwtToken(
-      { userId: user.id, email: user.email, role: user.role },
-      jwtSecret
-    );
+    const existingUser = await prisma.user.findFirst({
+      where: { phone, deletedAt: null },
+      select: { id: true, fullName: true },
+    });
+
+    if (smsProvider === 'console') {
+      request.log.info({ phone, otpDelivery: 'console' }, `SMS OTP generated for ${phone}: ${otp}`);
+    }
+
+    return {
+      sent: true,
+      phone,
+      expiresInSeconds: 300,
+      isExistingUser: Boolean(existingUser),
+      ...(nodeEnv !== 'production' && smsProvider === 'console' ? { devOtp: otp } : {}),
+    };
+  });
+
+  app.post('/api/v1/auth/otp/verify', async (request, reply) => {
+    const body = otpVerifySchema.parse(request.body);
+    const phone = normalizePhone(body.phone);
+
+    const otpRecord = await prisma.phoneOtp.findFirst({
+      where: { phone, usedAt: null },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    if (!otpRecord || otpRecord.expiresAt < new Date()) {
+      throw new AppError('OTP has expired or was not requested', 400, 'OTP_EXPIRED');
+    }
+    if (otpRecord.attempts >= 5) {
+      throw new AppError('Too many invalid OTP attempts; request a new OTP', 429, 'OTP_LOCKED');
+    }
+    if (!timingSafeHashEquals(body.otp, otpRecord.otpHash)) {
+      await prisma.phoneOtp.update({
+        where: { id: otpRecord.id },
+        data: { attempts: { increment: 1 } },
+      });
+      throw new AppError('Invalid OTP code', 400, 'INVALID_OTP');
+    }
+
+    await prisma.phoneOtp.update({
+      where: { id: otpRecord.id },
+      data: { usedAt: new Date() },
+    });
+
+    let user = await prisma.user.findFirst({
+      where: { phone, deletedAt: null },
+    });
+
+    const isNewUser = !user;
+    if (!user) {
+      if (!body.fullName) {
+        throw new AppError(
+          'Full name is required to create your new Print Zilla account',
+          400,
+          'NAME_REQUIRED'
+        );
+      }
+      const normalizedEmail = body.email ? body.email.toLowerCase() : null;
+      if (normalizedEmail) {
+        const emailTaken = await prisma.user.findUnique({
+          where: { email: normalizedEmail },
+          select: { id: true },
+        });
+        if (emailTaken) {
+          throw new AppError('Email already registered to another account', 409, 'EMAIL_ALREADY_EXISTS');
+        }
+      }
+
+      const rawPassword = body.password || crypto.randomBytes(24).toString('hex');
+      user = await prisma.$transaction(async (tx) => {
+        const created = await tx.user.create({
+          data: {
+            fullName: body.fullName!,
+            phone,
+            phoneVerified: true,
+            email: normalizedEmail,
+            passwordHash: hashPassword(rawPassword),
+            role: 'CUSTOMER',
+          },
+        });
+
+        if (body.address) {
+          await tx.address.create({
+            data: {
+              userId: created.id,
+              label: body.address.label,
+              fullName: body.address.fullName ?? body.fullName!,
+              phone: body.address.phone ? normalizePhone(body.address.phone) : phone,
+              street: body.address.street,
+              landmark: body.address.landmark ?? null,
+              city: body.address.city,
+              state: body.address.state,
+              pinCode: body.address.pinCode,
+              isDefault: true,
+            },
+          });
+        }
+
+        return created;
+      });
+
+      await dispatchUserNotification({
+        prisma,
+        userId: user.id,
+        title: 'Welcome to Print Zilla!',
+        body: 'Your account is active on this device for 6 months without re-login.',
+        type: 'ACCOUNT_WELCOME',
+        linkUrl: '/shop',
+        vapid,
+      });
+    } else {
+      assertLoginAllowed(user);
+      if (!user.phoneVerified) {
+        user = await prisma.user.update({
+          where: { id: user.id },
+          data: { phoneVerified: true },
+        });
+      }
+    }
+
+    const session = await issueDeviceSession({
+      prisma,
+      user,
+      jwtSecret,
+      deviceId: body.deviceId,
+      deviceName: body.deviceName,
+    });
+
+    const addresses = await prisma.address.findMany({
+      where: { userId: user.id, deletedAt: null },
+      orderBy: [{ isDefault: 'desc' }, { createdAt: 'desc' }],
+    });
+
+    return reply.status(isNewUser ? 201 : 200).send({
+      token: session.token,
+      sessionExpiresAt: session.expiresAt.toISOString(),
+      user: sanitizeUser(user),
+      addresses,
+    });
+  });
+
+  app.post('/api/v1/auth/register', async (request, reply) => {
+    await rejectTamperedPayloadFields({
+      prisma,
+      ipAddress: request.ip,
+      endpoint: '/api/v1/auth/register',
+      body: request.body,
+      forbiddenFields: ['role', 'tier', 'permanentlyBanned', 'blockedUntil', 'tamperStrikeCount'],
+    });
+
+    const body = registerSchema.parse(request.body);
+    const normalizedEmail = body.email ? body.email.toLowerCase() : null;
+    const normalizedPhone = body.phone ? normalizePhone(body.phone) : null;
+
+    if (normalizedEmail) {
+      const existingEmail = await prisma.user.findUnique({
+        where: { email: normalizedEmail },
+        select: { id: true },
+      });
+      if (existingEmail) {
+        throw new AppError('An account with this email already exists', 409, 'EMAIL_ALREADY_EXISTS');
+      }
+    }
+    if (normalizedPhone) {
+      const existingPhone = await prisma.user.findUnique({
+        where: { phone: normalizedPhone },
+        select: { id: true },
+      });
+      if (existingPhone) {
+        throw new AppError('An account with this phone number already exists', 409, 'PHONE_ALREADY_EXISTS');
+      }
+    }
+
+    const user = await prisma.$transaction(async (tx) => {
+      const created = await tx.user.create({
+        data: {
+          email: normalizedEmail,
+          phone: normalizedPhone,
+          phoneVerified: false,
+          passwordHash: hashPassword(body.password),
+          fullName: body.fullName,
+          role: 'CUSTOMER',
+        },
+      });
+
+      if (body.address) {
+        await tx.address.create({
+          data: {
+            userId: created.id,
+            label: body.address.label,
+            fullName: body.address.fullName ?? body.fullName,
+            phone: body.address.phone
+              ? normalizePhone(body.address.phone)
+              : normalizedPhone ?? '0000000000',
+            street: body.address.street,
+            landmark: body.address.landmark ?? null,
+            city: body.address.city,
+            state: body.address.state,
+            pinCode: body.address.pinCode,
+            isDefault: true,
+          },
+        });
+      }
+
+      return created;
+    });
+
+    const session = await issueDeviceSession({
+      prisma,
+      user,
+      jwtSecret,
+      deviceId: body.deviceId,
+      deviceName: body.deviceName,
+    });
+
+    const addresses = await prisma.address.findMany({
+      where: { userId: user.id, deletedAt: null },
+      orderBy: [{ isDefault: 'desc' }, { createdAt: 'desc' }],
+    });
 
     return reply.status(201).send({
-      token,
+      token: session.token,
+      sessionExpiresAt: session.expiresAt.toISOString(),
       user: sanitizeUser(user),
+      addresses,
     });
   });
 
   app.post('/api/v1/auth/login', async (request) => {
     const body = loginSchema.parse(request.body);
-    const normalizedEmail = body.email.toLowerCase();
+    const identifier = (body.emailOrPhone ?? body.email ?? body.phone ?? '').trim();
 
-    const user = await prisma.user.findUnique({
-      where: { email: normalizedEmail },
+    const user = await prisma.user.findFirst({
+      where: {
+        deletedAt: null,
+        OR: [
+          { email: identifier.toLowerCase() },
+          { phone: normalizePhone(identifier) },
+        ],
+      },
     });
-    if (!user || !user.isActive || !verifyPassword(body.password, user.passwordHash)) {
-      throw new AppError('Invalid email or password', 401, 'INVALID_CREDENTIALS');
+
+    if (!user || !verifyPassword(body.password, user.passwordHash)) {
+      throw new AppError('Invalid credentials', 401, 'INVALID_CREDENTIALS');
     }
 
-    const token = signJwtToken(
-      { userId: user.id, email: user.email, role: user.role },
-      jwtSecret
-    );
+    assertLoginAllowed(user);
+
+    const session = await issueDeviceSession({
+      prisma,
+      user,
+      jwtSecret,
+      deviceId: body.deviceId,
+      deviceName: body.deviceName,
+    });
+
+    const addresses = await prisma.address.findMany({
+      where: { userId: user.id, deletedAt: null },
+      orderBy: [{ isDefault: 'desc' }, { createdAt: 'desc' }],
+    });
 
     return {
-      token,
+      token: session.token,
+      sessionExpiresAt: session.expiresAt.toISOString(),
       user: sanitizeUser(user),
+      addresses,
     };
   });
 
+  app.post('/api/v1/auth/logout', async (request) => {
+    const auth = getOptionalAuthUser(request, jwtSecret);
+    if (auth?.sessionId) {
+      await prisma.userSession.updateMany({
+        where: { id: auth.sessionId, userId: auth.userId, revokedAt: null },
+        data: { revokedAt: new Date() },
+      });
+    }
+    return { loggedOut: true };
+  });
+
   app.get('/api/v1/auth/me', async (request) => {
-    const auth = requireAuthUser(request, jwtSecret);
-    const user = await prisma.user.findUnique({
-      where: { id: auth.userId },
+    const auth = await requireActiveSession(request, prisma, jwtSecret);
+    const user = await prisma.user.findFirst({
+      where: { id: auth.userId, deletedAt: null },
       include: {
         addresses: {
+          where: { deletedAt: null },
           orderBy: [{ isDefault: 'desc' }, { createdAt: 'desc' }],
         },
       },
@@ -131,19 +463,72 @@ export async function registerAuthRoutes(
   });
 
   app.patch('/api/v1/auth/me', async (request) => {
-    const auth = requireAuthUser(request, jwtSecret);
-    const body = updateProfileSchema.parse(request.body);
+    const auth = await requireActiveSession(request, prisma, jwtSecret);
+    await rejectTamperedPayloadFields({
+      prisma,
+      userId: auth.userId,
+      ipAddress: request.ip,
+      endpoint: '/api/v1/auth/me',
+      body: request.body,
+      forbiddenFields: [
+        'role',
+        'tier',
+        'permanentlyBanned',
+        'blockedUntil',
+        'tamperStrikeCount',
+        'isActive',
+        'passwordHash',
+      ],
+    });
 
+    const body = updateProfileSchema.parse(request.body);
     const updated = await prisma.user.update({
       where: { id: auth.userId },
       data: {
         ...(body.fullName !== undefined ? { fullName: body.fullName } : {}),
-        ...(body.phone !== undefined ? { phone: body.phone } : {}),
+        ...(body.phone !== undefined ? { phone: normalizePhone(body.phone) } : {}),
+        ...(body.email !== undefined ? { email: body.email.toLowerCase() } : {}),
       },
     });
 
     return {
       user: sanitizeUser(updated),
     };
+  });
+
+  // Soft delete current user account (never hard deletes)
+  app.delete('/api/v1/auth/me', async (request) => {
+    const auth = await requireActiveSession(request, prisma, jwtSecret);
+    const now = new Date();
+
+    await prisma.$transaction(async (tx) => {
+      await tx.user.update({
+        where: { id: auth.userId },
+        data: { deletedAt: now, isActive: false },
+      });
+      await tx.userSession.updateMany({
+        where: { userId: auth.userId, revokedAt: null },
+        data: { revokedAt: now },
+      });
+      await tx.address.updateMany({
+        where: { userId: auth.userId, deletedAt: null },
+        data: { deletedAt: now, isDefault: false },
+      });
+    });
+
+    return { softDeleted: true, deletedAt: now.toISOString() };
+  });
+
+  // Security endpoint to enforce 1st-strike 30-day block / 2nd-strike permanent ban on tamper
+  app.post('/api/v1/security/tamper-report', async (request) => {
+    const auth = getOptionalAuthUser(request, jwtSecret);
+    const body = tamperReportSchema.parse(request.body);
+    await recordTamperAttempt({
+      prisma,
+      userId: auth?.userId ?? null,
+      ipAddress: request.ip,
+      endpoint: body.endpoint ?? 'client-integrity',
+      reason: body.reason,
+    });
   });
 }

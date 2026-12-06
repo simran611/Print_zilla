@@ -35,7 +35,7 @@ const SIZES = [
 ];
 
 export const CustomPrintPage: React.FC = () => {
-  const { pushToast } = useStore();
+  const { pushToast, isAuthenticated, openAuthModal } = useStore();
   const [fileName, setFileName] = useState<string>('custom-sculpture-v2.stl');
   const [fileSize, setFileSize] = useState<string>('14.8 MB');
   const [fileDataBase64, setFileDataBase64] = useState<string | undefined>(undefined);
@@ -71,6 +71,10 @@ export const CustomPrintPage: React.FC = () => {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!isAuthenticated) {
+      openAuthModal('Please log in to submit a custom 3D print request.');
+      return;
+    }
     setSubmitting(true);
     try {
       const res = await apiPost<{ quote: { quoteNumber: string } }>(
@@ -229,11 +233,10 @@ export const CustomPrintPage: React.FC = () => {
                         key={mat.id}
                         type="button"
                         onClick={() => setMaterialId(mat.id)}
-                        className={`p-3.5 rounded-xl border text-left transition cursor-pointer ${
-                          active
+                        className={`p-3.5 rounded-xl border text-left transition cursor-pointer ${active
                             ? 'border-[#C69A3B] bg-[#FAF3DE]/40 ring-1 ring-[#C69A3B]'
                             : 'border-[#E6E2D8] hover:border-zinc-400'
-                        }`}
+                          }`}
                       >
                         <p className="text-sm font-bold text-[#111111]">{mat.name}</p>
                         <p className="text-xs text-zinc-500 mt-1">{mat.desc}</p>
@@ -252,11 +255,10 @@ export const CustomPrintPage: React.FC = () => {
                         key={c.name}
                         type="button"
                         onClick={() => setColorName(c.name)}
-                        className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-semibold border cursor-pointer ${
-                          colorName === c.name
+                        className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-semibold border cursor-pointer ${colorName === c.name
                             ? 'border-[#C69A3B] bg-[#FAF3DE]/50 text-[#111111]'
                             : 'border-[#E6E2D8] text-zinc-700'
-                        }`}
+                          }`}
                       >
                         <span
                           className="w-3.5 h-3.5 rounded-full border border-zinc-300"
@@ -286,11 +288,10 @@ export const CustomPrintPage: React.FC = () => {
                       key={sz.id}
                       type="button"
                       onClick={() => setSizeId(sz.id)}
-                      className={`p-3 rounded-xl border text-left flex items-center justify-between cursor-pointer ${
-                        sizeId === sz.id
+                      className={`p-3 rounded-xl border text-left flex items-center justify-between cursor-pointer ${sizeId === sz.id
                           ? 'border-[#C69A3B] bg-[#111111] text-[#EAD28B]'
                           : 'border-[#E6E2D8] text-[#111111]'
-                      }`}
+                        }`}
                     >
                       <span className="text-xs sm:text-sm font-bold">{sz.label}</span>
                       <span className="text-xs opacity-80">from {formatINR(sz.base)}</span>
