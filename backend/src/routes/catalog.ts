@@ -470,6 +470,20 @@ const FLAT_ACCESSORY_KEYWORDS = [
   'lithophane',
 ];
 
+function resolveSourceTier(
+  p: ProductWithRelations
+): 'makerworld' | 'printables' | 'other' {
+  const src = p.makerworldRef?.providerSource?.toLowerCase() ?? '';
+  const url = p.makerworldRef?.makerworldUrl?.toLowerCase() ?? '';
+  if (src === 'fetchlayer' || src === 'apish' || url.includes('makerworld.com')) {
+    return 'makerworld';
+  }
+  if (src === 'printables' || url.includes('printables.com')) {
+    return 'printables';
+  }
+  return 'other';
+}
+
 function scoreCollectorFigureQuality(
   p: ProductWithRelations,
   searchedTermLower?: string
@@ -479,6 +493,14 @@ function scoreCollectorFigureQuality(
   const combined = `${nameLower} ${tagsLower.join(' ')}`;
 
   let score = 0;
+
+  // Source tier preference: MakerWorld on top, Printables in between, other sources after
+  const sourceTier = resolveSourceTier(p);
+  if (sourceTier === 'makerworld') {
+    score += 260;
+  } else if (sourceTier === 'printables') {
+    score += 110;
+  }
 
   if (
     nameLower.includes('in one piece') ||
@@ -491,18 +513,25 @@ function scoreCollectorFigureQuality(
     score -= 600;
   }
 
-  const isCollectorFigure = COLLECTOR_FIGURE_KEYWORDS.some((kw) => combined.includes(kw));
-  if (isCollectorFigure) {
-    score += 320;
-  }
+  const applyFigurePreference =
+    Boolean(searchedTermLower) ||
+    p.category.slug === 'anime-figures' ||
+    p.category.slug === 'figurines';
 
-  const explicitlySearchedAccessory = searchedTermLower
-    ? FLAT_ACCESSORY_KEYWORDS.some((kw) => searchedTermLower.includes(kw))
-    : false;
+  if (applyFigurePreference) {
+    const isCollectorFigure = COLLECTOR_FIGURE_KEYWORDS.some((kw) => combined.includes(kw));
+    if (isCollectorFigure) {
+      score += 320;
+    }
 
-  if (!explicitlySearchedAccessory && !isCollectorFigure) {
-    if (FLAT_ACCESSORY_KEYWORDS.some((kw) => combined.includes(kw))) {
-      score -= 260;
+    const explicitlySearchedAccessory = searchedTermLower
+      ? FLAT_ACCESSORY_KEYWORDS.some((kw) => searchedTermLower.includes(kw))
+      : false;
+
+    if (!explicitlySearchedAccessory && !isCollectorFigure) {
+      if (FLAT_ACCESSORY_KEYWORDS.some((kw) => combined.includes(kw))) {
+        score -= 260;
+      }
     }
   }
 
@@ -989,21 +1018,39 @@ export async function registerCatalogRoutes(
         break;
     }
 
-    const useCollectorBrowseRank = Boolean(
-      !searchContext &&
-        (query.category === 'anime-figures' || query.category === 'figurines') &&
-        query.sort === 'popular'
-    );
-    const useRelevanceSort = Boolean(
-      (searchContext || useCollectorBrowseRank) && query.sort === 'popular'
-    );
+    const usePrioritizedPopular = query.sort === 'popular';
     const skip = (query.page - 1) * query.limit;
 
     const loadProductsPage = async () => {
-      if (useRelevanceSort) {
+      if (usePrioritizedPopular && skip + query.limit <= 240) {
         const poolTake = Math.min(240, Math.max(96, query.page * query.limit * 2));
-        const [count, pool] = await Promise.all([
+        const makerworldWhere: Prisma.ProductWhereInput = {
+          AND: [
+            where,
+            {
+              makerworldRef: {
+                OR: [
+                  { providerSource: { in: ['fetchlayer', 'apish'] } },
+                  { makerworldUrl: { contains: 'makerworld.com', mode: 'insensitive' } },
+                ],
+              },
+            },
+          ],
+        };
+
+        const [count, makerworldPool, generalPool] = await Promise.all([
           prisma.product.count({ where }),
+          prisma.product.findMany({
+            where: makerworldWhere,
+            orderBy,
+            take: Math.min(120, poolTake),
+            include: {
+              category: true,
+              images: true,
+              variants: true,
+              makerworldRef: true,
+            },
+          }),
           prisma.product.findMany({
             where,
             orderBy,
@@ -1016,7 +1063,13 @@ export async function registerCatalogRoutes(
             },
           }),
         ]);
-        const ranked = [...pool].sort((a, b) =>
+
+        const deduped = new Map<string, ProductWithRelations>();
+        for (const item of [...makerworldPool, ...generalPool]) {
+          deduped.set(item.id, item);
+        }
+
+        const ranked = [...deduped.values()].sort((a, b) =>
           searchContext
             ? scoreSearchResult(b, searchContext) - scoreSearchResult(a, searchContext)
             : scoreCollectorFigureQuality(b) - scoreCollectorFigureQuality(a)

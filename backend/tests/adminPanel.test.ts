@@ -408,4 +408,114 @@ describe('Admin Panel APIs, STL Print-File Download & Multi-Site Sync', () => {
     expect(body.items[0].name).toBe('Tanjiro Kamado Bust - Demon Slayer Collector Statue');
     await app.close();
   });
+
+  it('orders MakerWorld models on top, Printables in between, and other sources below on popular sort', async () => {
+    const baseProduct = {
+      shortDescription: '3D print',
+      description: 'Model',
+      mrpPaise: 90_000,
+      sellingPricePaise: 70_000,
+      discountPercent: 20,
+      ratingAvg: 4.8,
+      reviewCount: 4,
+      compatibleMaterials: ['PLA+'],
+      baseMaterial: 'PLA+',
+      isFunctionalFit: false,
+      isFeaturedTrending: false,
+      isBestseller: false,
+      isNewArrival: false,
+      isCustomizable: false,
+      customizationHint: null,
+      sourceProfileTitle: null,
+      images: [{ sourceUrl: 'https://example.com/1.jpg', cdnUrl: null, cacheStatus: 'REMOTE', isPrimary: true }],
+      variants: [],
+      createdAt: new Date(),
+      category: { id: 'cat-lamp', slug: 'lamps-lighting', name: 'Lamps & Lighting' },
+      tags: ['lamp'],
+    };
+
+    const mwItem = {
+      ...baseProduct,
+      id: 'prod-mw',
+      slug: 'mw-voronoi-lamp',
+      name: 'MakerWorld Voronoi Lamp',
+      externalPrintsCount: 150,
+      makerworldRef: {
+        providerSource: 'fetchlayer',
+        creatorName: 'MWCreator',
+        creatorUrl: null,
+        designTitle: 'MakerWorld Voronoi Lamp',
+        makerworldUrl: 'https://makerworld.com/en/models/100',
+        licenseType: 'CC BY 4.0',
+        canonicalLicenseName: null,
+        licenseDeedUrl: null,
+      },
+    };
+    const prItem = {
+      ...baseProduct,
+      id: 'prod-pr',
+      slug: 'pr-voronoi-lamp',
+      name: 'Printables Voronoi Lamp',
+      externalPrintsCount: 5_000,
+      makerworldRef: {
+        providerSource: 'printables',
+        creatorName: 'PRCreator',
+        creatorUrl: null,
+        designTitle: 'Printables Voronoi Lamp',
+        makerworldUrl: 'https://www.printables.com/model/200',
+        licenseType: 'CC BY 4.0',
+        canonicalLicenseName: null,
+        licenseDeedUrl: null,
+      },
+    };
+    const skItem = {
+      ...baseProduct,
+      id: 'prod-sk',
+      slug: 'sk-voronoi-lamp',
+      name: 'Sketchfab Voronoi Lamp',
+      externalPrintsCount: 9_000,
+      makerworldRef: {
+        providerSource: 'sketchfab',
+        creatorName: 'SKCreator',
+        creatorUrl: null,
+        designTitle: 'Sketchfab Voronoi Lamp',
+        makerworldUrl: 'https://sketchfab.com/3d-models/300',
+        licenseType: 'CC BY 4.0',
+        canonicalLicenseName: null,
+        licenseDeedUrl: null,
+      },
+    };
+
+    const findManyMock = vi
+      .fn()
+      .mockResolvedValueOnce([mwItem])
+      .mockResolvedValueOnce([skItem, prItem, mwItem]);
+
+    const mockPrisma = {
+      product: {
+        count: vi.fn().mockResolvedValue(3),
+        findMany: findManyMock,
+      },
+    } as unknown as PrismaClient;
+
+    const { app } = await buildApp({
+      env: testEnv,
+      prisma: mockPrisma,
+      redis: createMockRedis(),
+      logger: false,
+    });
+
+    const res = await app.inject({
+      method: 'GET',
+      url: '/api/v1/products?category=lamps-lighting&sort=popular',
+    });
+    expect(res.statusCode).toBe(200);
+    const names = res.json().items.map((x: { name: string }) => x.name);
+    expect(names).toEqual([
+      'MakerWorld Voronoi Lamp',
+      'Printables Voronoi Lamp',
+      'Sketchfab Voronoi Lamp',
+    ]);
+    await app.close();
+  });
 });
