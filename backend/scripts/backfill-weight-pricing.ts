@@ -11,6 +11,7 @@ async function main() {
   const env = loadEnv();
   const prisma = getPrismaClient(env.DATABASE_URL);
   const fetchRemoteDetails = process.argv.includes('--fetch-details');
+  const skipConverted = process.argv.includes('--skip-converted');
   const maxRemoteFetches = Number(
     process.argv.find((a) => a.startsWith('--max-remote='))?.split('=')[1] ?? '60'
   );
@@ -33,16 +34,29 @@ async function main() {
     where: { deletedAt: null },
     include: {
       product: {
-        include: { category: true },
+        include: {
+          category: true,
+          variants: { select: { sku: true, sellingPricePaise: true }, take: 3 },
+        },
       },
     },
   });
 
   let remoteFetched = 0;
   let updatedProducts = 0;
+  let skippedProducts = 0;
 
   for (const mw of models) {
     if (!mw.product || mw.product.deletedAt) continue;
+
+    if (
+      skipConverted &&
+      mw.product.variants.some((v) => /-W\d+G-/.test(v.sku)) &&
+      mw.product.sellingPricePaise % 500 === 0
+    ) {
+      skippedProducts++;
+      continue;
+    }
 
     let specs = extractSpecsFromStoredRawPayload(mw.rawPayload, [
       mw.designTitle,
@@ -146,6 +160,7 @@ async function main() {
     JSON.stringify({
       totalModels: models.length,
       updatedProducts,
+      skippedProducts,
       remoteFetched,
     })
   );

@@ -1,4 +1,4 @@
-import type { PrismaClient, PricingRule } from '@prisma/client';
+import type { Prisma, PrismaClient, PricingRule } from '@prisma/client';
 import { calculateWeightBasedPricePaise } from './pricingEngine.js';
 import {
   type EvaluatedProfile,
@@ -43,6 +43,7 @@ export function buildWeightOptionTiers(baseWeightGrams: number): number[] {
 /**
  * Creates/updates customer-selectable ProductVariant rows backed by real MakerWorld weights
  * and scaled weight tiers (e.g., 50g, 60g, 73g), priced at ₹5/gram.
+ * Uses batched deleteMany + createMany for low-latency cloud Postgres updates.
  */
 export async function syncProductVariants(params: {
   prisma: PrismaClient;
@@ -69,14 +70,6 @@ export async function syncProductVariants(params: {
     isFunctionalFit,
   } = params;
 
-  await prisma.productVariant.deleteMany({
-    where: {
-      productId,
-      cartItems: { none: {} },
-      orderItems: { none: {} },
-    },
-  });
-
   const resolvedBaseGrams =
     typeof baseWeightGrams === 'number' && Number.isFinite(baseWeightGrams) && baseWeightGrams > 0
       ? Math.max(5, Math.round(baseWeightGrams))
@@ -92,7 +85,6 @@ export async function syncProductVariants(params: {
     }
   >();
 
-  // First record genuine MakerWorld profile weights
   for (const evaluated of validCustomerProfiles.slice(0, 5)) {
     const p = evaluated.profile;
     if (isFunctionalFit && evaluated.classification === 'SCALE_VARIANT') {
@@ -109,7 +101,6 @@ export async function syncProductVariants(params: {
     });
   }
 
-  // Ensure crisp selectable weight options around the base weight (e.g. 50g, 60g, 73g, ...)
   for (const tierGrams of buildWeightOptionTiers(resolvedBaseGrams)) {
     if (!tierMap.has(tierGrams)) {
       tierMap.set(tierGrams, {
@@ -131,7 +122,7 @@ export async function syncProductVariants(params: {
     .slice(0, 6);
 
   const createdSkus = new Set<string>();
-  let variantCount = 0;
+  const variantRows: Prisma.ProductVariantCreateManyInput[] = [];
 
   for (const tier of orderedTiers) {
     const label = `${tier.grams}g`;
@@ -146,38 +137,39 @@ export async function syncProductVariants(params: {
       if (createdSkus.has(sku)) continue;
       createdSkus.add(sku);
 
-      await prisma.productVariant.upsert({
-        where: { sku },
-        create: {
-          productId,
-          sku,
-          sizeLabel: label,
-          colorName: swatch.name,
-          colorHex: swatch.hex,
-          material: tier.material,
-          scaleMultiplier,
-          priceDeltaPaise: variantSellingPaise - baseSellingPaise,
-          sellingPricePaise: variantSellingPaise,
-          sourceProfileId: tier.profileId ?? null,
-          estimatedFilamentG: tier.grams,
-          estimatedPrintTimeMin: tier.printTimeMin ?? null,
-          inStock: true,
-          stockCount: 25,
-        },
-        update: {
-          sizeLabel: label,
-          material: tier.material,
-          scaleMultiplier,
-          priceDeltaPaise: variantSellingPaise - baseSellingPaise,
-          sellingPricePaise: variantSellingPaise,
-          sourceProfileId: tier.profileId ?? null,
-          estimatedFilamentG: tier.grams,
-          estimatedPrintTimeMin: tier.printTimeMin ?? null,
-        },
+      variantRows.push({
+        productId,
+        sku,
+        sizeLabel: label,
+        colorName: swatch.name,
+        colorHex: swatch.hex,
+        material: tier.material,
+        scaleMultiplier,
+        priceDeltaPaise: variantSellingPaise - baseSellingPaise,
+        sellingPricePaise: variantSellingPaise,
+        sourceProfileId: tier.profileId ?? null,
+        estimatedFilamentG: tier.grams,
+        estimatedPrintTimeMin: tier.printTimeMin ?? null,
+        inStock: true,
+        stockCount: 25,
       });
-      variantCount++;
     }
   }
 
-  return variantCount;
+  await prisma.productVariant.deleteMany({
+    where: {
+      productId,
+      cartItems: { none: {} },
+      orderItems: { none: {} },
+    },
+  });
+
+  if (variantRows.length > 0) {
+    await prisma.productVariant.createMany({
+      data: variantRows,
+      skipDuplicates: true,
+    });
+  }
+
+  return variantRows.length;
 }
