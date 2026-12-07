@@ -190,17 +190,19 @@ function serializeProduct(p: ProductWithRelations, compact = false) {
       colors.length > 0
         ? colors
         : [{ name: 'Obsidian Black', hex: '#18181B' }],
-    variantOptions: sortedVariants.map((v) => ({
-      sku: v.sku,
-      sizeLabel: v.sizeLabel,
-      colorName: v.colorName,
-      colorHex: v.colorHex,
-      material: v.material,
-      price: Math.round((v.sellingPricePaise ?? p.sellingPricePaise + v.priceDeltaPaise) / 100),
-      priceDelta: Math.round(v.priceDeltaPaise / 100),
-      estimatedFilamentG: v.estimatedFilamentG ? Number(v.estimatedFilamentG) : null,
-      estimatedPrintTimeMin: v.estimatedPrintTimeMin ?? null,
-    })),
+    variantOptions: compact
+      ? undefined
+      : sortedVariants.map((v) => ({
+          sku: v.sku,
+          sizeLabel: v.sizeLabel,
+          colorName: v.colorName,
+          colorHex: v.colorHex,
+          material: v.material,
+          price: Math.round((v.sellingPricePaise ?? p.sellingPricePaise + v.priceDeltaPaise) / 100),
+          priceDelta: Math.round(v.priceDeltaPaise / 100),
+          estimatedFilamentG: v.estimatedFilamentG ? Number(v.estimatedFilamentG) : null,
+          estimatedPrintTimeMin: v.estimatedPrintTimeMin ?? null,
+        })),
     material: p.baseMaterial,
     customizable: p.isCustomizable,
     customizationHint: p.customizationHint ?? undefined,
@@ -398,14 +400,6 @@ function matchAnimeSeries(term: string): { series: string; aliases: string[] } |
     ([series, aliases]) => lower.includes(series) || aliases.some((a) => lower === a)
   );
   return matched ? { series: matched[0], aliases: matched[1] } : null;
-}
-
-function expandSearchTerms(term: string): string[] {
-  const matched = matchAnimeSeries(term);
-  if (matched) {
-    return [...new Set([term.trim(), ...matched.aliases])];
-  }
-  return [term.trim()];
 }
 
 function escapeRegExp(value: string): string {
@@ -722,6 +716,7 @@ function scoreSearchResult(
 
 const liveSearchCooldown = new Map<string, number>();
 const LIVE_SEARCH_COOLDOWN_MS = 10 * 60 * 1000;
+let backgroundSearchSyncBusy = false;
 
 async function syncMissingSearchResults(
   prisma: PrismaClient,
@@ -739,17 +734,17 @@ async function syncMissingSearchResults(
 
   const printablesProvider = new PrintablesCatalogProvider({
     apiUrl: env.PRINTABLES_API_URL,
-    timeoutMs: 8_000,
+    timeoutMs: 6_000,
   });
   const sketchfabProvider = new SketchfabCatalogProvider({
     apiToken: env.SKETCHFAB_API_TOKEN,
-    timeoutMs: 8_000,
+    timeoutMs: 6_000,
   });
   const fetchLayerProvider = env.FETCHLAYER_API_KEY?.trim()
     ? new FetchLayerMakerWorldProvider({
         apiKey: env.FETCHLAYER_API_KEY.trim(),
         baseUrl: env.FETCHLAYER_BASE_URL,
-        timeoutMs: 8_000,
+        timeoutMs: 6_000,
         maxRetries: 0,
       })
     : null;
@@ -757,95 +752,19 @@ async function syncMissingSearchResults(
   const trimmed = term.trim();
   const lower = trimmed.toLowerCase();
   const hasFigureWord = /\b(figure|figurine|statue|bust|sword|katana)\b/i.test(lower);
-  const expanded = expandSearchTerms(trimmed);
-  const queriesToSync = [...new Set([trimmed, ...expanded.slice(0, 3)])];
 
-  // Fast primary sync for instant cold-start fallback
-  const primarySyncPromise = runMakerWorldSync({
-    prisma,
-    provider: printablesProvider,
-    options: {
-      query: trimmed,
-      sortBy: 'likes',
-      limit: 16,
-      pages: 1,
-      fetchDetails: false,
-      cacheImages: true,
-      autoImagePolicy: env.MAKERWORLD_AUTO_IMAGE_POLICY,
-      allowOwnerApprovedMedia: true,
-      autoPublishAllImported: true,
-    },
-  }).catch(() => null);
+  const raceMs = options?.quickRaceMs ?? 0;
+  let importedAny = false;
 
-  // Deeper background sync (Printables category 36, figure expansions, Sketchfab, FetchLayer)
-  const backgroundTasks: Array<Promise<unknown>> = [
-    runMakerWorldSync({
-      prisma,
-      provider: printablesProvider,
-      options: {
-        query: trimmed,
-        categoryIds: ['36'],
-        sortBy: 'likes',
-        limit: 24,
-        pages: 1,
-        fetchDetails: false,
-        cacheImages: true,
-        autoImagePolicy: env.MAKERWORLD_AUTO_IMAGE_POLICY,
-        allowOwnerApprovedMedia: true,
-        autoPublishAllImported: true,
-      },
-    }),
-  ];
-
-  if (fetchLayerProvider) {
-    backgroundTasks.push(
-      runMakerWorldSync({
-        prisma,
-        provider: fetchLayerProvider,
-        options: {
-          query: trimmed,
-          limit: 24,
-          pages: 1,
-          fetchDetails: false,
-          cacheImages: true,
-          autoImagePolicy: env.MAKERWORLD_AUTO_IMAGE_POLICY,
-          allowOwnerApprovedMedia: true,
-          autoPublishAllImported: true,
-        },
-      })
-    );
-  }
-
-  if (!hasFigureWord) {
-    backgroundTasks.push(
-      runMakerWorldSync({
-        prisma,
-        provider: printablesProvider,
-        options: {
-          query: `${trimmed} figure`,
-          sortBy: 'likes',
-          limit: 24,
-          pages: 1,
-          fetchDetails: false,
-          cacheImages: true,
-          autoImagePolicy: env.MAKERWORLD_AUTO_IMAGE_POLICY,
-          allowOwnerApprovedMedia: true,
-          autoPublishAllImported: true,
-        },
-      })
-    );
-  }
-
-  for (const q of queriesToSync) {
-    if (q !== trimmed) {
-      backgroundTasks.push(
-        runMakerWorldSync({
+  const primarySyncPromise =
+    raceMs > 0
+      ? runMakerWorldSync({
           prisma,
           provider: printablesProvider,
           options: {
-            query: q,
+            query: trimmed,
             sortBy: 'likes',
-            limit: 24,
+            limit: 8,
             pages: 1,
             fetchDetails: false,
             cacheImages: true,
@@ -854,42 +773,82 @@ async function syncMissingSearchResults(
             autoPublishAllImported: true,
           },
         })
-      );
-    }
-    backgroundTasks.push(
-      runMakerWorldSync({
-        prisma,
-        provider: sketchfabProvider,
-        options: {
-          query: q,
+          .then((res) => {
+            if (res.modelsCreated > 0 || res.modelsUpdated > 0) {
+              importedAny = true;
+            }
+            return res;
+          })
+          .catch(() => null)
+      : null;
+
+  const runSequentialBackground = async () => {
+    if (backgroundSearchSyncBusy) return;
+    backgroundSearchSyncBusy = true;
+    try {
+      const jobs: Array<{
+        provider: IMakerWorldProvider;
+        query: string;
+        categoryIds?: string[];
+        limit: number;
+      }> = [
+        { provider: printablesProvider, query: trimmed, categoryIds: ['36'], limit: 16 },
+        {
+          provider: printablesProvider,
+          query: hasFigureWord ? trimmed : `${trimmed} figure`,
           limit: 16,
-          pages: 1,
-          fetchDetails: false,
-          cacheImages: true,
-          autoImagePolicy: env.MAKERWORLD_AUTO_IMAGE_POLICY,
-          allowOwnerApprovedMedia: true,
-          autoPublishAllImported: true,
         },
-      })
-    );
-  }
+        { provider: sketchfabProvider, query: trimmed, limit: 12 },
+      ];
+      if (fetchLayerProvider) {
+        jobs.push({ provider: fetchLayerProvider, query: trimmed, limit: 16 });
+      }
 
-  const allWork = Promise.allSettled([primarySyncPromise, ...backgroundTasks]).then(() => {
-    invalidateAllCatalogCaches();
-  });
+      let changed = false;
+      for (const job of jobs) {
+        try {
+          const summary = await runMakerWorldSync({
+            prisma,
+            provider: job.provider,
+            options: {
+              query: job.query,
+              categoryIds: job.categoryIds,
+              sortBy: 'likes',
+              limit: job.limit,
+              pages: 1,
+              fetchDetails: false,
+              cacheImages: true,
+              autoImagePolicy: env.MAKERWORLD_AUTO_IMAGE_POLICY,
+              allowOwnerApprovedMedia: true,
+              autoPublishAllImported: true,
+            },
+          });
+          if (summary.modelsCreated > 0) {
+            changed = true;
+          }
+        } catch {
+          // ignore provider rate-limit / quota failures in background enrichment
+        }
+      }
+      if (changed) {
+        invalidateAllCatalogCaches();
+      }
+    } finally {
+      backgroundSearchSyncBusy = false;
+    }
+  };
 
-  const raceMs = options?.quickRaceMs ?? 0;
-  if (raceMs > 0) {
+  if (raceMs > 0 && primarySyncPromise) {
     const timeout = new Promise<null>((resolve) => setTimeout(() => resolve(null), raceMs));
     await Promise.race([primarySyncPromise, timeout]);
-    invalidateAllCatalogCaches();
-    // Keep allWork running detached in the background
-    void allWork;
-    return true;
+    if (importedAny) {
+      invalidateAllCatalogCaches();
+    }
+    void runSequentialBackground();
+    return importedAny;
   }
 
-  // Non-blocking background refresh
-  void allWork;
+  void runSequentialBackground();
   return false;
 }
 
@@ -1301,7 +1260,7 @@ export async function registerCatalogRoutes(
     ) {
       if (total === 0) {
         const synced = await syncMissingSearchResults(prisma, options.env, query.q.trim(), {
-          quickRaceMs: 3_500,
+          quickRaceMs: 2_000,
         });
         if (synced) {
           [total, records] = await loadProductsPage();
