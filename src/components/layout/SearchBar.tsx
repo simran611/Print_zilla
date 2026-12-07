@@ -69,13 +69,14 @@ export const SearchBar: React.FC<SearchBarProps> = ({ className = '', onSubmitte
         .then((res) => {
           setSuggestions(res);
           setLoadingSuggestions(false);
+          productService.prefetchSearch(trimmed);
         })
         .catch(() => {
           if (!controller.signal.aborted) {
             setLoadingSuggestions(false);
           }
         });
-    }, 220);
+    }, 140);
 
     return () => {
       window.clearTimeout(timer);

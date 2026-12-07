@@ -726,7 +726,8 @@ const LIVE_SEARCH_COOLDOWN_MS = 10 * 60 * 1000;
 async function syncMissingSearchResults(
   prisma: PrismaClient,
   env: AppEnv,
-  term: string
+  term: string,
+  options?: { quickRaceMs?: number }
 ): Promise<boolean> {
   const key = term.trim().toLowerCase();
   if (key.length < 2) return false;
@@ -738,17 +739,17 @@ async function syncMissingSearchResults(
 
   const printablesProvider = new PrintablesCatalogProvider({
     apiUrl: env.PRINTABLES_API_URL,
-    timeoutMs: 12_000,
+    timeoutMs: 8_000,
   });
   const sketchfabProvider = new SketchfabCatalogProvider({
     apiToken: env.SKETCHFAB_API_TOKEN,
-    timeoutMs: 12_000,
+    timeoutMs: 8_000,
   });
   const fetchLayerProvider = env.FETCHLAYER_API_KEY?.trim()
     ? new FetchLayerMakerWorldProvider({
         apiKey: env.FETCHLAYER_API_KEY.trim(),
         baseUrl: env.FETCHLAYER_BASE_URL,
-        timeoutMs: 10_000,
+        timeoutMs: 8_000,
         maxRetries: 0,
       })
     : null;
@@ -759,8 +760,25 @@ async function syncMissingSearchResults(
   const expanded = expandSearchTerms(trimmed);
   const queriesToSync = [...new Set([trimmed, ...expanded.slice(0, 3)])];
 
-  const tasks: Array<Promise<unknown>> = [
-    // Always fetch popular Printables figures/statues in category 36 (Action Figures & Statues)
+  // Fast primary sync for instant cold-start fallback
+  const primarySyncPromise = runMakerWorldSync({
+    prisma,
+    provider: printablesProvider,
+    options: {
+      query: trimmed,
+      sortBy: 'likes',
+      limit: 16,
+      pages: 1,
+      fetchDetails: false,
+      cacheImages: true,
+      autoImagePolicy: env.MAKERWORLD_AUTO_IMAGE_POLICY,
+      allowOwnerApprovedMedia: true,
+      autoPublishAllImported: true,
+    },
+  }).catch(() => null);
+
+  // Deeper background sync (Printables category 36, figure expansions, Sketchfab, FetchLayer)
+  const backgroundTasks: Array<Promise<unknown>> = [
     runMakerWorldSync({
       prisma,
       provider: printablesProvider,
@@ -779,9 +797,8 @@ async function syncMissingSearchResults(
     }),
   ];
 
-  // Spend at most 1 FetchLayer credit per unknown search term to conserve credits
   if (fetchLayerProvider) {
-    tasks.push(
+    backgroundTasks.push(
       runMakerWorldSync({
         prisma,
         provider: fetchLayerProvider,
@@ -800,7 +817,7 @@ async function syncMissingSearchResults(
   }
 
   if (!hasFigureWord) {
-    tasks.push(
+    backgroundTasks.push(
       runMakerWorldSync({
         prisma,
         provider: printablesProvider,
@@ -820,22 +837,26 @@ async function syncMissingSearchResults(
   }
 
   for (const q of queriesToSync) {
-    tasks.push(
-      runMakerWorldSync({
-        prisma,
-        provider: printablesProvider,
-        options: {
-          query: q,
-          sortBy: 'likes',
-          limit: 24,
-          pages: 1,
-          fetchDetails: false,
-          cacheImages: true,
-          autoImagePolicy: env.MAKERWORLD_AUTO_IMAGE_POLICY,
-          allowOwnerApprovedMedia: true,
-          autoPublishAllImported: true,
-        },
-      }),
+    if (q !== trimmed) {
+      backgroundTasks.push(
+        runMakerWorldSync({
+          prisma,
+          provider: printablesProvider,
+          options: {
+            query: q,
+            sortBy: 'likes',
+            limit: 24,
+            pages: 1,
+            fetchDetails: false,
+            cacheImages: true,
+            autoImagePolicy: env.MAKERWORLD_AUTO_IMAGE_POLICY,
+            allowOwnerApprovedMedia: true,
+            autoPublishAllImported: true,
+          },
+        })
+      );
+    }
+    backgroundTasks.push(
       runMakerWorldSync({
         prisma,
         provider: sketchfabProvider,
@@ -853,11 +874,23 @@ async function syncMissingSearchResults(
     );
   }
 
-  const syncBatch = Promise.allSettled(tasks);
-  const timeout = new Promise<null>((resolve) => setTimeout(() => resolve(null), 16_000));
-  await Promise.race([syncBatch, timeout]);
-  invalidateAllCatalogCaches();
-  return true;
+  const allWork = Promise.allSettled([primarySyncPromise, ...backgroundTasks]).then(() => {
+    invalidateAllCatalogCaches();
+  });
+
+  const raceMs = options?.quickRaceMs ?? 0;
+  if (raceMs > 0) {
+    const timeout = new Promise<null>((resolve) => setTimeout(() => resolve(null), raceMs));
+    await Promise.race([primarySyncPromise, timeout]);
+    invalidateAllCatalogCaches();
+    // Keep allWork running detached in the background
+    void allWork;
+    return true;
+  }
+
+  // Non-blocking background refresh
+  void allWork;
+  return false;
 }
 
 export async function registerCatalogRoutes(
@@ -1060,7 +1093,10 @@ export async function registerCatalogRoutes(
     reply.header('Cache-Control', 'public, max-age=25, stale-while-revalidate=90');
 
     const cacheKey = `products:${JSON.stringify(query)}`;
-    return cachedCompute(cacheKey, 45_000, async () => {
+    return cachedCompute(
+      cacheKey,
+      45_000,
+      async () => {
     const andFilters: Prisma.ProductWhereInput[] = [publishedWhereClause()];
 
     let searchContext: SearchFilterContext | null = null;
@@ -1190,7 +1226,10 @@ export async function registerCatalogRoutes(
 
     const loadProductsPage = async () => {
       if (usePrioritizedPopular && skip + query.limit <= 240) {
-        const poolTake = Math.min(120, Math.max(48, query.page * query.limit + 24));
+        const poolTake = searchContext
+          ? Math.min(84, Math.max(40, query.page * query.limit + 16))
+          : Math.min(120, Math.max(48, query.page * query.limit + 24));
+        const makerworldTake = searchContext ? Math.min(24, poolTake) : Math.min(48, poolTake);
         const makerworldWhere: Prisma.ProductWhereInput = {
           AND: [
             where,
@@ -1210,7 +1249,7 @@ export async function registerCatalogRoutes(
           prisma.product.findMany({
             where: makerworldWhere,
             orderBy,
-            take: Math.min(48, poolTake),
+            take: makerworldTake,
             include: PRODUCT_SERIALIZE_INCLUDE,
           }),
           prisma.product.findMany({
@@ -1248,8 +1287,10 @@ export async function registerCatalogRoutes(
 
     let [total, records] = await loadProductsPage();
 
-    // On-demand live sync from Printables / Sketchfab / MakerWorld when a user searches
-    // an anime or model name that has few or no local matches yet
+    // On-demand live sync:
+    // - If local matches already exist (total >= 1 && total < 15), return immediately
+    //   and enrich in the background without blocking the user.
+    // - Only if total === 0, do a fast <=3.5s sync race for immediate first results.
     if (
       query.q &&
       query.q.trim().length >= 2 &&
@@ -1258,9 +1299,15 @@ export async function registerCatalogRoutes(
       options?.env &&
       options.env.NODE_ENV !== 'test'
     ) {
-      const synced = await syncMissingSearchResults(prisma, options.env, query.q.trim());
-      if (synced) {
-        [total, records] = await loadProductsPage();
+      if (total === 0) {
+        const synced = await syncMissingSearchResults(prisma, options.env, query.q.trim(), {
+          quickRaceMs: 3_500,
+        });
+        if (synced) {
+          [total, records] = await loadProductsPage();
+        }
+      } else {
+        void syncMissingSearchResults(prisma, options.env, query.q.trim());
       }
     }
 
@@ -1273,7 +1320,9 @@ export async function registerCatalogRoutes(
       totalPages,
       hasMore: query.page * query.limit < total,
     };
-    });
+    },
+    (res) => res.total > 0
+    );
   });
 
   app.get('/api/v1/products/suggestions', async (request, reply) => {

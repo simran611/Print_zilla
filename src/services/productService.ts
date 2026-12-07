@@ -35,6 +35,7 @@ export interface ProductDetailResponse {
 
 const CLIENT_CACHE_TTL_MS = 30_000;
 const clientCache = new Map<string, { value: unknown; expiresAt: number }>();
+const clientInFlight = new Map<string, Promise<unknown>>();
 
 function getClientCached<T>(key: string): T | undefined {
   const entry = clientCache.get(key);
@@ -148,14 +149,42 @@ export const productService = {
     const hit = getClientCached<PaginatedResult<Product>>(cacheKey);
     if (hit) return hit;
 
-    const data = await apiGet<PaginatedResult<Product>>(
-      `/api/v1/products?${queryString}`,
-      signal
-    );
-    return setClientCached(cacheKey, {
-      ...data,
-      items: data.items.map(normalizeProduct),
+    const existingPromise = clientInFlight.get(cacheKey) as
+      | Promise<PaginatedResult<Product>>
+      | undefined;
+    if (existingPromise && !signal?.aborted) {
+      return existingPromise;
+    }
+
+    const requestPromise = (async () => {
+      const data = await apiGet<PaginatedResult<Product>>(
+        `/api/v1/products?${queryString}`,
+        signal
+      );
+      return setClientCached(cacheKey, {
+        ...data,
+        items: data.items.map(normalizeProduct),
+      });
+    })().finally(() => {
+      clientInFlight.delete(cacheKey);
     });
+
+    if (!signal) {
+      clientInFlight.set(cacheKey, requestPromise);
+    }
+    return requestPromise;
+  },
+
+  prefetchSearch(query: string): void {
+    const trimmed = query.trim();
+    if (trimmed.length < 2) return;
+    void this.queryProducts({
+      search: trimmed,
+      category: 'all',
+      sort: 'popular',
+      page: 1,
+      limit: 24,
+    }).catch(() => {});
   },
 
   async searchSuggestions(
@@ -166,13 +195,18 @@ export const productService = {
     if (!q) {
       return { products: [], categories: [] };
     }
+
+    const cacheKey = `suggestions:${q.toLowerCase()}`;
+    const hit = getClientCached<{ products: Product[]; categories: Category[] }>(cacheKey);
+    if (hit) return hit;
+
     const data = await apiGet<{ products: Product[]; categories: Category[] }>(
       `/api/v1/products/suggestions?q=${encodeURIComponent(q)}`,
       signal
     );
-    return {
+    return setClientCached(cacheKey, {
       products: data.products.map(normalizeProduct),
       categories: data.categories.map(normalizeCategory),
-    };
+    });
   },
 };

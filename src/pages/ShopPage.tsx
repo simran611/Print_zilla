@@ -113,7 +113,7 @@ export const ShopPage: React.FC = () => {
       customizableOnly: next.customizableOnly,
       inStockOnly: next.inStockOnly,
       page: 1,
-      limit: next.limit ?? 12,
+      limit: next.limit ?? 24,
     });
 
     const params = new URLSearchParams();
@@ -125,7 +125,7 @@ export const ShopPage: React.FC = () => {
   };
 
   const resetFilters = () => {
-    setLocalFilters({ page: 1, limit: 12 });
+    setLocalFilters({ page: 1, limit: 24 });
     setSearchParams({}, { replace: true });
   };
 
