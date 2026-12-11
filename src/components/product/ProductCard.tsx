@@ -49,6 +49,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, layout = 'gri
         >
           <ProductMediaImage
             src={product.images[0]}
+            fallbackSrc={product.fallbackImage ?? undefined}
             alt={product.name}
             loading="lazy"
             debugContext={`product-card-list:${product.slug}`}
@@ -170,6 +171,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, layout = 'gri
         >
           <ProductMediaImage
             src={product.images[0]}
+            fallbackSrc={product.fallbackImage ?? undefined}
             alt={product.name}
             loading="lazy"
             debugContext={`product-card-grid:${product.slug}`}

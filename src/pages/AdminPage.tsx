@@ -1099,6 +1099,14 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
                             <img
                               src={item.imageUrl ?? '/images/hero-showcase.jpg'}
                               alt={item.name}
+                              loading="lazy"
+                              decoding="async"
+                              referrerPolicy="no-referrer"
+                              onError={(e) => {
+                                if (e.currentTarget.dataset.fallbackApplied) return;
+                                e.currentTarget.dataset.fallbackApplied = '1';
+                                e.currentTarget.src = '/images/hero-showcase.jpg';
+                              }}
                               className="w-16 h-16 rounded-lg object-cover border border-zinc-200 bg-zinc-50 shrink-0"
                             />
                             <div className="flex-1 min-w-0">
@@ -1599,8 +1607,24 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
                     >
                       <div className="flex items-center gap-3.5 min-w-0">
                         <img
-                          src={item.thumbnailUrl ?? '/images/hero-showcase.jpg'}
+                          src={item.thumbnailUrl ?? item.fallbackThumbnailUrl ?? '/images/hero-showcase.jpg'}
                           alt={item.name}
+                          loading="lazy"
+                          decoding="async"
+                          referrerPolicy="no-referrer"
+                          onError={(e) => {
+                            const imgEl = e.currentTarget;
+                            const step = imgEl.dataset.fallbackStep ?? '0';
+                            if (step === '0' && item.fallbackThumbnailUrl && imgEl.src !== item.fallbackThumbnailUrl) {
+                              imgEl.dataset.fallbackStep = '1';
+                              imgEl.src = item.fallbackThumbnailUrl;
+                              return;
+                            }
+                            if (step !== '2') {
+                              imgEl.dataset.fallbackStep = '2';
+                              imgEl.src = '/images/hero-showcase.jpg';
+                            }
+                          }}
                           className="w-14 h-14 rounded-lg object-cover border border-zinc-200 bg-zinc-50 shrink-0"
                         />
                         <div className="min-w-0 space-y-1">

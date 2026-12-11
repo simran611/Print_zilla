@@ -19,6 +19,7 @@ export interface OwnerCatalogItem {
   needsSpecReview: boolean;
   variantsCount: number;
   thumbnailUrl: string | null;
+  fallbackThumbnailUrl?: string | null;
   makerworldModelId: string | null;
   makerworldUrl: string | null;
   providerSource?: string | null;
@@ -39,6 +40,9 @@ export const ownerCatalogService = {
     return data.items.map((item) => ({
       ...item,
       thumbnailUrl: item.thumbnailUrl ? resolveMediaUrl(item.thumbnailUrl) : null,
+      fallbackThumbnailUrl: item.fallbackThumbnailUrl
+        ? resolveMediaUrl(item.fallbackThumbnailUrl)
+        : null,
     }));
   },
 

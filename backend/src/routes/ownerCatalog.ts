@@ -131,6 +131,17 @@ export async function registerOwnerCatalogRoutes(
       items: products.map((p) => {
         const readyImg =
           p.images.find((i) => i.cacheStatus === 'CACHED' && i.cdnUrl) ?? p.images[0];
+        const directSourceUrl =
+          readyImg?.sourceUrl && /^https?:\/\//i.test(readyImg.sourceUrl)
+            ? readyImg.sourceUrl
+            : null;
+        const primaryThumb = directSourceUrl ?? readyImg?.cdnUrl ?? null;
+        const fallbackThumb =
+          readyImg?.cdnUrl && readyImg.cdnUrl !== primaryThumb
+            ? readyImg.cdnUrl
+            : directSourceUrl && directSourceUrl !== primaryThumb
+            ? directSourceUrl
+            : null;
         const filamentG = p.makerworldRef?.estimatedFilamentG
           ? Number(p.makerworldRef.estimatedFilamentG)
           : Math.max(5, Math.round(p.sellingPricePaise / 500));
@@ -160,7 +171,8 @@ export async function registerOwnerCatalogRoutes(
           publishStatus: p.publishStatus,
           needsSpecReview: p.needsSpecReview,
           variantsCount: p._count.variants,
-          thumbnailUrl: readyImg?.cdnUrl ?? readyImg?.sourceUrl ?? null,
+          thumbnailUrl: primaryThumb,
+          fallbackThumbnailUrl: fallbackThumb,
           makerworldModelId: p.makerworldRef?.makerworldModelId ?? null,
           makerworldUrl: p.makerworldRef?.makerworldUrl ?? null,
           providerSource: p.makerworldRef?.providerSource ?? 'studio',

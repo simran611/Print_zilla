@@ -6,6 +6,7 @@ function normalizeProduct(product: Product): Product {
   return {
     ...product,
     images: product.images.map(resolveMediaUrl),
+    fallbackImage: product.fallbackImage ? resolveMediaUrl(product.fallbackImage) : undefined,
   };
 }
 

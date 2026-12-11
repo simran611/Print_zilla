@@ -3,6 +3,7 @@ import { Box } from 'lucide-react';
 
 interface ProductMediaImageProps {
   src?: string;
+  fallbackSrc?: string;
   alt: string;
   className?: string;
   loading?: 'lazy' | 'eager';
@@ -12,6 +13,7 @@ interface ProductMediaImageProps {
 
 export const ProductMediaImage: React.FC<ProductMediaImageProps> = ({
   src,
+  fallbackSrc,
   alt,
   className = '',
   loading = 'lazy',
@@ -19,10 +21,16 @@ export const ProductMediaImage: React.FC<ProductMediaImageProps> = ({
   debugContext,
 }) => {
   const [loadedSrc, setLoadedSrc] = useState<string | null>(null);
-  const [failedSrc, setFailedSrc] = useState<string | null>(null);
+  const [failedPrimary, setFailedPrimary] = useState<string | null>(null);
+  const [failedFallback, setFailedFallback] = useState<string | null>(null);
 
-  const cleanSrc = src?.trim() ?? '';
-  const hasError = Boolean(cleanSrc) && failedSrc === cleanSrc;
+  const primaryClean = src?.trim() ?? '';
+  const fallbackClean = fallbackSrc?.trim() ?? '';
+  const usingFallback = Boolean(primaryClean && failedPrimary === primaryClean && fallbackClean);
+  const cleanSrc = usingFallback ? fallbackClean : primaryClean;
+  const hasError = usingFallback
+    ? failedFallback === fallbackClean
+    : Boolean(primaryClean) && failedPrimary === primaryClean && !fallbackClean;
   const isLoaded = Boolean(cleanSrc) && loadedSrc === cleanSrc;
 
   if (!cleanSrc || hasError) {
@@ -60,6 +68,7 @@ export const ProductMediaImage: React.FC<ProductMediaImageProps> = ({
         alt={alt}
         loading={loading}
         decoding="async"
+        referrerPolicy="no-referrer"
         style={style}
         onLoad={() => setLoadedSrc(cleanSrc)}
         onError={(e) => {
@@ -69,7 +78,11 @@ export const ProductMediaImage: React.FC<ProductMediaImageProps> = ({
             context: debugContext ?? 'storefront',
             currentSrc: e.currentTarget.currentSrc,
           });
-          setFailedSrc(cleanSrc);
+          if (usingFallback) {
+            setFailedFallback(cleanSrc);
+          } else {
+            setFailedPrimary(primaryClean);
+          }
         }}
         className={`w-full h-full object-contain transition-opacity duration-200 ${
           isLoaded ? 'opacity-100' : 'opacity-0'

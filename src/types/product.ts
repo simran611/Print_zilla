@@ -60,6 +60,7 @@ export interface Product {
   categoryId: string;
   categoryName: string;
   images: string[];
+  fallbackImage?: string | null;
   originalPrice: number;
   price: number;
   pricePerGramInr?: number;

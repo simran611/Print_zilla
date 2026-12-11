@@ -4,10 +4,15 @@ import { ProductMediaImage } from '../common/ProductMediaImage';
 
 interface ProductGalleryProps {
   images: string[];
+  fallbackImage?: string;
   productName: string;
 }
 
-export const ProductGallery: React.FC<ProductGalleryProps> = ({ images, productName }) => {
+export const ProductGallery: React.FC<ProductGalleryProps> = ({
+  images,
+  fallbackImage,
+  productName,
+}) => {
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [zoomed, setZoomed] = useState(false);
   const [origin, setOrigin] = useState({ x: 50, y: 50 });
@@ -37,6 +42,7 @@ export const ProductGallery: React.FC<ProductGalleryProps> = ({ images, productN
       >
         <ProductMediaImage
           src={activeImage}
+          fallbackSrc={safeIndex === 0 ? fallbackImage : undefined}
           alt={`${productName} view ${safeIndex + 1}`}
           loading="eager"
           debugContext={`product-gallery-main:${productName}`}
@@ -74,6 +80,7 @@ export const ProductGallery: React.FC<ProductGalleryProps> = ({ images, productN
             >
               <ProductMediaImage
                 src={img}
+                fallbackSrc={idx === 0 ? fallbackImage : undefined}
                 alt={`${productName} thumbnail ${idx + 1}`}
                 debugContext={`product-gallery-thumb:${productName}:${idx}`}
               />

@@ -184,6 +184,7 @@ function serializeProduct(
     categoryId: p.category.slug,
     categoryName: p.category.name,
     images: compact ? imageUrls.slice(0, 2) : imageUrls,
+    fallbackImage: sortedImages[0]?.sourceUrl ?? null,
     originalPrice: Math.round(p.mrpPaise / 100),
     price: Math.round(p.sellingPricePaise / 100),
     pricePerGramInr: 5,

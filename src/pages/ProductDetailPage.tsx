@@ -118,7 +118,11 @@ export const ProductDetailPage: React.FC = () => {
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12">
         <div className="lg:col-span-6">
-          <ProductGallery images={product.images} productName={product.name} />
+          <ProductGallery
+            images={product.images}
+            fallbackImage={product.fallbackImage ?? undefined}
+            productName={product.name}
+          />
         </div>
         <div className="lg:col-span-6">
           <ProductDetails product={product} />
