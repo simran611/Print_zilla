@@ -5,7 +5,7 @@ import { TtlLruCache } from '../src/utils/responseCache.js';
 describe('TtlLruCache with Redis L2 backing', () => {
   it('hydrates from Redis L2 on L1 cold-start miss without re-running compute', async () => {
     const store = new Map<string, string>([
-      ['pz:catalog:v3:home:v2', JSON.stringify({ categories: [{ id: 'figurines' }] })],
+      ['pz:catalog:v4:home:v2', JSON.stringify({ categories: [{ id: 'figurines' }] })],
     ]);
 
     const fakeRedis = {
@@ -54,7 +54,7 @@ describe('TtlLruCache with Redis L2 backing', () => {
     const result = await cache.getOrCompute('categories:all', 60_000, async () => ({ count: 13 }));
     expect(result).toEqual({ count: 13 });
     await vi.waitFor(() => {
-      expect(store.has('pz:catalog:v3:categories:all')).toBe(true);
+      expect(store.has('pz:catalog:v4:categories:all')).toBe(true);
     });
 
     cache.clear();

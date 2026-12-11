@@ -11,7 +11,7 @@ interface CacheEntry<V> {
   expiresAt: number;
 }
 
-const REDIS_CACHE_PREFIX = 'pz:catalog:v3:';
+const REDIS_CACHE_PREFIX = 'pz:catalog:v4:';
 const REDIS_READ_TIMEOUT_MS = 300;
 
 async function readRedisWithTimeout(redis: Redis, key: string): Promise<string | null> {

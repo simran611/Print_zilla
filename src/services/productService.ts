@@ -35,7 +35,7 @@ export interface ProductDetailResponse {
 }
 
 const CLIENT_CACHE_TTL_MS = 60_000;
-const SWR_STORAGE_PREFIX = 'print_zilla_swr_v1:';
+const SWR_STORAGE_PREFIX = 'print_zilla_swr_v2:';
 const SWR_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const clientCache = new Map<string, { value: unknown; expiresAt: number }>();
 const clientInFlight = new Map<string, Promise<unknown>>();
