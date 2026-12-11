@@ -541,4 +541,51 @@ describe('Admin Panel APIs, STL Print-File Download & Multi-Site Sync', () => {
     expect(media.get('img-1')).toBeUndefined();
     expect(media.get('img-2')?.etag).toBe('"2"');
   });
+
+  it('enforces MakerWorld-only filter in catalog queries and archives Printables/Sketchfab models via admin cleanup', async () => {
+    const prodUpdateMany = vi.fn().mockResolvedValue({ count: 2670 });
+    const mwUpdateMany = vi.fn().mockResolvedValue({ count: 2670 });
+    const prodCount = vi.fn().mockResolvedValue(62);
+    const findManyMock = vi.fn().mockResolvedValue([]);
+
+    const mockPrisma = {
+      product: {
+        count: prodCount,
+        findMany: findManyMock,
+      },
+      $transaction: vi.fn(async (cb: (tx: unknown) => Promise<unknown>) =>
+        cb({
+          product: { updateMany: prodUpdateMany, count: prodCount },
+          makerWorldModel: { updateMany: mwUpdateMany },
+        })
+      ),
+    } as unknown as PrismaClient;
+
+    const { app } = await buildApp({
+      env: testEnv,
+      prisma: mockPrisma,
+      redis: createMockRedis(),
+      logger: false,
+    });
+
+    const catRes = await app.inject({ method: 'GET', url: '/api/v1/products?limit=12' });
+    expect(catRes.statusCode).toBe(200);
+    const whereClauseJson = JSON.stringify(findManyMock.mock.calls[0]?.[0]?.where ?? {});
+    expect(whereClauseJson).toContain('makerworld.com');
+    expect(whereClauseJson).toContain('fetchlayer');
+
+    const cleanupRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/admin/catalog/makerworld-only',
+    });
+    expect(cleanupRes.statusCode).toBe(200);
+    expect(cleanupRes.json()).toEqual({
+      archivedProductsCount: 2670,
+      archivedUpstreamModelsCount: 2670,
+      remainingPublishedCount: 62,
+    });
+    expect(prodUpdateMany).toHaveBeenCalledTimes(1);
+    expect(mwUpdateMany).toHaveBeenCalledTimes(1);
+    await app.close();
+  });
 });

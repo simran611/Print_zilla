@@ -551,55 +551,10 @@ export async function registerAdminRoutes(
         configured: Boolean(env.FETCHLAYER_API_KEY?.trim()),
         builtIn: true,
         configHint: env.FETCHLAYER_API_KEY?.trim()
-          ? 'Connected via FetchLayer API'
+          ? 'Connected via FetchLayer API (MakerWorld-only catalog mode)'
           : 'Add FETCHLAYER_API_KEY in backend env to sync all Bambu Lab MakerWorld models',
         lastSyncedAt:
           recentLogs.find((l) => l.provider === 'fetchlayer')?.finishedAt?.toISOString() ?? null,
-      },
-      {
-        id: 'builtin-sketchfab',
-        name: 'Sketchfab 3D Library',
-        providerType: 'sketchfab',
-        baseUrl: 'https://sketchfab.com',
-        defaultQuery: '3d print sculpture',
-        isEnabled: true,
-        configured: true,
-        builtIn: true,
-        configHint: env.SKETCHFAB_API_TOKEN?.trim()
-          ? 'Connected with Sketchfab API token'
-          : 'Public downloadable 3D models enabled',
-        lastSyncedAt:
-          recentLogs.find((l) => l.provider === 'sketchfab')?.finishedAt?.toISOString() ?? null,
-      },
-      {
-        id: 'builtin-thingiverse',
-        name: 'Thingiverse',
-        providerType: 'thingiverse',
-        baseUrl: 'https://www.thingiverse.com',
-        defaultQuery: '3d print',
-        isEnabled: Boolean(env.THINGIVERSE_API_TOKEN?.trim()),
-        configured: Boolean(env.THINGIVERSE_API_TOKEN?.trim()),
-        builtIn: true,
-        configHint: env.THINGIVERSE_API_TOKEN?.trim()
-          ? 'Connected with Thingiverse API token'
-          : 'Add THINGIVERSE_API_TOKEN in backend env to enable Thingiverse STL sync',
-        lastSyncedAt:
-          recentLogs.find((l) => l.provider === 'thingiverse')?.finishedAt?.toISOString() ?? null,
-      },
-      {
-        id: 'builtin-printables',
-        name: 'Printables.com',
-        providerType: 'printables',
-        baseUrl: 'https://www.printables.com',
-        defaultQuery: 'action figure',
-        isEnabled: true,
-        configured: true,
-        builtIn: true,
-        configHint: env.PRINTABLES_API_URL?.trim()
-          ? `Connected via ${env.PRINTABLES_API_URL}`
-          : 'Printables GraphQL API (or set PRINTABLES_API_URL relay if Cloudflare blocks direct calls)',
-        lastSyncedAt:
-          recentLogs.find((l) => l.provider === 'printables')?.finishedAt?.toISOString() ?? null,
       },
     ];
 
@@ -765,7 +720,7 @@ export async function registerAdminRoutes(
       recategorizedMisplaced = moved.count;
     }
 
-    const targetProviders = body.providers ?? ['printables', 'sketchfab', 'fetchlayer'];
+    const targetProviders = body.providers ?? ['fetchlayer'];
     const queries = body.queries ?? [
       'dummy 13',
       'anime figure',
@@ -878,6 +833,59 @@ export async function registerAdminRoutes(
         published: results.reduce((s, r) => s + r.published, 0),
       },
       results,
+    };
+  });
+
+  app.post('/api/v1/admin/catalog/makerworld-only', async (request) => {
+    ensureAdminAccess(request);
+    const now = new Date();
+    const nonMakerWorldRefWhere = {
+      AND: [
+        { providerSource: { notIn: ['fetchlayer', 'apish'] } },
+        { NOT: { makerworldUrl: { contains: 'makerworld.com', mode: 'insensitive' as const } } },
+      ],
+    };
+
+    const [archivedProducts, archivedModels, remainingPublishedCount] = await prisma.$transaction(
+      async (tx) => {
+        const prodRes = await tx.product.updateMany({
+          where: {
+            deletedAt: null,
+            makerworldRef: nonMakerWorldRefWhere,
+          },
+          data: {
+            publishStatus: 'ARCHIVED',
+            deletedAt: now,
+          },
+        });
+
+        const mwRes = await tx.makerWorldModel.updateMany({
+          where: {
+            deletedAt: null,
+            ...nonMakerWorldRefWhere,
+          },
+          data: {
+            syncStatus: 'REMOVED_UPSTREAM',
+            deletedAt: now,
+          },
+        });
+
+        const remaining = await tx.product.count({
+          where: {
+            publishStatus: 'PUBLISHED',
+            deletedAt: null,
+          },
+        });
+
+        return [prodRes.count, mwRes.count, remaining] as const;
+      }
+    );
+
+    invalidateAllCatalogCaches();
+    return {
+      archivedProductsCount: archivedProducts,
+      archivedUpstreamModelsCount: archivedModels,
+      remainingPublishedCount,
     };
   });
 }

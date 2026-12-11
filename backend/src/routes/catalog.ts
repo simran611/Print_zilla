@@ -8,8 +8,6 @@ import { resolveCategoryImage } from '../config/categoryImages.js';
 import type { AppEnv } from '../config/env.js';
 import { FetchLayerMakerWorldProvider } from '../integrations/makerworld/fetchlayer.provider.js';
 import type { IMakerWorldProvider } from '../integrations/makerworld/types.js';
-import { PrintablesCatalogProvider } from '../integrations/printables/printables.provider.js';
-import { SketchfabCatalogProvider } from '../integrations/sketchfab/sketchfab.provider.js';
 import { AppError } from '../middleware/errorHandler.js';
 import { runMakerWorldSync } from '../services/catalogSyncService.js';
 import {
@@ -265,6 +263,17 @@ function serializeProduct(p: ProductWithRelations, compact = false) {
 const serializeCompactProduct = (p: ProductWithRelations) => serializeProduct(p, true);
 const serializeFullProduct = (p: ProductWithRelations) => serializeProduct(p, false);
 
+function makerworldOnlyRefClause(): Prisma.MakerWorldModelWhereInput {
+  return {
+    deletedAt: null,
+    syncStatus: 'ACTIVE',
+    OR: [
+      { providerSource: { in: ['fetchlayer', 'apish'] } },
+      { makerworldUrl: { contains: 'makerworld.com', mode: 'insensitive' } },
+    ],
+  };
+}
+
 function publishedWhereClause(): Prisma.ProductWhereInput {
   return {
     publishStatus: 'PUBLISHED',
@@ -280,10 +289,7 @@ function publishedWhereClause(): Prisma.ProductWhereInput {
             rightsStatus: { in: ['VERIFIED', 'STUDIO_CREATED', 'OWNER_APPROVED'] },
           },
         },
-        makerworldRef: {
-          deletedAt: null,
-          syncStatus: 'ACTIVE',
-        },
+        makerworldRef: makerworldOnlyRefClause(),
       },
     ],
   };
@@ -727,129 +733,65 @@ async function syncMissingSearchResults(
 ): Promise<boolean> {
   const key = term.trim().toLowerCase();
   if (key.length < 2) return false;
+  const fetchLayerKey = env.FETCHLAYER_API_KEY?.trim();
+  if (!fetchLayerKey) return false;
+
   const lastAt = liveSearchCooldown.get(key) ?? 0;
   if (Date.now() - lastAt < LIVE_SEARCH_COOLDOWN_MS) {
     return false;
   }
   liveSearchCooldown.set(key, Date.now());
 
-  const printablesProvider = new PrintablesCatalogProvider({
-    apiUrl: env.PRINTABLES_API_URL,
-    timeoutMs: 6_000,
+  const fetchLayerProvider = new FetchLayerMakerWorldProvider({
+    apiKey: fetchLayerKey,
+    baseUrl: env.FETCHLAYER_BASE_URL,
+    timeoutMs: 8_000,
+    maxRetries: 0,
   });
-  const sketchfabProvider = new SketchfabCatalogProvider({
-    apiToken: env.SKETCHFAB_API_TOKEN,
-    timeoutMs: 6_000,
-  });
-  const fetchLayerProvider = env.FETCHLAYER_API_KEY?.trim()
-    ? new FetchLayerMakerWorldProvider({
-        apiKey: env.FETCHLAYER_API_KEY.trim(),
-        baseUrl: env.FETCHLAYER_BASE_URL,
-        timeoutMs: 6_000,
-        maxRetries: 0,
-      })
-    : null;
 
   const trimmed = term.trim();
-  const lower = trimmed.toLowerCase();
-  const hasFigureWord = /\b(figure|figurine|statue|bust|sword|katana)\b/i.test(lower);
-
   const raceMs = options?.quickRaceMs ?? 0;
   let importedAny = false;
 
-  const primarySyncPromise =
-    raceMs > 0
-      ? runMakerWorldSync({
-          prisma,
-          provider: printablesProvider,
-          options: {
-            query: trimmed,
-            sortBy: 'likes',
-            limit: 8,
-            pages: 1,
-            fetchDetails: false,
-            cacheImages: true,
-            autoImagePolicy: env.MAKERWORLD_AUTO_IMAGE_POLICY,
-            allowOwnerApprovedMedia: true,
-            autoPublishAllImported: true,
-          },
-        })
-          .then((res) => {
-            if (res.modelsCreated > 0 || res.modelsUpdated > 0) {
-              importedAny = true;
-            }
-            return res;
-          })
-          .catch(() => null)
-      : null;
-
-  const runSequentialBackground = async () => {
-    if (backgroundSearchSyncBusy) return;
-    backgroundSearchSyncBusy = true;
+  const runMakerWorldSearchSync = async () => {
     try {
-      const jobs: Array<{
-        provider: IMakerWorldProvider;
-        query: string;
-        categoryIds?: string[];
-        limit: number;
-      }> = [
-        { provider: printablesProvider, query: trimmed, categoryIds: ['36'], limit: 16 },
-        {
-          provider: printablesProvider,
-          query: hasFigureWord ? trimmed : `${trimmed} figure`,
-          limit: 16,
+      const summary = await runMakerWorldSync({
+        prisma,
+        provider: fetchLayerProvider,
+        options: {
+          query: trimmed,
+          limit: 24,
+          pages: 1,
+          fetchDetails: false,
+          cacheImages: true,
+          autoImagePolicy: env.MAKERWORLD_AUTO_IMAGE_POLICY,
+          allowOwnerApprovedMedia: true,
+          autoPublishAllImported: true,
         },
-        { provider: sketchfabProvider, query: trimmed, limit: 12 },
-      ];
-      if (fetchLayerProvider) {
-        jobs.push({ provider: fetchLayerProvider, query: trimmed, limit: 16 });
-      }
-
-      let changed = false;
-      for (const job of jobs) {
-        try {
-          const summary = await runMakerWorldSync({
-            prisma,
-            provider: job.provider,
-            options: {
-              query: job.query,
-              categoryIds: job.categoryIds,
-              sortBy: 'likes',
-              limit: job.limit,
-              pages: 1,
-              fetchDetails: false,
-              cacheImages: true,
-              autoImagePolicy: env.MAKERWORLD_AUTO_IMAGE_POLICY,
-              allowOwnerApprovedMedia: true,
-              autoPublishAllImported: true,
-            },
-          });
-          if (summary.modelsCreated > 0) {
-            changed = true;
-          }
-        } catch {
-          // ignore provider rate-limit / quota failures in background enrichment
-        }
-      }
-      if (changed) {
+      });
+      if (summary.modelsCreated > 0 || summary.modelsUpdated > 0) {
+        importedAny = true;
         invalidateAllCatalogCaches();
       }
-    } finally {
-      backgroundSearchSyncBusy = false;
+      return summary;
+    } catch {
+      return null;
     }
   };
 
-  if (raceMs > 0 && primarySyncPromise) {
+  if (raceMs > 0) {
+    const syncJob = runMakerWorldSearchSync();
     const timeout = new Promise<null>((resolve) => setTimeout(() => resolve(null), raceMs));
-    await Promise.race([primarySyncPromise, timeout]);
-    if (importedAny) {
-      invalidateAllCatalogCaches();
-    }
-    void runSequentialBackground();
+    await Promise.race([syncJob, timeout]);
     return importedAny;
   }
 
-  void runSequentialBackground();
+  if (!backgroundSearchSyncBusy) {
+    backgroundSearchSyncBusy = true;
+    void runMakerWorldSearchSync().finally(() => {
+      backgroundSearchSyncBusy = false;
+    });
+  }
   return false;
 }
 
@@ -1189,8 +1131,8 @@ export async function registerCatalogRoutes(
     const loadProductsPage = async () => {
       if (usePrioritizedPopular && skip + query.limit <= 240) {
         const poolTake = searchContext
-          ? Math.min(84, Math.max(40, query.page * query.limit + 16))
-          : Math.min(120, Math.max(48, query.page * query.limit + 24));
+          ? Math.min(300, Math.max(48, query.page * query.limit + 16))
+          : Math.min(300, Math.max(60, query.page * query.limit + 24));
         const makerworldTake = searchContext ? Math.min(24, poolTake) : Math.min(48, poolTake);
         const makerworldWhere: Prisma.ProductWhereInput = {
           AND: [

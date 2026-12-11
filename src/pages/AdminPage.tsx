@@ -1320,7 +1320,7 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
               <div className="bg-white rounded-xl border border-zinc-200 divide-y divide-zinc-100 shadow-2xs overflow-hidden">
                 {visibleProducts.length === 0 ? (
                   <div className="p-8 text-center text-xs text-zinc-500">
-                    No products found. Run a sync from Sync Sources to import Bambu Lab MakerWorld or Sketchfab designs.
+                    No products found. Run a sync from Sync Sources to import Bambu Lab MakerWorld designs.
                   </div>
                 ) : (
                   visibleProducts.map((item) => (
@@ -1457,16 +1457,16 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
             </div>
           )}
 
-          {/* SYNC SOURCES TAB (Bambu Lab MakerWorld + Printables + Sketchfab + Thingiverse + Custom Websites) */}
+          {/* SYNC SOURCES TAB (Bambu Lab MakerWorld + Custom Websites) */}
           {tab === 'sync' && (
             <div className="max-w-6xl mx-auto space-y-6">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
                   <h1 className="text-xl font-extrabold text-zinc-900">
-                    Multi-Website Store Sync (Bambu Lab MakerWorld, Printables &amp; External Sites)
+                    Bambu Lab MakerWorld Store Sync
                   </h1>
                   <p className="text-xs text-zinc-500 mt-0.5">
-                    Sync 3D printable products from Bambu Lab MakerWorld, Printables, Sketchfab, Thingiverse, or custom website feeds.
+                    Sync 3D printable products directly from Bambu Lab MakerWorld or custom catalog feeds.
                   </p>
                 </div>
                 <button
