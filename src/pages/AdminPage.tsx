@@ -99,6 +99,8 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
 
   const [quotes, setQuotes] = useState<AdminCustomQuote[]>([]);
   const [products, setProducts] = useState<OwnerCatalogItem[]>([]);
+  const [productsLoading, setProductsLoading] = useState(true);
+  const [productsError, setProductsError] = useState<string | null>(null);
   const [productTab, setProductTab] = useState<'active' | 'removed'>('active');
   const [productSearch, setProductSearch] = useState('');
   const [editingProduct, setEditingProduct] = useState<AdminProductDetail | null>(null);
@@ -156,11 +158,21 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
       );
       setLoading(false);
 
-      // Load full synced catalog asynchronously so Orders & Overview appear immediately
+      // Load synced catalog without blocking Orders & Overview, while surfacing loading/retry properly
+      setProductsLoading(true);
+      setProductsError(null);
       void ownerCatalogService
         .listProducts()
-        .then(setProducts)
-        .catch(() => {});
+        .then((list) => {
+          setProducts(list);
+          setProductsLoading(false);
+        })
+        .catch((err) => {
+          setProductsError(
+            err instanceof Error ? err.message : 'Unable to load synced products.'
+          );
+          setProductsLoading(false);
+        });
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Unable to load admin data.');
       setLoading(false);
@@ -1557,7 +1569,23 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
               </div>
 
               <div className="bg-white rounded-xl border border-zinc-200 divide-y divide-zinc-100 shadow-2xs overflow-hidden">
-                {visibleProducts.length === 0 ? (
+                {productsLoading && products.length === 0 ? (
+                  <div className="p-8 text-center text-xs text-zinc-500 flex items-center justify-center gap-2">
+                    <RefreshCw className="w-4 h-4 animate-spin text-[#9E7722]" />
+                    Loading synced catalog products...
+                  </div>
+                ) : productsError && products.length === 0 ? (
+                  <div className="p-8 text-center space-y-2">
+                    <p className="text-xs font-semibold text-red-700">{productsError}</p>
+                    <button
+                      type="button"
+                      onClick={() => void loadAll()}
+                      className="px-4 py-1.5 rounded-lg bg-[#18181B] text-[#EAD28B] text-xs font-bold cursor-pointer"
+                    >
+                      Retry Loading Products
+                    </button>
+                  </div>
+                ) : visibleProducts.length === 0 ? (
                   <div className="p-8 text-center text-xs text-zinc-500">
                     No products found. Run a sync from Sync Sources to import Bambu Lab MakerWorld designs.
                   </div>

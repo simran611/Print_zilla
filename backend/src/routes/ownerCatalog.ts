@@ -59,26 +59,73 @@ export async function registerOwnerCatalogRoutes(
 
   app.get('/api/v1/owner/products', async (request) => {
     ensureOwnerAccess(request);
-    const products = await prisma.product.findMany({
-      orderBy: { updatedAt: 'desc' },
-      include: {
-        category: true,
-        makerworldRef: true,
-        images: {
-          orderBy: { sortOrder: 'asc' },
-        },
-        variants: {
-          where: { deletedAt: null },
-          select: {
-            inStock: true,
-            stockCount: true,
+    const [products, variantStockStats] = await Promise.all([
+      prisma.product.findMany({
+        orderBy: { updatedAt: 'desc' },
+        select: {
+          id: true,
+          slug: true,
+          name: true,
+          sellingPricePaise: true,
+          mrpPaise: true,
+          discountPercent: true,
+          isAutoPriced: true,
+          isAvailable: true,
+          ratingAvg: true,
+          reviewCount: true,
+          publishStatus: true,
+          needsSpecReview: true,
+          printFileName: true,
+          printFileUrl: true,
+          printFileStorageKey: true,
+          category: {
+            select: { name: true },
+          },
+          makerworldRef: {
+            select: {
+              makerworldModelId: true,
+              makerworldUrl: true,
+              providerSource: true,
+              creatorName: true,
+              licenseType: true,
+              syncStatus: true,
+              estimatedFilamentG: true,
+            },
+          },
+          images: {
+            where: { deletedAt: null },
+            orderBy: { sortOrder: 'asc' },
+            take: 2,
+            select: {
+              cacheStatus: true,
+              cdnUrl: true,
+              sourceUrl: true,
+            },
+          },
+          _count: {
+            select: { variants: true },
           },
         },
-        _count: {
-          select: { variants: true },
-        },
-      },
-    });
+      }),
+      prisma.productVariant.groupBy({
+        by: ['productId', 'inStock'],
+        where: { deletedAt: null },
+        _sum: { stockCount: true },
+      }),
+    ]);
+
+    const stockByProductId = new Map<string, { hasInStockVariant: boolean; stockCount: number }>();
+    for (const row of variantStockStats) {
+      const curr = stockByProductId.get(row.productId) ?? {
+        hasInStockVariant: false,
+        stockCount: 0,
+      };
+      if (row.inStock) {
+        curr.hasInStockVariant = true;
+        curr.stockCount += row._sum.stockCount ?? 0;
+      }
+      stockByProductId.set(row.productId, curr);
+    }
 
     return {
       items: products.map((p) => {
@@ -87,8 +134,10 @@ export async function registerOwnerCatalogRoutes(
         const filamentG = p.makerworldRef?.estimatedFilamentG
           ? Number(p.makerworldRef.estimatedFilamentG)
           : Math.max(5, Math.round(p.sellingPricePaise / 500));
+        const variantStats = stockByProductId.get(p.id);
         const inStock =
-          p.isAvailable && (p.variants.length === 0 || p.variants.some((v) => v.inStock));
+          p.isAvailable &&
+          (p._count.variants === 0 || Boolean(variantStats?.hasInStockVariant));
         return {
           id: p.id,
           slug: p.slug,
@@ -102,9 +151,9 @@ export async function registerOwnerCatalogRoutes(
           inStock,
           stockCount: !p.isAvailable
             ? 0
-            : p.variants.length === 0
+            : p._count.variants === 0
             ? 25
-            : p.variants.reduce((sum, v) => sum + (v.inStock ? v.stockCount : 0), 0),
+            : variantStats?.stockCount ?? 0,
           ratingAvg: p.reviewCount > 0 ? Number(p.ratingAvg) : 0,
           reviewCount: p.reviewCount,
           weightGrams: Math.round(filamentG),
