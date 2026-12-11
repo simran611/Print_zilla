@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import type { Prisma, PrismaClient } from '@prisma/client';
+import type { Redis } from 'ioredis';
 import { z } from 'zod';
 import { resolveCategoryImage } from '../config/categoryImages.js';
 import type { AppEnv } from '../config/env.js';
@@ -855,12 +856,13 @@ async function syncMissingSearchResults(
 export async function registerCatalogRoutes(
   app: FastifyInstance,
   prisma: PrismaClient,
-  options?: { mediaProvider?: IMakerWorldProvider; env?: AppEnv }
+  options?: { mediaProvider?: IMakerWorldProvider; env?: AppEnv; redis?: Redis }
 ) {
   const isTestEnv = options?.env?.NODE_ENV === 'test';
   const catalogCache = new TtlLruCache(250);
   const mediaCache = new MediaByteCache();
   if (!isTestEnv) {
+    catalogCache.attachRedis(options?.redis);
     registerCatalogCache(catalogCache);
   }
 
@@ -868,17 +870,18 @@ export async function registerCatalogRoutes(
     key: string,
     ttlMs: number,
     compute: () => Promise<T>,
-    shouldCache?: (val: T) => boolean
+    shouldCache?: (val: T) => boolean,
+    redisTtlSeconds?: number
   ): Promise<T> => {
     if (isTestEnv) {
       return compute();
     }
-    return catalogCache.getOrCompute(key, ttlMs, compute, shouldCache);
+    return catalogCache.getOrCompute(key, ttlMs, compute, shouldCache, redisTtlSeconds);
   };
 
   app.get('/api/v1/categories', async (_request, reply) => {
-    reply.header('Cache-Control', 'public, max-age=30, stale-while-revalidate=120');
-    return cachedCompute('categories:all', 60_000, async () => {
+    reply.header('Cache-Control', 'public, max-age=120, stale-while-revalidate=600');
+    return cachedCompute('categories:all', 300_000, async () => {
       const categories = await prisma.category.findMany({
         where: { isActive: true, deletedAt: null },
         orderBy: { displayOrder: 'asc' },
@@ -910,8 +913,8 @@ export async function registerCatalogRoutes(
   });
 
   app.get('/api/v1/home', async (_request, reply) => {
-    reply.header('Cache-Control', 'public, max-age=30, stale-while-revalidate=120');
-    return cachedCompute('home:v2', 60_000, async () => {
+    reply.header('Cache-Control', 'public, max-age=60, stale-while-revalidate=300');
+    return cachedCompute('home:v2', 300_000, async () => {
       const categories = await prisma.category.findMany({
         where: { isActive: true, deletedAt: null },
         orderBy: { displayOrder: 'asc' },
@@ -1049,12 +1052,12 @@ export async function registerCatalogRoutes(
 
   app.get('/api/v1/products', async (request, reply) => {
     const query = queryProductsSchema.parse(request.query);
-    reply.header('Cache-Control', 'public, max-age=25, stale-while-revalidate=90');
+    reply.header('Cache-Control', 'public, max-age=45, stale-while-revalidate=180');
 
     const cacheKey = `products:${JSON.stringify(query)}`;
     return cachedCompute(
       cacheKey,
-      45_000,
+      120_000,
       async () => {
     const andFilters: Prisma.ProductWhereInput[] = [publishedWhereClause()];
 

@@ -14,20 +14,60 @@ import { ProductGrid } from '../components/product/ProductGrid';
 import { productService } from '../services/productService';
 import type { Category, PaginatedResult, Product, ProductFilterState, SortOption } from '../types';
 
+function isDefaultCatalogFilters(filters: ProductFilterState): boolean {
+  return (
+    !filters.search &&
+    (!filters.category || filters.category === 'all') &&
+    !filters.section &&
+    (filters.sort ?? 'popular') === 'popular' &&
+    (filters.page ?? 1) === 1 &&
+    filters.minPrice === undefined &&
+    filters.maxPrice === undefined &&
+    filters.minRating === undefined &&
+    (!filters.materials || filters.materials.length === 0) &&
+    (!filters.colors || filters.colors.length === 0) &&
+    (!filters.sizes || filters.sizes.length === 0) &&
+    !filters.customizableOnly &&
+    !filters.inStockOnly
+  );
+}
+
 export const ShopPage: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const [layout, setLayout] = useState<'grid' | 'list'>('grid');
   const [mobileFilterOpen, setMobileFilterOpen] = useState(false);
-  const [loading, setLoading] = useState(true);
+  const initialDefaultPage = useMemo(() => productService.getInitialDefaultProducts(), []);
+  const isInitialDefault = useMemo(
+    () =>
+      !searchParams.get('q') &&
+      (!searchParams.get('category') || searchParams.get('category') === 'all') &&
+      !searchParams.get('section') &&
+      (!searchParams.get('sort') || searchParams.get('sort') === 'popular'),
+    [searchParams]
+  );
+  const [loading, setLoading] = useState(() => !(isInitialDefault && initialDefaultPage.items.length > 0));
   const [error, setError] = useState<string | null>(null);
-  const [categories, setCategories] = useState<Category[]>([]);
-  const [items, setItems] = useState<Product[]>([]);
-  const [pagination, setPagination] = useState<Omit<PaginatedResult<Product>, 'items'>>({
-    total: 0,
-    page: 1,
-    totalPages: 1,
-    hasMore: false,
-  });
+  const [categories, setCategories] = useState<Category[]>(() =>
+    productService.getInitialCategories()
+  );
+  const [items, setItems] = useState<Product[]>(() =>
+    isInitialDefault ? initialDefaultPage.items : []
+  );
+  const [pagination, setPagination] = useState<Omit<PaginatedResult<Product>, 'items'>>(() =>
+    isInitialDefault
+      ? {
+          total: initialDefaultPage.total,
+          page: initialDefaultPage.page,
+          totalPages: initialDefaultPage.totalPages,
+          hasMore: initialDefaultPage.hasMore,
+        }
+      : {
+          total: 0,
+          page: 1,
+          totalPages: 1,
+          hasMore: false,
+        }
+  );
 
   const [localFilters, setLocalFilters] = useState<
     Omit<ProductFilterState, 'search' | 'category' | 'section' | 'sort'>
@@ -50,7 +90,7 @@ export const ShopPage: React.FC = () => {
   useEffect(() => {
     const controller = new AbortController();
     productService
-      .getCategories(controller.signal)
+      .getCategories(controller.signal, { forceRefresh: true })
       .then(setCategories)
       .catch(() => {});
     return () => controller.abort();
@@ -60,16 +100,22 @@ export const ShopPage: React.FC = () => {
 
   useEffect(() => {
     setLocalFilters((prev) => (prev.page === 1 ? prev : { ...prev, page: 1 }));
-    setItems([]);
-  }, [searchKey]);
+    if (!isInitialDefault) {
+      setItems([]);
+    }
+  }, [searchKey, isInitialDefault]);
 
   const fetchCatalog = useCallback(
     async (signal?: AbortSignal) => {
-      setLoading(true);
-      setError(null);
-      if ((filters.page ?? 1) === 1) {
-        setItems([]);
+      const defaultView = isDefaultCatalogFilters(filters);
+      const hasSeedItems = defaultView && initialDefaultPage.items.length > 0;
+      if (!hasSeedItems) {
+        setLoading(true);
+        if ((filters.page ?? 1) === 1) {
+          setItems([]);
+        }
       }
+      setError(null);
       try {
         const res = await productService.queryProducts(filters, signal);
         if (!signal?.aborted) {
@@ -86,14 +132,16 @@ export const ShopPage: React.FC = () => {
         }
       } catch (err) {
         if (!signal?.aborted) {
-          setError(
-            err instanceof Error ? err.message : 'Unable to load products from catalog.'
-          );
+          if (!hasSeedItems) {
+            setError(
+              err instanceof Error ? err.message : 'Unable to load products from catalog.'
+            );
+          }
           setLoading(false);
         }
       }
     },
-    [filters]
+    [filters, initialDefaultPage.items.length]
   );
 
   useEffect(() => {

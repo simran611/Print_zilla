@@ -18,10 +18,12 @@ export const ProductMediaImage: React.FC<ProductMediaImageProps> = ({
   style,
   debugContext,
 }) => {
+  const [loadedSrc, setLoadedSrc] = useState<string | null>(null);
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
 
   const cleanSrc = src?.trim() ?? '';
   const hasError = Boolean(cleanSrc) && failedSrc === cleanSrc;
+  const isLoaded = Boolean(cleanSrc) && loadedSrc === cleanSrc;
 
   if (!cleanSrc || hasError) {
     return (
@@ -44,22 +46,35 @@ export const ProductMediaImage: React.FC<ProductMediaImageProps> = ({
   }
 
   return (
-    <img
-      src={cleanSrc}
-      alt={alt}
-      loading={loading}
-      decoding="async"
-      style={style}
-      onError={(e) => {
-        console.error('[PrintZilla] Product image failed to load', {
-          src: cleanSrc,
-          alt,
-          context: debugContext ?? 'storefront',
-          currentSrc: e.currentTarget.currentSrc,
-        });
-        setFailedSrc(cleanSrc);
-      }}
-      className={`w-full h-full object-contain ${className}`}
-    />
+    <div className="relative w-full h-full flex items-center justify-center">
+      {!isLoaded && (
+        <div
+          aria-hidden="true"
+          className="absolute inset-0 flex flex-col items-center justify-center bg-[#FAF9F6] animate-pulse"
+        >
+          <Box className="w-6 h-6 text-[#C69A3B]/60" />
+        </div>
+      )}
+      <img
+        src={cleanSrc}
+        alt={alt}
+        loading={loading}
+        decoding="async"
+        style={style}
+        onLoad={() => setLoadedSrc(cleanSrc)}
+        onError={(e) => {
+          console.error('[PrintZilla] Product image failed to load', {
+            src: cleanSrc,
+            alt,
+            context: debugContext ?? 'storefront',
+            currentSrc: e.currentTarget.currentSrc,
+          });
+          setFailedSrc(cleanSrc);
+        }}
+        className={`w-full h-full object-contain transition-opacity duration-200 ${
+          isLoaded ? 'opacity-100' : 'opacity-0'
+        } ${className}`}
+      />
+    </div>
   );
 };

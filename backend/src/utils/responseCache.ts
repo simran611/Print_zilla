@@ -1,19 +1,47 @@
 /**
  * Lightweight in-memory TTL/LRU response cache with single-flight request
- * coalescing so high concurrent traffic collapses duplicate database queries
- * into one in-flight lookup.
+ * coalescing and optional Redis L2 backing so cold restarts recover cached
+ * catalog payloads in milliseconds instead of repeating heavy database queries.
  */
+
+import type { Redis } from 'ioredis';
 
 interface CacheEntry<V> {
   value: V;
   expiresAt: number;
 }
 
+const REDIS_CACHE_PREFIX = 'pz:catalog:v3:';
+const REDIS_READ_TIMEOUT_MS = 300;
+
+async function readRedisWithTimeout(redis: Redis, key: string): Promise<string | null> {
+  if (redis.status !== 'ready') return null;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const result = await Promise.race([
+      redis.get(key),
+      new Promise<null>((resolve) => {
+        timer = setTimeout(() => resolve(null), REDIS_READ_TIMEOUT_MS);
+      }),
+    ]);
+    return result;
+  } catch {
+    return null;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
 export class TtlLruCache<V = unknown> {
   private readonly store = new Map<string, CacheEntry<V>>();
   private readonly inFlight = new Map<string, Promise<V>>();
+  private redis: Redis | null = null;
 
   constructor(private readonly maxEntries = 250) {}
+
+  public attachRedis(redis: Redis | undefined): void {
+    this.redis = redis ?? null;
+  }
 
   public get(key: string): V | undefined {
     const entry = this.store.get(key);
@@ -47,7 +75,8 @@ export class TtlLruCache<V = unknown> {
     key: string,
     ttlMs: number,
     compute: () => Promise<T>,
-    shouldCache?: (value: T) => boolean
+    shouldCache?: (value: T) => boolean,
+    redisTtlSeconds?: number
   ): Promise<T> {
     const cached = this.get(key);
     if (cached !== undefined) {
@@ -60,9 +89,28 @@ export class TtlLruCache<V = unknown> {
     }
 
     const promise = (async () => {
+      if (this.redis) {
+        const raw = await readRedisWithTimeout(this.redis, `${REDIS_CACHE_PREFIX}${key}`);
+        if (raw) {
+          try {
+            const parsed = JSON.parse(raw) as T;
+            this.set(key, parsed, ttlMs);
+            return parsed;
+          } catch {
+            // ignore corrupted cache entries
+          }
+        }
+      }
+
       const result = await compute();
       if (!shouldCache || shouldCache(result)) {
         this.set(key, result, ttlMs);
+        if (this.redis && this.redis.status === 'ready') {
+          const ttlSec = redisTtlSeconds ?? Math.max(60, Math.ceil((ttlMs * 3) / 1000));
+          void this.redis
+            .set(`${REDIS_CACHE_PREFIX}${key}`, JSON.stringify(result), 'EX', ttlSec)
+            .catch(() => {});
+        }
       }
       return result;
     })().finally(() => {
@@ -75,6 +123,29 @@ export class TtlLruCache<V = unknown> {
 
   public clear(): void {
     this.store.clear();
+    if (this.redis && this.redis.status === 'ready') {
+      const redis = this.redis;
+      void (async () => {
+        try {
+          let cursor = '0';
+          do {
+            const [nextCursor, keys] = await redis.scan(
+              cursor,
+              'MATCH',
+              `${REDIS_CACHE_PREFIX}*`,
+              'COUNT',
+              100
+            );
+            cursor = nextCursor;
+            if (keys.length > 0) {
+              await redis.del(...keys);
+            }
+          } while (cursor !== '0');
+        } catch {
+          // non-fatal Redis cleanup error
+        }
+      })();
+    }
   }
 }
 

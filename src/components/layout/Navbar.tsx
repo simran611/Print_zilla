@@ -34,16 +34,18 @@ export const Navbar: React.FC = () => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [catMenuOpen, setCatMenuOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
-  const [categories, setCategories] = useState<Category[]>([]);
+  const [categories, setCategories] = useState<Category[]>(() =>
+    productService.getInitialCategories()
+  );
   const location = useLocation();
 
   useEffect(() => {
     const controller = new AbortController();
     productService
-      .getCategories(controller.signal)
+      .getCategories(controller.signal, { forceRefresh: true })
       .then(setCategories)
       .catch(() => {
-        // Navbar gracefully falls back to empty dropdown if API unavailable
+        // Navbar retains instant cached/bootstrap categories if API unavailable
       });
     return () => controller.abort();
   }, []);

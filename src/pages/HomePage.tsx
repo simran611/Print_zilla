@@ -18,19 +18,26 @@ import { productService, type HomeCatalogResponse } from '../services/productSer
 import type { Product } from '../types';
 
 export const HomePage: React.FC = () => {
-  const [homeData, setHomeData] = useState<HomeCatalogResponse | null>(null);
-  const [exploreProducts, setExploreProducts] = useState<Product[]>([]);
-  const [totalProducts, setTotalProducts] = useState(0);
+  const initialHome = React.useMemo(() => productService.getInitialHomeData(), []);
+  const [homeData, setHomeData] = useState<HomeCatalogResponse>(initialHome);
+  const [exploreProducts, setExploreProducts] = useState<Product[]>(
+    () => initialHome.explore?.items ?? []
+  );
+  const [totalProducts, setTotalProducts] = useState<number>(
+    () => initialHome.explore?.total ?? initialHome.explore?.items.length ?? 0
+  );
   const [page, setPage] = useState(1);
   const [loadingMore, setLoadingMore] = useState(false);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const loadHome = useCallback(async (signal?: AbortSignal) => {
-    setLoading(true);
+  const loadHome = useCallback(async (signal?: AbortSignal, showLoader = false) => {
+    if (showLoader) {
+      setLoading(true);
+    }
     setError(null);
     try {
-      const data = await productService.getHomeData(signal);
+      const data = await productService.getHomeData(signal, { forceRefresh: true });
       if (signal?.aborted) return;
 
       const prodPage =
@@ -46,11 +53,13 @@ export const HomePage: React.FC = () => {
       }
     } catch (err) {
       if (!signal?.aborted) {
-        setError(
-          err instanceof Error
-            ? err.message
-            : 'Unable to connect to Print Zilla catalog service.'
-        );
+        if (showLoader) {
+          setError(
+            err instanceof Error
+              ? err.message
+              : 'Unable to connect to Print Zilla catalog service.'
+          );
+        }
         setLoading(false);
       }
     }
@@ -165,7 +174,7 @@ export const HomePage: React.FC = () => {
               <div className="grid grid-cols-3 gap-4 pt-4 border-t border-[#E6E2D8] max-w-md">
                 <div>
                   <p className="text-lg sm:text-xl font-extrabold text-[#111111]">
-                    {categories.length}
+                    {categories.length > 0 ? categories.length : 13}
                   </p>
                   <p className="text-[11px] text-zinc-500">Curated Categories</p>
                 </div>
@@ -224,7 +233,7 @@ export const HomePage: React.FC = () => {
             <ErrorState
               title="Catalog Unavailable"
               message={error}
-              onRetry={() => void loadHome()}
+              onRetry={() => void loadHome(undefined, true)}
             />
           ) : (
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3 sm:gap-4">

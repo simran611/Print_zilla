@@ -1,3 +1,4 @@
+import { BOOTSTRAP_CATEGORIES, BOOTSTRAP_HOME_DATA } from '../data/bootstrapCatalog';
 import type { Category, PaginatedResult, Product, ProductFilterState } from '../types';
 import { apiGet, resolveMediaUrl } from './apiClient';
 
@@ -33,9 +34,61 @@ export interface ProductDetailResponse {
   alsoBought: Product[];
 }
 
-const CLIENT_CACHE_TTL_MS = 30_000;
+const CLIENT_CACHE_TTL_MS = 60_000;
+const SWR_STORAGE_PREFIX = 'print_zilla_swr_v1:';
+const SWR_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const clientCache = new Map<string, { value: unknown; expiresAt: number }>();
 const clientInFlight = new Map<string, Promise<unknown>>();
+
+function normalizeHomeResponse(data: HomeCatalogResponse): HomeCatalogResponse {
+  return {
+    categories: data.categories.map(normalizeCategory),
+    sections: {
+      trending: data.sections.trending.map(normalizeProduct),
+      bestsellers: data.sections.bestsellers.map(normalizeProduct),
+      newArrivals: data.sections.newArrivals.map(normalizeProduct),
+      personalized: data.sections.personalized.map(normalizeProduct),
+      under500: data.sections.under500.map(normalizeProduct),
+    },
+    explore: data.explore
+      ? {
+          ...data.explore,
+          items: data.explore.items.map(normalizeProduct),
+        }
+      : undefined,
+  };
+}
+
+function readPersistentCache<T>(key: string): T | undefined {
+  if (typeof window === 'undefined') return undefined;
+  try {
+    const raw = window.localStorage.getItem(`${SWR_STORAGE_PREFIX}${key}`);
+    if (!raw) return undefined;
+    const parsed = JSON.parse(raw) as { savedAt?: number; value?: T };
+    if (!parsed || typeof parsed.savedAt !== 'number' || parsed.value === undefined) {
+      return undefined;
+    }
+    if (Date.now() - parsed.savedAt > SWR_MAX_AGE_MS) {
+      window.localStorage.removeItem(`${SWR_STORAGE_PREFIX}${key}`);
+      return undefined;
+    }
+    return parsed.value;
+  } catch {
+    return undefined;
+  }
+}
+
+function writePersistentCache<T>(key: string, value: T): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(
+      `${SWR_STORAGE_PREFIX}${key}`,
+      JSON.stringify({ savedAt: Date.now(), value })
+    );
+  } catch {
+    // ignore storage quota errors
+  }
+}
 
 function getClientCached<T>(key: string): T | undefined {
   const entry = clientCache.get(key);
@@ -57,38 +110,93 @@ function setClientCached<T>(key: string, value: T): T {
 }
 
 export const productService = {
-  async getCategories(signal?: AbortSignal): Promise<Category[]> {
-    const cacheKey = 'categories';
-    const hit = getClientCached<Category[]>(cacheKey);
-    if (hit) return hit;
+  getInitialHomeData(): HomeCatalogResponse {
+    const memHit = getClientCached<HomeCatalogResponse>('home');
+    if (memHit && memHit.categories.length > 0) return memHit;
 
-    const data = await apiGet<{ items: Category[] }>('/api/v1/categories', signal);
-    return setClientCached(cacheKey, data.items.map(normalizeCategory));
+    const stored = readPersistentCache<HomeCatalogResponse>('home');
+    if (stored && stored.categories.length > 0) {
+      return normalizeHomeResponse(stored);
+    }
+
+    return normalizeHomeResponse(BOOTSTRAP_HOME_DATA);
   },
 
-  async getHomeData(signal?: AbortSignal): Promise<HomeCatalogResponse> {
-    const cacheKey = 'home';
-    const hit = getClientCached<HomeCatalogResponse>(cacheKey);
-    if (hit) return hit;
+  getInitialCategories(): Category[] {
+    const memHit = getClientCached<Category[]>('categories');
+    if (memHit && memHit.length > 0) return memHit;
 
-    const data = await apiGet<HomeCatalogResponse>('/api/v1/home', signal);
-    const normalized: HomeCatalogResponse = {
-      categories: data.categories.map(normalizeCategory),
-      sections: {
-        trending: data.sections.trending.map(normalizeProduct),
-        bestsellers: data.sections.bestsellers.map(normalizeProduct),
-        newArrivals: data.sections.newArrivals.map(normalizeProduct),
-        personalized: data.sections.personalized.map(normalizeProduct),
-        under500: data.sections.under500.map(normalizeProduct),
-      },
-      explore: data.explore
-        ? {
-            ...data.explore,
-            items: data.explore.items.map(normalizeProduct),
-          }
-        : undefined,
-    };
+    const stored = readPersistentCache<Category[]>('categories');
+    if (stored && stored.length > 0) {
+      return stored.map(normalizeCategory);
+    }
+
+    const storedHome = readPersistentCache<HomeCatalogResponse>('home');
+    if (storedHome && storedHome.categories.length > 0) {
+      return storedHome.categories.map(normalizeCategory);
+    }
+
+    return BOOTSTRAP_CATEGORIES.map(normalizeCategory);
+  },
+
+  getInitialDefaultProducts(): PaginatedResult<Product> {
+    const home = this.getInitialHomeData();
+    if (home.explore && home.explore.items.length > 0) {
+      return home.explore;
+    }
+    return { items: [], total: 0, page: 1, totalPages: 1, hasMore: false };
+  },
+
+  async getCategories(
+    signal?: AbortSignal,
+    options?: { forceRefresh?: boolean }
+  ): Promise<Category[]> {
+    const cacheKey = 'categories';
+    if (!options?.forceRefresh) {
+      const hit = getClientCached<Category[]>(cacheKey);
+      if (hit) return hit;
+    }
+
+    const data = await apiGet<{ items: Category[] }>('/api/v1/categories', signal);
+    const normalized = data.items.map(normalizeCategory);
+    writePersistentCache(cacheKey, data.items);
     return setClientCached(cacheKey, normalized);
+  },
+
+  async getHomeData(
+    signal?: AbortSignal,
+    options?: { forceRefresh?: boolean }
+  ): Promise<HomeCatalogResponse> {
+    const cacheKey = 'home';
+    if (!options?.forceRefresh) {
+      const hit = getClientCached<HomeCatalogResponse>(cacheKey);
+      if (hit) return hit;
+    }
+
+    const existingPromise = clientInFlight.get(cacheKey) as
+      | Promise<HomeCatalogResponse>
+      | undefined;
+    if (existingPromise && !signal?.aborted) {
+      return existingPromise;
+    }
+
+    const requestPromise = (async () => {
+      const data = await apiGet<HomeCatalogResponse>('/api/v1/home', signal);
+      const normalized = normalizeHomeResponse(data);
+      writePersistentCache(cacheKey, data);
+      if (data.categories.length > 0) {
+        writePersistentCache('categories', data.categories);
+        setClientCached('categories', normalized.categories);
+      }
+      return setClientCached(cacheKey, normalized);
+    })().finally(() => {
+      clientInFlight.delete(cacheKey);
+    });
+
+    if (!signal) {
+      clientInFlight.set(cacheKey, requestPromise);
+    }
+    return requestPromise;
   },
 
   async getProductBySlugOrId(
