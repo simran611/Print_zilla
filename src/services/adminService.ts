@@ -162,6 +162,44 @@ export interface AdminSyncLog {
   finishedAt: string | null;
 }
 
+export interface AdminProductVariantTier {
+  sizeLabel: string;
+  priceInr: number;
+  estimatedFilamentG: number | null;
+  inStock: boolean;
+  stockCount: number;
+}
+
+export interface AdminProductReview {
+  id: string;
+  userName: string;
+  rating: number;
+  title: string;
+  comment: string;
+  variantLabel: string | null;
+  verifiedPurchase: boolean;
+  createdAt: string;
+}
+
+export interface AdminProductDetail {
+  id: string;
+  slug: string;
+  name: string;
+  categoryName: string;
+  priceInr: number;
+  mrpInr: number;
+  discountPercent: number;
+  isAutoPriced: boolean;
+  isAvailable: boolean;
+  inStock: boolean;
+  weightGrams: number;
+  ratingAvg: number;
+  reviewCount: number;
+  publishStatus: string;
+  variants: AdminProductVariantTier[];
+  reviews: AdminProductReview[];
+}
+
 export async function downloadAdminFile(path: string, fallbackFileName: string): Promise<void> {
   const token = getAuthToken();
   const res = await fetch(`${API_BASE_URL}${path}`, {
@@ -234,6 +272,61 @@ export const adminService = {
     }
   ): Promise<void> {
     await apiPatch(`/api/v1/orders/${encodeURIComponent(orderId)}/status`, payload);
+  },
+
+  async updateOrder(
+    orderId: string,
+    payload: {
+      status?: string;
+      paymentStatus?: 'PENDING' | 'PAID' | 'FAILED' | 'REFUNDED';
+      discountInr?: number;
+      deliveryFeeInr?: number;
+      trackingNumber?: string;
+      courierName?: string;
+      note?: string;
+      itemUpdates?: Array<{
+        id: string;
+        unitPriceInr?: number;
+        quantity?: number;
+        customNote?: string;
+      }>;
+    }
+  ): Promise<void> {
+    await apiPatch(`/api/v1/admin/orders/${encodeURIComponent(orderId)}`, payload);
+  },
+
+  async getProductDetail(idOrSlug: string, signal?: AbortSignal): Promise<AdminProductDetail> {
+    const data = await apiGet<{ product: AdminProductDetail }>(
+      `/api/v1/admin/products/${encodeURIComponent(idOrSlug)}`,
+      signal
+    );
+    return data.product;
+  },
+
+  async updateProduct(
+    id: string,
+    payload: {
+      name?: string;
+      priceInr?: number;
+      mrpInr?: number;
+      discountPercent?: number;
+      weightGrams?: number;
+      isAvailable?: boolean;
+      resetToAutoPrice?: boolean;
+      variantUpdates?: Array<{
+        sizeLabel: string;
+        priceInr?: number;
+        inStock?: boolean;
+      }>;
+    }
+  ): Promise<void> {
+    await apiPatch(`/api/v1/admin/products/${encodeURIComponent(id)}`, payload);
+  },
+
+  async deleteProductReview(productId: string, reviewId: string): Promise<void> {
+    await apiDelete(
+      `/api/v1/admin/products/${encodeURIComponent(productId)}/reviews/${encodeURIComponent(reviewId)}`
+    );
   },
 
   async attachProductPrintFile(

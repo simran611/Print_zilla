@@ -210,10 +210,10 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, layout = 'gri
           type="button"
           onClick={handleAddToCart}
           disabled={!product.inStock}
-          className="w-full h-9 rounded-lg text-xs font-bold tracking-wide inline-flex items-center justify-center gap-1.5 product-card-add-btn cursor-pointer disabled:opacity-50"
+          className="w-full h-9 rounded-lg text-xs font-bold tracking-wide inline-flex items-center justify-center gap-1.5 product-card-add-btn cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
         >
           <Plus className="w-3.5 h-3.5" />
-          Add to Cart
+          {product.inStock ? 'Add to Cart' : 'Not Available'}
         </button>
       </div>
     </div>

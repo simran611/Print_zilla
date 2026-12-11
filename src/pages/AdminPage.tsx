@@ -11,15 +11,18 @@ import {
   Home,
   Layers,
   Package,
+  Pencil,
   Plus,
   Printer,
   RefreshCw,
   RotateCcw,
   Search,
   ShoppingBag,
+  Star,
   Trash2,
   Upload,
   Users,
+  X,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useStore } from '../context/StoreContext';
@@ -31,6 +34,8 @@ import {
   type AdminOrder,
   type AdminOrderItem,
   type AdminOverviewResponse,
+  type AdminProductDetail,
+  type AdminProductVariantTier,
   type AdminSyncLog,
   type AdminSyncSource,
 } from '../services/adminService';
@@ -95,6 +100,15 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
   const [quotes, setQuotes] = useState<AdminCustomQuote[]>([]);
   const [products, setProducts] = useState<OwnerCatalogItem[]>([]);
   const [productTab, setProductTab] = useState<'active' | 'removed'>('active');
+  const [productSearch, setProductSearch] = useState('');
+  const [editingProduct, setEditingProduct] = useState<AdminProductDetail | null>(null);
+  const [editProductName, setEditProductName] = useState('');
+  const [editProductPrice, setEditProductPrice] = useState('');
+  const [editProductDiscount, setEditProductDiscount] = useState('0');
+  const [editProductMrp, setEditProductMrp] = useState('');
+  const [editProductWeight, setEditProductWeight] = useState('');
+  const [editProductAvailable, setEditProductAvailable] = useState(true);
+  const [editProductVariants, setEditProductVariants] = useState<AdminProductVariantTier[]>([]);
   const [customers, setCustomers] = useState<AdminCustomer[]>([]);
   const [syncSources, setSyncSources] = useState<AdminSyncSource[]>([]);
   const [syncLogs, setSyncLogs] = useState<AdminSyncLog[]>([]);
@@ -103,8 +117,13 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [busyKey, setBusyKey] = useState<string | null>(null);
 
-  // Order fulfillment editor state
+  // Order fulfillment + pricing editor state
   const [nextStatus, setNextStatus] = useState('PRINTING');
+  const [nextPaymentStatus, setNextPaymentStatus] = useState<'PENDING' | 'PAID' | 'FAILED' | 'REFUNDED'>('PENDING');
+  const [editOrderDiscount, setEditOrderDiscount] = useState('0');
+  const [editOrderDeliveryFee, setEditOrderDeliveryFee] = useState('0');
+  const [editOrderItemPrices, setEditOrderItemPrices] = useState<Record<string, string>>({});
+  const [editOrderItemNotes, setEditOrderItemNotes] = useState<Record<string, string>>({});
   const [courierName, setCourierName] = useState('');
   const [trackingNumber, setTrackingNumber] = useState('');
   const [statusNote, setStatusNote] = useState('');
@@ -166,6 +185,17 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
   const openOrderDetail = (order: AdminOrder) => {
     setSelectedOrder(order);
     setNextStatus(order.status === 'ORDER_PLACED' ? 'PRINTING' : order.status);
+    setNextPaymentStatus(
+      (order.paymentStatus as 'PENDING' | 'PAID' | 'FAILED' | 'REFUNDED') || 'PENDING'
+    );
+    setEditOrderDiscount(String(order.discountInr ?? 0));
+    setEditOrderDeliveryFee(String(order.deliveryFeeInr ?? 0));
+    setEditOrderItemPrices(
+      Object.fromEntries(order.items.map((item) => [item.id, String(item.unitPriceInr)]))
+    );
+    setEditOrderItemNotes(
+      Object.fromEntries(order.items.map((item) => [item.id, item.customNote ?? '']))
+    );
     setCourierName(order.courierName ?? '');
     setTrackingNumber(order.trackingNumber ?? '');
     setStatusNote('');
@@ -177,15 +207,27 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
     if (!selectedOrder) return;
     setBusyKey(`order-${selectedOrder.id}`);
     try {
-      await adminService.updateOrderStatus(selectedOrder.id, {
+      const parsedDiscount = Math.max(0, Number.parseInt(editOrderDiscount, 10) || 0);
+      const parsedDelivery = Math.max(0, Number.parseInt(editOrderDeliveryFee, 10) || 0);
+      const itemUpdates = selectedOrder.items.map((item) => ({
+        id: item.id,
+        unitPriceInr: Math.max(1, Number.parseInt(editOrderItemPrices[item.id] ?? '', 10) || item.unitPriceInr),
+        customNote: editOrderItemNotes[item.id] ?? '',
+      }));
+
+      await adminService.updateOrder(selectedOrder.id, {
         status: nextStatus,
+        paymentStatus: nextPaymentStatus,
+        discountInr: parsedDiscount,
+        deliveryFeeInr: parsedDelivery,
         courierName: courierName.trim() || undefined,
         trackingNumber: trackingNumber.trim() || undefined,
         note: statusNote.trim() || undefined,
+        itemUpdates,
       });
       pushToast({
         title: `Order ${selectedOrder.orderNumber} updated`,
-        description: `Status set to ${nextStatus.replace('_', ' ')}`,
+        description: `Status, pricing & details saved cleanly.`,
         variant: 'gold',
       });
       await loadAll();
@@ -193,6 +235,117 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
       pushToast({
         title: 'Update failed',
         description: err instanceof Error ? err.message : 'Unable to update order',
+        variant: 'error',
+      });
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const openProductEditor = async (item: OwnerCatalogItem) => {
+    setBusyKey(`edit-open-${item.id}`);
+    try {
+      const detail = await adminService.getProductDetail(item.id);
+      setEditingProduct(detail);
+      setEditProductName(detail.name);
+      setEditProductPrice(String(detail.priceInr));
+      setEditProductDiscount(String(detail.discountPercent));
+      setEditProductMrp(String(detail.mrpInr));
+      setEditProductWeight(String(detail.weightGrams));
+      setEditProductAvailable(detail.isAvailable);
+      setEditProductVariants(detail.variants);
+    } catch (err) {
+      pushToast({
+        title: 'Could not load product',
+        description: err instanceof Error ? err.message : 'Failed to fetch product details',
+        variant: 'error',
+      });
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const handleToggleProductAvailability = async (item: OwnerCatalogItem) => {
+    const nextAvailable = !(item.isAvailable ?? item.inStock ?? true);
+    setBusyKey(`avail-${item.id}`);
+    try {
+      await adminService.updateProduct(item.id, { isAvailable: nextAvailable });
+      pushToast({
+        title: nextAvailable ? 'Marked Available' : 'Marked Not Available',
+        description: `${item.name} is now ${nextAvailable ? 'in stock' : 'out of stock'}.`,
+        variant: 'gold',
+      });
+      await loadAll();
+    } catch (err) {
+      pushToast({
+        title: 'Failed to update availability',
+        description: err instanceof Error ? err.message : 'Try again',
+        variant: 'error',
+      });
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const handleSaveProductEdit = async (e: React.FormEvent, resetToAutoPrice = false) => {
+    e.preventDefault();
+    if (!editingProduct) return;
+    setBusyKey(`save-prod-${editingProduct.id}`);
+    try {
+      const parsedPrice = Math.max(1, Number.parseInt(editProductPrice, 10) || editingProduct.priceInr);
+      const parsedDiscount = Math.min(90, Math.max(0, Number.parseInt(editProductDiscount, 10) || 0));
+      const parsedMrp = Math.max(parsedPrice, Number.parseInt(editProductMrp, 10) || parsedPrice);
+      const parsedWeight = Math.max(5, Math.min(5000, Number.parseInt(editProductWeight, 10) || editingProduct.weightGrams));
+
+      await adminService.updateProduct(editingProduct.id, {
+        name: editProductName.trim() || undefined,
+        ...(resetToAutoPrice
+          ? { resetToAutoPrice: true, weightGrams: parsedWeight, isAvailable: editProductAvailable }
+          : {
+              priceInr: parsedPrice,
+              discountPercent: parsedDiscount,
+              mrpInr: parsedMrp,
+              weightGrams: parsedWeight,
+              isAvailable: editProductAvailable,
+              variantUpdates: editProductVariants.map((v) => ({
+                sizeLabel: v.sizeLabel,
+                priceInr: Math.max(1, v.priceInr),
+                inStock: v.inStock,
+              })),
+            }),
+      });
+      pushToast({
+        title: 'Product updated',
+        description: resetToAutoPrice
+          ? `${editProductName} reset to ₹5/gm studio pricing.`
+          : `${editProductName} pricing & availability saved.`,
+        variant: 'gold',
+      });
+      setEditingProduct(null);
+      await loadAll();
+    } catch (err) {
+      pushToast({
+        title: 'Save failed',
+        description: err instanceof Error ? err.message : 'Unable to save product',
+        variant: 'error',
+      });
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const handleDeleteCustomerReview = async (productId: string, reviewId: string) => {
+    setBusyKey(`del-rev-${reviewId}`);
+    try {
+      await adminService.deleteProductReview(productId, reviewId);
+      const refreshed = await adminService.getProductDetail(productId);
+      setEditingProduct(refreshed);
+      await loadAll();
+      pushToast({ title: 'Review removed', variant: 'default' });
+    } catch (err) {
+      pushToast({
+        title: 'Could not remove review',
+        description: err instanceof Error ? err.message : 'Try again',
         variant: 'error',
       });
     } finally {
@@ -369,12 +522,14 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
   const removedProducts = products.filter((p) => p.publishStatus === 'ARCHIVED');
   const visibleProducts = useMemo(() => {
     const list = productTab === 'active' ? activeProducts : removedProducts;
-    const q = globalSearch.trim().toLowerCase();
+    const q = (productSearch || globalSearch).trim().toLowerCase();
     if (!q) return list;
     return list.filter((p) =>
-      `${p.name} ${p.categoryName} ${p.creatorName ?? ''}`.toLowerCase().includes(q)
+      `${p.name} ${p.categoryName} ${p.creatorName ?? ''} ${p.providerSource ?? ''}`
+        .toLowerCase()
+        .includes(q)
     );
-  }, [activeProducts, removedProducts, productTab, globalSearch]);
+  }, [activeProducts, removedProducts, productTab, productSearch, globalSearch]);
 
   const navItems: Array<{
     id: AdminTab;
@@ -949,14 +1104,45 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
                                     </p>
                                   )}
                                 </div>
-                                <div className="text-right shrink-0">
+                                <div className="text-right shrink-0 space-y-1.5">
                                   <p className="text-xs font-bold text-zinc-900">
                                     {formatINR(item.unitPriceInr)} × {item.quantity}
                                   </p>
                                   <p className="text-xs font-extrabold text-zinc-900 mt-0.5">
                                     {formatINR(item.unitPriceInr * item.quantity)}
                                   </p>
+                                  <div className="flex items-center justify-end gap-1">
+                                    <span className="text-[10px] text-zinc-500">Edit ₹</span>
+                                    <input
+                                      type="number"
+                                      min={1}
+                                      value={editOrderItemPrices[item.id] ?? String(item.unitPriceInr)}
+                                      onChange={(e) =>
+                                        setEditOrderItemPrices((prev) => ({
+                                          ...prev,
+                                          [item.id]: e.target.value,
+                                        }))
+                                      }
+                                      aria-label={`Unit price for ${item.name}`}
+                                      className="w-20 h-7 px-2 rounded border border-zinc-200 text-xs text-right font-semibold"
+                                    />
+                                  </div>
                                 </div>
+                              </div>
+
+                              <div className="mt-2">
+                                <input
+                                  type="text"
+                                  value={editOrderItemNotes[item.id] ?? item.customNote ?? ''}
+                                  onChange={(e) =>
+                                    setEditOrderItemNotes((prev) => ({
+                                      ...prev,
+                                      [item.id]: e.target.value,
+                                    }))
+                                  }
+                                  placeholder="Edit item note / custom print instructions..."
+                                  className="w-full h-8 px-2.5 rounded border border-zinc-200 text-xs text-zinc-700"
+                                />
                               </div>
 
                               {/* Print Specs from Bambu Lab MakerWorld / Source */}
@@ -1042,13 +1228,13 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
                     </div>
                   </div>
 
-                  {/* Fulfillment & Printer Queue Status Update */}
+                  {/* Fulfillment, Pricing & Printer Queue Status Update */}
                   <form
                     onSubmit={handleUpdateOrder}
                     className="bg-white rounded-xl border border-zinc-200 p-5 space-y-4 shadow-2xs"
                   >
                     <h2 className="text-sm font-bold text-zinc-900">
-                      Update Print &amp; Shipping Status
+                      Edit &amp; Update Order, Pricing &amp; Shipping Status
                     </h2>
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                       <div>
@@ -1067,6 +1253,49 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
                           <option value="DELIVERED">Delivered</option>
                           <option value="CANCELLED">Cancelled</option>
                         </select>
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-semibold text-zinc-600 mb-1">
+                          Payment Status
+                        </label>
+                        <select
+                          value={nextPaymentStatus}
+                          onChange={(e) =>
+                            setNextPaymentStatus(
+                              e.target.value as 'PENDING' | 'PAID' | 'FAILED' | 'REFUNDED'
+                            )
+                          }
+                          className="w-full h-9 px-2.5 rounded-lg border border-zinc-200 text-xs bg-white"
+                        >
+                          <option value="PENDING">Pending</option>
+                          <option value="PAID">Paid</option>
+                          <option value="FAILED">Failed</option>
+                          <option value="REFUNDED">Refunded</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-semibold text-zinc-600 mb-1">
+                          Order Discount (₹)
+                        </label>
+                        <input
+                          type="number"
+                          min={0}
+                          value={editOrderDiscount}
+                          onChange={(e) => setEditOrderDiscount(e.target.value)}
+                          className="w-full h-9 px-3 rounded-lg border border-zinc-200 text-xs"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-semibold text-zinc-600 mb-1">
+                          Delivery Fee (₹)
+                        </label>
+                        <input
+                          type="number"
+                          min={0}
+                          value={editOrderDeliveryFee}
+                          onChange={(e) => setEditOrderDeliveryFee(e.target.value)}
+                          className="w-full h-9 px-3 rounded-lg border border-zinc-200 text-xs"
+                        />
                       </div>
                       <div>
                         <label className="block text-[11px] font-semibold text-zinc-600 mb-1">
@@ -1111,7 +1340,7 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
                       className="px-4 py-2 rounded-lg bg-[#18181B] text-white text-xs font-bold hover:bg-zinc-800 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                     >
                       <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-                      Save Status &amp; Notify Customer
+                      Save Order Updates &amp; Notify Customer
                     </button>
                   </form>
                 </div>
@@ -1288,10 +1517,20 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
                     Synced Products &amp; STL Files
                   </h1>
                   <p className="text-xs text-zinc-500">
-                    Manage Bambu Lab MakerWorld &amp; multi-website products and attach .STL/.3MF print files
+                    Manage pricing, discounts, availability, weight options &amp; .STL/.3MF print files
                   </p>
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="relative">
+                    <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-2.5 top-2.5" />
+                    <input
+                      type="text"
+                      value={productSearch}
+                      onChange={(e) => setProductSearch(e.target.value)}
+                      placeholder="Filter synced products..."
+                      className="h-8.5 pl-8 pr-3 rounded-lg bg-white border border-zinc-200 text-xs w-52 sm:w-64"
+                    />
+                  </div>
                   <button
                     type="button"
                     onClick={() => setProductTab('active')}
@@ -1323,7 +1562,9 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
                     No products found. Run a sync from Sync Sources to import Bambu Lab MakerWorld designs.
                   </div>
                 ) : (
-                  visibleProducts.map((item) => (
+                  visibleProducts.slice(0, 100).map((item) => {
+                    const available = item.isAvailable ?? item.inStock ?? true;
+                    return (
                     <div
                       key={item.id}
                       className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
@@ -1347,6 +1588,20 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
                                 ? 'Bambu Lab MakerWorld'
                                 : item.providerSource ?? 'Studio'}
                             </span>
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                                available
+                                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                  : 'bg-red-50 text-red-700 border-red-200'
+                              }`}
+                            >
+                              {available ? 'Available' : 'Not Available'}
+                            </span>
+                            {item.isAutoPriced === false && (
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#FAF3DE] text-[#8E6919] border border-[#DFC067]">
+                                Custom Price
+                              </span>
+                            )}
                             {item.hasLocalPrintFile || item.printFileUrl ? (
                               <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                                 {item.printFileName ?? 'STL/3MF Ready'}
@@ -1354,13 +1609,50 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
                             ) : null}
                           </div>
                           <p className="text-xs text-zinc-500">
-                            {item.categoryName} • {formatINR(item.priceInr)} •{' '}
-                            {item.variantsCount} variants
+                            {item.categoryName} •{' '}
+                            <span className="font-bold text-zinc-800">{formatINR(item.priceInr)}</span>
+                            {(item.discountPercent ?? 0) > 0 && (
+                              <>
+                                {' '}
+                                <span className="line-through text-zinc-400">
+                                  {formatINR(item.mrpInr)}
+                                </span>{' '}
+                                <span className="text-emerald-700 font-semibold">
+                                  ({item.discountPercent}% OFF)
+                                </span>
+                              </>
+                            )}
+                            {' • '}
+                            {item.weightGrams ?? 90}g • {item.variantsCount} variants • ★{' '}
+                            {(item.ratingAvg ?? 0).toFixed(1)} ({item.reviewCount ?? 0})
                           </p>
                         </div>
                       </div>
 
                       <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          disabled={busyKey === `edit-open-${item.id}`}
+                          onClick={() => void openProductEditor(item)}
+                          className="px-3 py-1.5 rounded-lg bg-[#18181B] text-[#EAD28B] text-xs font-bold hover:bg-zinc-800 inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                          Edit Price / Stock
+                        </button>
+
+                        <button
+                          type="button"
+                          disabled={busyKey === `avail-${item.id}`}
+                          onClick={() => void handleToggleProductAvailability(item)}
+                          className={`px-3 py-1.5 rounded-lg border text-xs font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50 ${
+                            available
+                              ? 'bg-amber-50 border-amber-200 text-amber-800 hover:bg-amber-100'
+                              : 'bg-emerald-50 border-emerald-200 text-emerald-700 hover:bg-emerald-100'
+                          }`}
+                        >
+                          {available ? 'Mark Unavailable' : 'Mark Available'}
+                        </button>
+
                         <label className="px-3 py-1.5 rounded-lg bg-zinc-50 border border-zinc-200 text-xs font-semibold text-zinc-700 hover:bg-zinc-100 inline-flex items-center gap-1.5 cursor-pointer">
                           <Upload className="w-3.5 h-3.5" />
                           {busyKey === `upload-${item.id}`
@@ -1416,9 +1708,270 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
                         )}
                       </div>
                     </div>
-                  ))
+                  );
+                  })
                 )}
               </div>
+
+              {visibleProducts.length > 100 && (
+                <p className="text-center text-xs text-zinc-500">
+                  Showing first 100 of {visibleProducts.length} matching products. Use the filter box above to search all designs.
+                </p>
+              )}
+
+              {/* Product Edit Modal */}
+              {editingProduct && (
+                <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4 overflow-y-auto">
+                  <div className="bg-white rounded-2xl border border-zinc-200 w-full max-w-2xl max-h-[90vh] overflow-y-auto shadow-2xl">
+                    <div className="px-6 py-4 border-b border-zinc-100 flex items-center justify-between sticky top-0 bg-white z-10">
+                      <div>
+                        <h2 className="text-base font-extrabold text-zinc-900">
+                          Edit Product Pricing, Discount &amp; Availability
+                        </h2>
+                        <p className="text-xs text-zinc-500">{editingProduct.categoryName}</p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setEditingProduct(null)}
+                        aria-label="Close modal"
+                        className="p-1.5 rounded-lg hover:bg-zinc-100 cursor-pointer"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+
+                    <form onSubmit={(e) => void handleSaveProductEdit(e, false)} className="p-6 space-y-5">
+                      <div>
+                        <label className="block text-xs font-semibold text-zinc-700 mb-1">
+                          Product Title
+                        </label>
+                        <input
+                          type="text"
+                          value={editProductName}
+                          onChange={(e) => setEditProductName(e.target.value)}
+                          className="w-full h-9 px-3 rounded-lg border border-zinc-200 text-sm"
+                        />
+                      </div>
+
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                        <div>
+                          <label className="block text-[11px] font-semibold text-zinc-600 mb-1">
+                            Selling Price (₹)
+                          </label>
+                          <input
+                            type="number"
+                            min={1}
+                            value={editProductPrice}
+                            onChange={(e) => {
+                              const nextP = e.target.value;
+                              setEditProductPrice(nextP);
+                              const pNum = Number.parseInt(nextP, 10);
+                              const dNum = Number.parseInt(editProductDiscount, 10) || 0;
+                              if (Number.isFinite(pNum) && pNum > 0) {
+                                setEditProductMrp(
+                                  dNum > 0 && dNum < 90
+                                    ? String(Math.round(pNum / (1 - dNum / 100)))
+                                    : String(pNum)
+                                );
+                              }
+                            }}
+                            className="w-full h-9 px-3 rounded-lg border border-zinc-200 text-sm font-bold"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-semibold text-zinc-600 mb-1">
+                            Discount (%)
+                          </label>
+                          <input
+                            type="number"
+                            min={0}
+                            max={90}
+                            value={editProductDiscount}
+                            onChange={(e) => {
+                              const nextD = e.target.value;
+                              setEditProductDiscount(nextD);
+                              const pNum = Number.parseInt(editProductPrice, 10);
+                              const dNum = Math.min(90, Math.max(0, Number.parseInt(nextD, 10) || 0));
+                              if (Number.isFinite(pNum) && pNum > 0) {
+                                setEditProductMrp(
+                                  dNum > 0
+                                    ? String(Math.round(pNum / (1 - dNum / 100)))
+                                    : String(pNum)
+                                );
+                              }
+                            }}
+                            className="w-full h-9 px-3 rounded-lg border border-zinc-200 text-sm"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-semibold text-zinc-600 mb-1">
+                            MRP (₹)
+                          </label>
+                          <input
+                            type="number"
+                            min={1}
+                            value={editProductMrp}
+                            onChange={(e) => {
+                              const nextM = e.target.value;
+                              setEditProductMrp(nextM);
+                              const mNum = Number.parseInt(nextM, 10);
+                              const pNum = Number.parseInt(editProductPrice, 10);
+                              if (Number.isFinite(mNum) && Number.isFinite(pNum) && mNum >= pNum && mNum > 0) {
+                                setEditProductDiscount(String(Math.round(((mNum - pNum) / mNum) * 100)));
+                              }
+                            }}
+                            className="w-full h-9 px-3 rounded-lg border border-zinc-200 text-sm"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-semibold text-zinc-600 mb-1">
+                            Base Weight (g)
+                          </label>
+                          <input
+                            type="number"
+                            min={5}
+                            max={5000}
+                            value={editProductWeight}
+                            onChange={(e) => setEditProductWeight(e.target.value)}
+                            className="w-full h-9 px-3 rounded-lg border border-zinc-200 text-sm"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-3 bg-zinc-50 border border-zinc-200 rounded-xl p-3.5">
+                        <label className="inline-flex items-center gap-2 text-xs font-bold text-zinc-800 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={editProductAvailable}
+                            onChange={(e) => setEditProductAvailable(e.target.checked)}
+                            className="w-4 h-4 accent-[#111111]"
+                          />
+                          Product Available for Purchase (In Stock)
+                        </label>
+                        <button
+                          type="button"
+                          disabled={busyKey === `save-prod-${editingProduct.id}`}
+                          onClick={(e) => void handleSaveProductEdit(e, true)}
+                          className="px-3 py-1.5 rounded-lg border border-zinc-300 bg-white text-xs font-semibold text-zinc-700 hover:bg-zinc-100 cursor-pointer"
+                        >
+                          Reset to Auto ₹5/gm
+                        </button>
+                      </div>
+
+                      {editProductVariants.length > 0 && (
+                        <div className="space-y-2">
+                          <p className="text-xs font-bold text-zinc-800">
+                            Weight / 3D Size Variant Prices &amp; Availability
+                          </p>
+                          <div className="border border-zinc-200 rounded-xl divide-y divide-zinc-100">
+                            {editProductVariants.map((variant, idx) => (
+                              <div
+                                key={variant.sizeLabel}
+                                className="px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs"
+                              >
+                                <span className="font-bold text-zinc-900 min-w-[70px]">
+                                  {variant.sizeLabel}
+                                </span>
+                                <div className="flex items-center gap-3">
+                                  <div className="flex items-center gap-1">
+                                    <span className="text-zinc-500">₹</span>
+                                    <input
+                                      type="number"
+                                      min={1}
+                                      value={variant.priceInr}
+                                      onChange={(e) => {
+                                        const val = Math.max(1, Number.parseInt(e.target.value, 10) || 1);
+                                        setEditProductVariants((prev) =>
+                                          prev.map((row, i) =>
+                                            i === idx ? { ...row, priceInr: val } : row
+                                          )
+                                        );
+                                      }}
+                                      className="w-24 h-8 px-2 rounded border border-zinc-200 font-semibold"
+                                    />
+                                  </div>
+                                  <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                                    <input
+                                      type="checkbox"
+                                      checked={variant.inStock}
+                                      onChange={(e) => {
+                                        const checked = e.target.checked;
+                                        setEditProductVariants((prev) =>
+                                          prev.map((row, i) =>
+                                            i === idx ? { ...row, inStock: checked } : row
+                                          )
+                                        );
+                                      }}
+                                      className="w-3.5 h-3.5 accent-[#111111]"
+                                    />
+                                    <span className={variant.inStock ? 'text-emerald-700 font-semibold' : 'text-red-700 font-semibold'}>
+                                      {variant.inStock ? 'Available' : 'Out'}
+                                    </span>
+                                  </label>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                      <div className="border border-zinc-200 rounded-xl p-3.5 space-y-2">
+                        <div className="flex items-center justify-between">
+                          <span className="text-xs font-bold text-zinc-800 inline-flex items-center gap-1.5">
+                            <Star className="w-3.5 h-3.5 fill-[#C69A3B] text-[#C69A3B]" />
+                            Customer Rating: {editingProduct.ratingAvg.toFixed(1)}★ ({editingProduct.reviewCount} reviews)
+                          </span>
+                          <span className="text-[11px] text-zinc-500">
+                            Auto-calculated from customer reviews
+                          </span>
+                        </div>
+                        {editingProduct.reviews.length > 0 && (
+                          <div className="space-y-1.5 max-h-36 overflow-y-auto pt-1">
+                            {editingProduct.reviews.map((rev) => (
+                              <div
+                                key={rev.id}
+                                className="flex items-start justify-between gap-2 text-[11px] bg-zinc-50 rounded-lg p-2"
+                              >
+                                <div className="min-w-0">
+                                  <p className="font-bold text-zinc-800">
+                                    {rev.userName} • {rev.rating}★ — {rev.title}
+                                  </p>
+                                  <p className="text-zinc-600 line-clamp-2">{rev.comment}</p>
+                                </div>
+                                <button
+                                  type="button"
+                                  disabled={busyKey === `del-rev-${rev.id}`}
+                                  onClick={() => void handleDeleteCustomerReview(editingProduct.id, rev.id)}
+                                  className="text-red-600 hover:underline shrink-0 cursor-pointer"
+                                >
+                                  Delete
+                                </button>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="flex items-center justify-end gap-2 pt-2 border-t border-zinc-100">
+                        <button
+                          type="button"
+                          onClick={() => setEditingProduct(null)}
+                          className="px-4 py-2 rounded-lg border border-zinc-200 text-xs font-bold text-zinc-700 hover:bg-zinc-50 cursor-pointer"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="submit"
+                          disabled={busyKey === `save-prod-${editingProduct.id}`}
+                          className="px-5 py-2 rounded-lg bg-[#18181B] text-[#EAD28B] text-xs font-bold hover:bg-zinc-800 cursor-pointer disabled:opacity-50"
+                        >
+                          Save Product Changes
+                        </button>
+                      </div>
+                    </form>
+                  </div>
+                </div>
+              )}
             </div>
           )}
 
@@ -1649,8 +2202,8 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
                       ) : (
                         syncLogs.map((l) => (
                           <tr key={l.id}>
-                            <td className="py-2.5 px-4 font-semibold">{l.provider}</td>
-                            <td className="py-2.5 px-3">
+                            <td className="py-2.5 px-4 font-semibold align-top">{l.provider}</td>
+                            <td className="py-2.5 px-3 align-top">
                               <span
                                 className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${statusPillClass(
                                   l.status
@@ -1658,11 +2211,16 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
                               >
                                 {l.status}
                               </span>
+                              {l.errorMessage && (
+                                <p className="mt-1 text-[11px] text-red-700 max-w-md leading-snug">
+                                  {l.errorMessage}
+                                </p>
+                              )}
                             </td>
-                            <td className="py-2.5 px-3">{l.modelsFetched}</td>
-                            <td className="py-2.5 px-3">{l.modelsCreated}</td>
-                            <td className="py-2.5 px-3">{l.modelsUpdated}</td>
-                            <td className="py-2.5 px-4 text-zinc-500">
+                            <td className="py-2.5 px-3 align-top">{l.modelsFetched}</td>
+                            <td className="py-2.5 px-3 align-top">{l.modelsCreated}</td>
+                            <td className="py-2.5 px-3 align-top">{l.modelsUpdated}</td>
+                            <td className="py-2.5 px-4 text-zinc-500 align-top">
                               {formatDateTime(l.startedAt)}
                             </td>
                           </tr>

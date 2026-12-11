@@ -1,6 +1,6 @@
 import { BOOTSTRAP_CATEGORIES, BOOTSTRAP_HOME_DATA } from '../data/bootstrapCatalog';
-import type { Category, PaginatedResult, Product, ProductFilterState } from '../types';
-import { apiGet, resolveMediaUrl } from './apiClient';
+import type { Category, PaginatedResult, Product, ProductFilterState, Review } from '../types';
+import { apiGet, apiPost, resolveMediaUrl } from './apiClient';
 
 function normalizeProduct(product: Product): Product {
   return {
@@ -316,5 +316,23 @@ export const productService = {
       products: data.products.map(normalizeProduct),
       categories: data.categories.map(normalizeCategory),
     });
+  },
+
+  async submitReview(
+    slugOrId: string,
+    payload: {
+      rating: number;
+      title: string;
+      comment: string;
+      variantLabel?: string;
+    }
+  ): Promise<{ review: Review; rating: number; reviewCount: number }> {
+    const res = await apiPost<{ review: Review; rating: number; reviewCount: number }>(
+      `/api/v1/products/${encodeURIComponent(slugOrId)}/reviews`,
+      payload
+    );
+    clientCache.delete(`product:${slugOrId}`);
+    clientCache.delete('home');
+    return res;
   },
 };

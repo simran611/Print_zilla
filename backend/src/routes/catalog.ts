@@ -16,6 +16,7 @@ import {
   recoverMissingProductImage,
 } from '../services/imageCacheService.js';
 import { isSafeExternalHttpUrl } from '../services/pipelineGuard.js';
+import { requireActiveSession } from '../utils/auth.js';
 import {
   invalidateAllCatalogCaches,
   MediaByteCache,
@@ -102,7 +103,22 @@ type ProductWithRelations = Prisma.ProductGetPayload<{
   include: typeof PRODUCT_SERIALIZE_INCLUDE;
 }>;
 
-function serializeProduct(p: ProductWithRelations, compact = false) {
+type SerializedReviewRow = {
+  id: string;
+  rating: number;
+  title: string;
+  comment: string;
+  variantLabel: string | null;
+  isVerifiedPurchase: boolean;
+  createdAt: Date;
+  user: { fullName: string };
+};
+
+function serializeProduct(
+  p: ProductWithRelations,
+  compact = false,
+  reviews: SerializedReviewRow[] = []
+) {
   const approvedImages = p.images.filter(
     (img) =>
       img.rightsStatus === 'VERIFIED' ||
@@ -177,7 +193,8 @@ function serializeProduct(p: ProductWithRelations, compact = false) {
     layerHeightMm: layerMm,
     dimensionsText,
     discountPercent: p.discountPercent,
-    rating: Number(p.ratingAvg),
+    isAutoPriced: p.isAutoPriced,
+    rating: p.reviewCount > 0 ? Number(p.ratingAvg) : 0,
     reviewCount: p.reviewCount,
     externalPrintsCount: p.externalPrintsCount,
     compatibleMaterials:
@@ -201,15 +218,17 @@ function serializeProduct(p: ProductWithRelations, compact = false) {
           priceDelta: Math.round(v.priceDeltaPaise / 100),
           estimatedFilamentG: v.estimatedFilamentG ? Number(v.estimatedFilamentG) : null,
           estimatedPrintTimeMin: v.estimatedPrintTimeMin ?? null,
+          inStock: p.isAvailable !== false && v.inStock,
         })),
     material: p.baseMaterial,
     customizable: p.isCustomizable,
     customizationHint: p.customizationHint ?? undefined,
-    inStock: p.variants.length === 0 ? true : p.variants.some((v) => v.inStock),
-    stockCount:
-      p.variants.length === 0
-        ? 25
-        : p.variants.reduce((sum, v) => sum + v.stockCount, 0),
+    inStock: p.isAvailable !== false && (p.variants.length === 0 ? true : p.variants.some((v) => v.inStock)),
+    stockCount: p.isAvailable === false
+      ? 0
+      : p.variants.length === 0
+      ? 25
+      : p.variants.reduce((sum, v) => sum + (v.inStock ? v.stockCount : 0), 0),
     deliveryDays: '3–5 business days',
     tags: p.tags,
     sections,
@@ -237,7 +256,17 @@ function serializeProduct(p: ProductWithRelations, compact = false) {
       infill: printMin ? `Est. ${Math.round((printMin / 60) * 10) / 10} hrs print time` : undefined,
       origin: 'Printed on demand in Print Zilla Studio',
     },
-    reviews: [],
+    reviews: reviews.map((r) => ({
+      id: r.id,
+      userName: r.user.fullName,
+      rating: r.rating,
+      date: r.createdAt.toISOString(),
+      title: r.title,
+      comment: r.comment,
+      variant: r.variantLabel ?? `${resolvedBaseWeightG}g`,
+      verifiedPurchase: r.isVerifiedPurchase,
+      helpfulCount: 0,
+    })),
     attribution: p.makerworldRef
       ? {
           creatorName: p.makerworldRef.creatorName,
@@ -261,7 +290,8 @@ function serializeProduct(p: ProductWithRelations, compact = false) {
 }
 
 const serializeCompactProduct = (p: ProductWithRelations) => serializeProduct(p, true);
-const serializeFullProduct = (p: ProductWithRelations) => serializeProduct(p, false);
+const serializeFullProduct = (p: ProductWithRelations, reviews: SerializedReviewRow[] = []) =>
+  serializeProduct(p, false, reviews);
 
 function makerworldOnlyRefClause(): Prisma.MakerWorldModelWhereInput {
   return {
@@ -1091,7 +1121,8 @@ export async function registerCatalogRoutes(
     }
     if (query.inStockOnly === 'true') {
       andFilters.push({
-        variants: { some: { inStock: true } },
+        isAvailable: true,
+        OR: [{ variants: { none: {} } }, { variants: { some: { inStock: true } } }],
       });
     }
 
@@ -1303,7 +1334,7 @@ export async function registerCatalogRoutes(
         throw new AppError('Product not found', 404, 'PRODUCT_NOT_FOUND');
       }
 
-      const [related, alsoBought] = await Promise.all([
+      const [related, alsoBought, reviews] = await Promise.all([
         prisma.product.findMany({
           where: {
             AND: [
@@ -1324,13 +1355,132 @@ export async function registerCatalogRoutes(
           take: 4,
           include: PRODUCT_SERIALIZE_INCLUDE,
         }),
+        prisma.productReview.findMany({
+          where: { productId: product.id, deletedAt: null },
+          orderBy: { createdAt: 'desc' },
+          take: 50,
+          include: {
+            user: { select: { fullName: true } },
+          },
+        }),
       ]);
 
       return {
-        product: serializeFullProduct(product),
+        product: serializeFullProduct(product, reviews),
         related: related.map(serializeCompactProduct),
         alsoBought: alsoBought.map(serializeCompactProduct),
       };
+    });
+  });
+
+  app.post('/api/v1/products/:slugOrId/reviews', async (request, reply) => {
+    const jwtSecret = options?.env?.AUTH_JWT_SECRET ?? process.env.AUTH_JWT_SECRET;
+    if (!jwtSecret) {
+      throw new AppError('Authentication configuration unavailable', 500, 'AUTH_CONFIG_ERROR');
+    }
+    const auth = await requireActiveSession(request, prisma, jwtSecret);
+    const { slugOrId } = z.object({ slugOrId: z.string().min(1) }).parse(request.params);
+    const body = z
+      .object({
+        rating: z.coerce.number().int().min(1).max(5),
+        title: z.string().trim().min(2).max(160),
+        comment: z.string().trim().min(4).max(1500),
+        variantLabel: z.string().trim().max(120).optional(),
+      })
+      .parse(request.body);
+
+    const isUuid =
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(slugOrId);
+    const product = await prisma.product.findFirst({
+      where: {
+        AND: [
+          publishedWhereClause(),
+          isUuid ? { OR: [{ slug: slugOrId }, { id: slugOrId }] } : { slug: slugOrId },
+        ],
+      },
+      select: { id: true, slug: true },
+    });
+    if (!product) {
+      throw new AppError('Product not found', 404, 'PRODUCT_NOT_FOUND');
+    }
+
+    const verifiedOrderCount = await prisma.orderItem.count({
+      where: {
+        productId: product.id,
+        order: {
+          userId: auth.userId,
+          deletedAt: null,
+          status: { not: 'CANCELLED' },
+        },
+      },
+    });
+
+    const result = await prisma.$transaction(async (tx) => {
+      const savedReview = await tx.productReview.upsert({
+        where: {
+          productId_userId: {
+            productId: product.id,
+            userId: auth.userId,
+          },
+        },
+        create: {
+          productId: product.id,
+          userId: auth.userId,
+          rating: body.rating,
+          title: body.title,
+          comment: body.comment,
+          variantLabel: body.variantLabel || null,
+          isVerifiedPurchase: verifiedOrderCount > 0,
+        },
+        update: {
+          rating: body.rating,
+          title: body.title,
+          comment: body.comment,
+          variantLabel: body.variantLabel || null,
+          isVerifiedPurchase: verifiedOrderCount > 0,
+          deletedAt: null,
+        },
+        include: {
+          user: { select: { fullName: true } },
+        },
+      });
+
+      const stats = await tx.productReview.aggregate({
+        where: { productId: product.id, deletedAt: null },
+        _avg: { rating: true },
+        _count: { _all: true },
+      });
+
+      const reviewCount = stats._count._all;
+      const ratingAvg =
+        reviewCount > 0 && stats._avg.rating !== null
+          ? Number(Number(stats._avg.rating).toFixed(2))
+          : 0;
+
+      await tx.product.update({
+        where: { id: product.id },
+        data: { ratingAvg, reviewCount },
+      });
+
+      return { savedReview, ratingAvg, reviewCount };
+    });
+
+    invalidateAllCatalogCaches();
+
+    return reply.status(201).send({
+      review: {
+        id: result.savedReview.id,
+        userName: result.savedReview.user.fullName,
+        rating: result.savedReview.rating,
+        date: result.savedReview.createdAt.toISOString(),
+        title: result.savedReview.title,
+        comment: result.savedReview.comment,
+        variant: result.savedReview.variantLabel ?? 'Standard',
+        verifiedPurchase: result.savedReview.isVerifiedPurchase,
+        helpfulCount: 0,
+      },
+      rating: result.ratingAvg,
+      reviewCount: result.reviewCount,
     });
   });
 

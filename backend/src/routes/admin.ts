@@ -9,6 +9,7 @@ import { createProviderByType } from '../integrations/makerworld/providerFactory
 import { AppError } from '../middleware/errorHandler.js';
 import { runMakerWorldSync } from '../services/catalogSyncService.js';
 import { isSafeExternalHttpUrl } from '../services/pipelineGuard.js';
+import { calculateWeightBasedPricePaise } from '../services/pricingEngine.js';
 import { requireAdminUser } from '../utils/auth.js';
 import { invalidateAllCatalogCaches } from '../utils/responseCache.js';
 
@@ -282,6 +283,148 @@ export async function registerAdminRoutes(
     };
   });
 
+  app.patch('/api/v1/admin/orders/:orderId', async (request) => {
+    ensureAdminAccess(request);
+    const { orderId } = z.object({ orderId: z.string().uuid() }).parse(request.params);
+    const body = z
+      .object({
+        status: z
+          .enum([
+            'ORDER_PLACED',
+            'PRINTING',
+            'QUALITY_INSPECTION',
+            'SHIPPED',
+            'DELIVERED',
+            'CANCELLED',
+          ])
+          .optional(),
+        paymentStatus: z.enum(['PENDING', 'PAID', 'FAILED', 'REFUNDED']).optional(),
+        discountInr: z.coerce.number().min(0).max(500_000).optional(),
+        deliveryFeeInr: z.coerce.number().min(0).max(50_000).optional(),
+        courierName: z.string().trim().max(120).optional(),
+        trackingNumber: z.string().trim().max(120).optional(),
+        note: z.string().trim().max(500).optional(),
+        itemUpdates: z
+          .array(
+            z.object({
+              id: z.string().uuid(),
+              unitPriceInr: z.coerce.number().int().min(1).max(500_000).optional(),
+              quantity: z.coerce.number().int().min(1).max(100).optional(),
+              customNote: z.string().trim().max(500).optional(),
+            })
+          )
+          .optional(),
+      })
+      .parse(request.body);
+
+    const existing = await prisma.order.findFirst({
+      where: { id: orderId, deletedAt: null },
+      include: { items: true },
+    });
+    if (!existing) {
+      throw new AppError('Order not found', 404, 'ORDER_NOT_FOUND');
+    }
+
+    const updatedOrder = await prisma.$transaction(async (tx) => {
+      if (body.itemUpdates && body.itemUpdates.length > 0) {
+        for (const itemUp of body.itemUpdates) {
+          const matchedItem = existing.items.find((i) => i.id === itemUp.id);
+          if (!matchedItem) continue;
+          await tx.orderItem.update({
+            where: { id: matchedItem.id },
+            data: {
+              ...(itemUp.unitPriceInr !== undefined
+                ? {
+                    unitPricePaise: itemUp.unitPriceInr * 100,
+                    unitMrpPaise: Math.max(matchedItem.unitMrpPaise, itemUp.unitPriceInr * 100),
+                  }
+                : {}),
+              ...(itemUp.quantity !== undefined ? { quantity: itemUp.quantity } : {}),
+              ...(itemUp.customNote !== undefined ? { customNote: itemUp.customNote || null } : {}),
+            },
+          });
+        }
+      }
+
+      const freshItems = await tx.orderItem.findMany({ where: { orderId: existing.id } });
+      const itemsSubtotalMrpPaise = freshItems.reduce(
+        (sum, item) => sum + Math.max(item.unitMrpPaise, item.unitPricePaise) * item.quantity,
+        0
+      );
+      const itemsSubtotalSellingPaise = freshItems.reduce(
+        (sum, item) => sum + item.unitPricePaise * item.quantity,
+        0
+      );
+
+      const nextDiscountPaise =
+        body.discountInr !== undefined
+          ? Math.round(body.discountInr * 100)
+          : body.itemUpdates?.length
+          ? Math.max(0, itemsSubtotalMrpPaise - itemsSubtotalSellingPaise)
+          : existing.discountPaise;
+
+      const nextDeliveryFeePaise =
+        body.deliveryFeeInr !== undefined
+          ? Math.round(body.deliveryFeeInr * 100)
+          : existing.deliveryFeePaise;
+
+      const baseBeforeDiscountPaise = body.itemUpdates?.length
+        ? itemsSubtotalMrpPaise
+        : existing.subtotalMrpPaise;
+      const nextTotalAmountPaise = Math.max(
+        0,
+        baseBeforeDiscountPaise - nextDiscountPaise + nextDeliveryFeePaise
+      );
+
+      const nextStatus = body.status ?? existing.status;
+      if (nextStatus !== existing.status || (body.note && body.note.trim())) {
+        await tx.orderStatusHistory.create({
+          data: {
+            orderId: existing.id,
+            fromStatus: existing.status,
+            toStatus: nextStatus,
+            note: body.note?.trim() || `Order updated to ${nextStatus}.`,
+          },
+        });
+      }
+
+      return tx.order.update({
+        where: { id: existing.id },
+        data: {
+          status: nextStatus,
+          ...(body.paymentStatus ? { paymentStatus: body.paymentStatus } : {}),
+          subtotalMrpPaise: baseBeforeDiscountPaise,
+          discountPaise: nextDiscountPaise,
+          deliveryFeePaise: nextDeliveryFeePaise,
+          totalAmountPaise: nextTotalAmountPaise,
+          ...(body.courierName !== undefined ? { courierName: body.courierName || null } : {}),
+          ...(body.trackingNumber !== undefined ? { trackingNumber: body.trackingNumber || null } : {}),
+          ...(body.note !== undefined ? { adminNotes: body.note || null } : {}),
+        },
+        include: {
+          items: true,
+          statusHistory: { orderBy: { createdAt: 'asc' } },
+        },
+      });
+    });
+
+    return {
+      updated: true,
+      order: {
+        id: updatedOrder.id,
+        orderNumber: updatedOrder.orderNumber,
+        status: updatedOrder.status,
+        paymentStatus: updatedOrder.paymentStatus,
+        subtotalMrpInr: Math.round(updatedOrder.subtotalMrpPaise / 100),
+        discountInr: Math.round(updatedOrder.discountPaise / 100),
+        deliveryFeeInr: Math.round(updatedOrder.deliveryFeePaise / 100),
+        totalAmountInr: Math.round(updatedOrder.totalAmountPaise / 100),
+        courierName: updatedOrder.courierName,
+        trackingNumber: updatedOrder.trackingNumber,
+      },
+    };
+  });
+
   app.get('/api/v1/admin/orders/:orderId/items/:itemId/print-file', async (request, reply) => {
     ensureAdminAccess(request);
     const { orderId, itemId } = z
@@ -413,6 +556,332 @@ export async function registerAdminRoutes(
       };
     }
   );
+
+  app.get('/api/v1/admin/products/:id', async (request) => {
+    ensureAdminAccess(request);
+    const { id } = z.object({ id: z.string().min(1) }).parse(request.params);
+    const isUuid =
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
+
+    const product = await prisma.product.findFirst({
+      where: isUuid ? { OR: [{ id }, { slug: id }] } : { slug: id },
+      include: {
+        category: true,
+        makerworldRef: true,
+        variants: {
+          where: { deletedAt: null },
+          orderBy: [{ estimatedFilamentG: 'asc' }, { sizeLabel: 'asc' }],
+        },
+        reviews: {
+          where: { deletedAt: null },
+          orderBy: { createdAt: 'desc' },
+          take: 30,
+          include: { user: { select: { fullName: true } } },
+        },
+      },
+    });
+    if (!product) {
+      throw new AppError('Product not found', 404, 'PRODUCT_NOT_FOUND');
+    }
+
+    // Group variants by sizeLabel so admin can edit weight-tier price & availability cleanly
+    const tierMap = new Map<
+      string,
+      {
+        sizeLabel: string;
+        priceInr: number;
+        estimatedFilamentG: number | null;
+        inStock: boolean;
+        stockCount: number;
+      }
+    >();
+    for (const v of product.variants) {
+      const existingTier = tierMap.get(v.sizeLabel);
+      const vPriceInr = Math.round(
+        (v.sellingPricePaise ?? product.sellingPricePaise + v.priceDeltaPaise) / 100
+      );
+      if (!existingTier) {
+        tierMap.set(v.sizeLabel, {
+          sizeLabel: v.sizeLabel,
+          priceInr: vPriceInr,
+          estimatedFilamentG: v.estimatedFilamentG ? Number(v.estimatedFilamentG) : null,
+          inStock: product.isAvailable && v.inStock,
+          stockCount: v.stockCount,
+        });
+      } else {
+        existingTier.inStock = existingTier.inStock || (product.isAvailable && v.inStock);
+        existingTier.stockCount += v.stockCount;
+      }
+    }
+
+    const baseWeightG = product.makerworldRef?.estimatedFilamentG
+      ? Math.round(Number(product.makerworldRef.estimatedFilamentG))
+      : Math.max(5, Math.round(product.sellingPricePaise / 500));
+
+    return {
+      product: {
+        id: product.id,
+        slug: product.slug,
+        name: product.name,
+        categoryName: product.category.name,
+        priceInr: Math.round(product.sellingPricePaise / 100),
+        mrpInr: Math.round(product.mrpPaise / 100),
+        discountPercent: product.discountPercent,
+        isAutoPriced: product.isAutoPriced,
+        isAvailable: product.isAvailable,
+        inStock:
+          product.isAvailable &&
+          (product.variants.length === 0 || product.variants.some((v) => v.inStock)),
+        weightGrams: baseWeightG,
+        ratingAvg: product.reviewCount > 0 ? Number(product.ratingAvg) : 0,
+        reviewCount: product.reviewCount,
+        publishStatus: product.publishStatus,
+        variants: [...tierMap.values()],
+        reviews: product.reviews.map((r) => ({
+          id: r.id,
+          userName: r.user.fullName,
+          rating: r.rating,
+          title: r.title,
+          comment: r.comment,
+          variantLabel: r.variantLabel,
+          verifiedPurchase: r.isVerifiedPurchase,
+          createdAt: r.createdAt.toISOString(),
+        })),
+      },
+    };
+  });
+
+  app.patch('/api/v1/admin/products/:id', async (request) => {
+    ensureAdminAccess(request);
+    const { id } = z.object({ id: z.string().min(1) }).parse(request.params);
+    const body = z
+      .object({
+        name: z.string().trim().min(2).max(300).optional(),
+        priceInr: z.coerce.number().int().min(1).max(500_000).optional(),
+        mrpInr: z.coerce.number().int().min(1).max(500_000).optional(),
+        discountPercent: z.coerce.number().int().min(0).max(90).optional(),
+        weightGrams: z.coerce.number().int().min(5).max(5000).optional(),
+        isAvailable: z.boolean().optional(),
+        resetToAutoPrice: z.boolean().optional(),
+        variantUpdates: z
+          .array(
+            z.object({
+              sizeLabel: z.string().min(1),
+              priceInr: z.coerce.number().int().min(1).max(500_000).optional(),
+              inStock: z.boolean().optional(),
+            })
+          )
+          .optional(),
+      })
+      .parse(request.body);
+
+    const isUuid =
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
+    const existing = await prisma.product.findFirst({
+      where: isUuid ? { OR: [{ id }, { slug: id }] } : { slug: id },
+      include: {
+        makerworldRef: true,
+        variants: { where: { deletedAt: null } },
+      },
+    });
+    if (!existing) {
+      throw new AppError('Product not found', 404, 'PRODUCT_NOT_FOUND');
+    }
+
+    const effectiveWeightG =
+      body.weightGrams ??
+      (existing.makerworldRef?.estimatedFilamentG
+        ? Math.round(Number(existing.makerworldRef.estimatedFilamentG))
+        : Math.max(5, Math.round(existing.sellingPricePaise / 500)));
+
+    let nextSellingPaise = existing.sellingPricePaise;
+    let nextMrpPaise = existing.mrpPaise;
+    let nextDiscount = existing.discountPercent;
+    let nextIsAutoPriced = existing.isAutoPriced;
+    let nextOverridePaise = existing.priceOverridePaise;
+
+    if (body.resetToAutoPrice) {
+      nextSellingPaise = calculateWeightBasedPricePaise(effectiveWeightG);
+      nextMrpPaise = Math.round((nextSellingPaise * 1.25) / 100) * 100;
+      nextDiscount =
+        nextMrpPaise > nextSellingPaise
+          ? Math.round(((nextMrpPaise - nextSellingPaise) / nextMrpPaise) * 100)
+          : 0;
+      nextIsAutoPriced = true;
+      nextOverridePaise = null;
+    } else if (
+      body.priceInr !== undefined ||
+      body.discountPercent !== undefined ||
+      body.mrpInr !== undefined
+    ) {
+      if (body.priceInr !== undefined) {
+        nextSellingPaise = body.priceInr * 100;
+        nextOverridePaise = nextSellingPaise;
+        nextIsAutoPriced = false;
+      }
+
+      if (body.discountPercent !== undefined) {
+        nextDiscount = body.discountPercent;
+        nextMrpPaise =
+          nextDiscount === 0
+            ? nextSellingPaise
+            : Math.round(nextSellingPaise / (1 - nextDiscount / 100) / 100) * 100;
+        nextIsAutoPriced = false;
+      } else if (body.mrpInr !== undefined) {
+        nextMrpPaise = Math.max(nextSellingPaise, body.mrpInr * 100);
+        nextDiscount =
+          nextMrpPaise > nextSellingPaise
+            ? Math.round(((nextMrpPaise - nextSellingPaise) / nextMrpPaise) * 100)
+            : 0;
+        nextIsAutoPriced = false;
+      } else if (nextMrpPaise < nextSellingPaise) {
+        nextMrpPaise = nextSellingPaise;
+        nextDiscount = 0;
+      } else if (nextMrpPaise > nextSellingPaise) {
+        nextDiscount = Math.round(((nextMrpPaise - nextSellingPaise) / nextMrpPaise) * 100);
+      }
+    }
+
+    const nextIsAvailable = body.isAvailable ?? existing.isAvailable;
+
+    const updated = await prisma.$transaction(async (tx) => {
+      if (body.weightGrams !== undefined && existing.makerworldRefId) {
+        await tx.makerWorldModel.update({
+          where: { id: existing.makerworldRefId },
+          data: { estimatedFilamentG: body.weightGrams },
+        });
+      }
+
+      const savedProduct = await tx.product.update({
+        where: { id: existing.id },
+        data: {
+          ...(body.name ? { name: body.name } : {}),
+          sellingPricePaise: nextSellingPaise,
+          mrpPaise: nextMrpPaise,
+          discountPercent: nextDiscount,
+          isAutoPriced: nextIsAutoPriced,
+          priceOverridePaise: nextOverridePaise,
+          isAvailable: nextIsAvailable,
+        },
+      });
+
+      if (body.variantUpdates && body.variantUpdates.length > 0) {
+        const updateBySize = new Map(body.variantUpdates.map((u) => [u.sizeLabel, u]));
+        for (const variant of existing.variants) {
+          const patch = updateBySize.get(variant.sizeLabel);
+          const vSellingPaise =
+            patch?.priceInr !== undefined
+              ? patch.priceInr * 100
+              : body.resetToAutoPrice && variant.estimatedFilamentG
+              ? calculateWeightBasedPricePaise(Number(variant.estimatedFilamentG))
+              : undefined;
+          const vInStock =
+            body.isAvailable !== undefined
+              ? body.isAvailable && (patch?.inStock ?? true)
+              : patch?.inStock;
+          if (vSellingPaise !== undefined || vInStock !== undefined) {
+            await tx.productVariant.update({
+              where: { id: variant.id },
+              data: {
+                ...(vSellingPaise !== undefined
+                  ? {
+                      sellingPricePaise: vSellingPaise,
+                      priceDeltaPaise: vSellingPaise - nextSellingPaise,
+                    }
+                  : {}),
+                ...(vInStock !== undefined
+                  ? {
+                      inStock: vInStock,
+                      stockCount: vInStock ? Math.max(variant.stockCount, 25) : 0,
+                    }
+                  : {}),
+              },
+            });
+          }
+        }
+      } else if (body.isAvailable !== undefined || body.resetToAutoPrice) {
+        for (const variant of existing.variants) {
+          const resetVariantPaise =
+            body.resetToAutoPrice && variant.estimatedFilamentG
+              ? calculateWeightBasedPricePaise(Number(variant.estimatedFilamentG))
+              : undefined;
+          await tx.productVariant.update({
+            where: { id: variant.id },
+            data: {
+              ...(resetVariantPaise !== undefined
+                ? {
+                    sellingPricePaise: resetVariantPaise,
+                    priceDeltaPaise: resetVariantPaise - nextSellingPaise,
+                  }
+                : {}),
+              ...(body.isAvailable !== undefined
+                ? {
+                    inStock: nextIsAvailable,
+                    stockCount: nextIsAvailable ? Math.max(variant.stockCount, 25) : 0,
+                  }
+                : {}),
+            },
+          });
+        }
+      }
+
+      return savedProduct;
+    });
+
+    invalidateAllCatalogCaches();
+    return {
+      updated: true,
+      product: {
+        id: updated.id,
+        slug: updated.slug,
+        name: updated.name,
+        priceInr: Math.round(updated.sellingPricePaise / 100),
+        mrpInr: Math.round(updated.mrpPaise / 100),
+        discountPercent: updated.discountPercent,
+        isAutoPriced: updated.isAutoPriced,
+        isAvailable: updated.isAvailable,
+      },
+    };
+  });
+
+  app.delete('/api/v1/admin/products/:productId/reviews/:reviewId', async (request) => {
+    ensureAdminAccess(request);
+    const { productId, reviewId } = z
+      .object({ productId: z.string().uuid(), reviewId: z.string().uuid() })
+      .parse(request.params);
+
+    const existing = await prisma.productReview.findFirst({
+      where: { id: reviewId, productId, deletedAt: null },
+    });
+    if (!existing) {
+      throw new AppError('Review not found', 404, 'REVIEW_NOT_FOUND');
+    }
+
+    const stats = await prisma.$transaction(async (tx) => {
+      await tx.productReview.update({
+        where: { id: reviewId },
+        data: { deletedAt: new Date() },
+      });
+      const agg = await tx.productReview.aggregate({
+        where: { productId, deletedAt: null },
+        _avg: { rating: true },
+        _count: { _all: true },
+      });
+      const reviewCount = agg._count._all;
+      const ratingAvg =
+        reviewCount > 0 && agg._avg.rating !== null
+          ? Number(Number(agg._avg.rating).toFixed(2))
+          : 0;
+      await tx.product.update({
+        where: { id: productId },
+        data: { ratingAvg, reviewCount },
+      });
+      return { ratingAvg, reviewCount };
+    });
+
+    invalidateAllCatalogCaches();
+    return { deleted: true, ...stats };
+  });
 
   app.get('/api/v1/admin/custom-quotes', async (request) => {
     ensureAdminAccess(request);

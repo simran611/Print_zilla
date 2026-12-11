@@ -233,6 +233,9 @@ export async function registerCartRoutes(
     if (!product) {
       throw new AppError('Product not found or unavailable', 404, 'PRODUCT_NOT_FOUND');
     }
+    if (product.isAvailable === false) {
+      throw new AppError('This product is currently not available', 400, 'PRODUCT_OUT_OF_STOCK');
+    }
 
     const matchedVariant =
       (body.variantSku
@@ -245,6 +248,13 @@ export async function registerCartRoutes(
       ) ??
       product.variants[0] ??
       null;
+
+    if (
+      (matchedVariant && !matchedVariant.inStock) ||
+      (product.variants.length > 0 && product.variants.every((v) => !v.inStock))
+    ) {
+      throw new AppError('This option is currently not available', 400, 'PRODUCT_OUT_OF_STOCK');
+    }
 
     const existingItem = await prisma.cartItem.findFirst({
       where: {

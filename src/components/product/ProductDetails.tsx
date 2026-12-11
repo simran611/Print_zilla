@@ -60,8 +60,11 @@ export const ProductDetails: React.FC<ProductDetailsProps> = ({ product }) => {
 
   const effectiveDisplayWeightG =
     validCustomWeight ?? activeVariant?.estimatedFilamentG ?? product.weightGrams ?? null;
+  const isOptionAvailable =
+    product.inStock && (validCustomWeight ? true : activeVariant?.inStock ?? true);
 
   const handleAdd = () => {
+    if (!isOptionAvailable) return;
     addToCart(
       activeVariant || validCustomWeight
         ? { ...product, price: displayPrice, originalPrice: displayOriginalPrice }
@@ -77,6 +80,7 @@ export const ProductDetails: React.FC<ProductDetailsProps> = ({ product }) => {
   };
 
   const handleBuyNow = () => {
+    if (!isOptionAvailable) return;
     const added = addToCart(
       activeVariant || validCustomWeight
         ? { ...product, price: displayPrice, originalPrice: displayOriginalPrice }
@@ -124,8 +128,16 @@ export const ProductDetails: React.FC<ProductDetailsProps> = ({ product }) => {
               {product.externalPrintsCount.toLocaleString('en-IN')} community prints
             </span>
           )}
-          <span className="text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded">
-            {product.inStock ? `In Stock (${product.stockCount} ready)` : 'Made to Order'}
+          <span
+            className={`text-xs font-semibold px-2 py-0.5 rounded border ${
+              isOptionAvailable
+                ? 'text-emerald-700 bg-emerald-50 border-emerald-200'
+                : 'text-red-700 bg-red-50 border-red-200'
+            }`}
+          >
+            {isOptionAvailable
+              ? `Available (${product.stockCount} ready)`
+              : 'Not Available (Out of Stock)'}
           </span>
         </div>
       </div>
@@ -135,12 +147,13 @@ export const ProductDetails: React.FC<ProductDetailsProps> = ({ product }) => {
         <PriceDisplay
           price={displayPrice}
           originalPrice={displayOriginalPrice}
-          discountPercent={product.discountPercent}
+          discountPercent={validCustomWeight ? 0 : product.discountPercent}
           size="lg"
         />
         <p className="text-xs text-zinc-500 mt-1">
-          Weight-based pricing: {formatINR(ratePerGram)}/gm
-          {effectiveDisplayWeightG ? ` (${Math.round(effectiveDisplayWeightG)}g = ${formatINR(displayPrice)})` : ''}
+          {product.isAutoPriced === false && !validCustomWeight
+            ? `Custom studio pricing${effectiveDisplayWeightG ? ` (${Math.round(effectiveDisplayWeightG)}g = ${formatINR(displayPrice)})` : ''}`
+            : `Weight-based pricing: ${formatINR(ratePerGram)}/gm${effectiveDisplayWeightG ? ` (${Math.round(effectiveDisplayWeightG)}g = ${formatINR(displayPrice)})` : ''}`}
           {' '}• Inclusive of all taxes
         </p>
       </div>
@@ -161,6 +174,7 @@ export const ProductDetails: React.FC<ProductDetailsProps> = ({ product }) => {
               product.variantOptions?.find(
                 (v) => v.sizeLabel === size && v.colorName === selectedColor
               ) ?? product.variantOptions?.find((v) => v.sizeLabel === size);
+            const variantAvailable = product.inStock && (matchedVar?.inStock ?? true);
             const active = !validCustomWeight && selectedSize === size;
             return (
               <button
@@ -171,14 +185,24 @@ export const ProductDetails: React.FC<ProductDetailsProps> = ({ product }) => {
                   setSelectedSize(size);
                 }}
                 className={`px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold border transition cursor-pointer inline-flex items-center gap-1.5 ${
-                  active
+                  !variantAvailable
+                    ? 'border-zinc-200 bg-zinc-100 text-zinc-400 line-through'
+                    : active
                     ? 'border-[#C69A3B] bg-[#111111] text-[#EAD28B] shadow-xs'
                     : 'border-[#E6E2D8] bg-white text-[#111111] hover:border-[#C69A3B]'
                 }`}
               >
                 <span>{size}</span>
                 {matchedVar && (
-                  <span className={active ? 'text-[#EAD28B]/90 font-bold' : 'text-[#9E7722] font-bold'}>
+                  <span
+                    className={
+                      !variantAvailable
+                        ? 'text-zinc-400 font-semibold'
+                        : active
+                        ? 'text-[#EAD28B]/90 font-bold'
+                        : 'text-[#9E7722] font-bold'
+                    }
+                  >
                     • {formatINR(matchedVar.price)}
                   </span>
                 )}
@@ -297,20 +321,22 @@ export const ProductDetails: React.FC<ProductDetailsProps> = ({ product }) => {
         <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 pt-2">
           <button
             type="button"
+            disabled={!isOptionAvailable}
             onClick={handleAdd}
-            className="sm:col-span-5 h-12 rounded-xl border border-[#111111] bg-white text-[#111111] font-bold text-sm tracking-wide inline-flex items-center justify-center gap-2 hover:bg-[#FAF9F6] transition cursor-pointer"
+            className="sm:col-span-5 h-12 rounded-xl border border-[#111111] bg-white text-[#111111] font-bold text-sm tracking-wide inline-flex items-center justify-center gap-2 hover:bg-[#FAF9F6] transition cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
           >
             <ShoppingBag className="w-4 h-4" />
-            ADD TO CART
+            {isOptionAvailable ? 'ADD TO CART' : 'NOT AVAILABLE'}
           </button>
 
           <button
             type="button"
+            disabled={!isOptionAvailable}
             onClick={handleBuyNow}
-            className="sm:col-span-5 h-12 rounded-xl gold-shimmer-btn font-extrabold text-sm tracking-wide inline-flex items-center justify-center gap-2 cursor-pointer"
+            className="sm:col-span-5 h-12 rounded-xl gold-shimmer-btn font-extrabold text-sm tracking-wide inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
           >
             <Zap className="w-4 h-4" />
-            BUY NOW
+            {isOptionAvailable ? 'BUY NOW' : 'OUT OF STOCK'}
           </button>
 
           <button

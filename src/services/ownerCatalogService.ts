@@ -7,6 +7,14 @@ export interface OwnerCatalogItem {
   categoryName: string;
   priceInr: number;
   mrpInr: number;
+  discountPercent?: number;
+  isAutoPriced?: boolean;
+  isAvailable?: boolean;
+  inStock?: boolean;
+  stockCount?: number;
+  ratingAvg?: number;
+  reviewCount?: number;
+  weightGrams?: number | null;
   publishStatus: 'DRAFT' | 'PENDING_REVIEW' | 'PUBLISHED' | 'ARCHIVED';
   needsSpecReview: boolean;
   variantsCount: number;

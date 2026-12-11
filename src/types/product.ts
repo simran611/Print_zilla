@@ -63,6 +63,7 @@ export interface Product {
   originalPrice: number;
   price: number;
   pricePerGramInr?: number;
+  isAutoPriced?: boolean;
   weightGrams?: number | null;
   heightMm?: number | null;
   nozzleDiameterMm?: number | null;
@@ -87,6 +88,7 @@ export interface Product {
     priceDelta: number;
     estimatedFilamentG?: number | null;
     estimatedPrintTimeMin?: number | null;
+    inStock?: boolean;
   }[];
   material: MaterialType;
   customizable: boolean;

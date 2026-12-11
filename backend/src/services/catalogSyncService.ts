@@ -409,7 +409,7 @@ export async function runMakerWorldSync(params: {
             isFeaturedTrending: enriched.downloadsCount >= 500,
             isBestseller: enriched.printsCount >= 100 || enriched.downloadsCount >= 1000,
             isNewArrival: true,
-            ratingAvg: enriched.ratingAvg,
+            ratingAvg: 0,
             reviewCount: 0,
             externalPrintsCount: enriched.printsCount,
             printFileName: enriched.printFileName ?? null,
@@ -427,9 +427,14 @@ export async function runMakerWorldSync(params: {
             sourceProfileTitle: primaryProfile?.title?.slice(0, 300) ?? null,
             plateCount,
             filamentColorCount,
-            mrpPaise: pricing.mrpPaise,
-            sellingPricePaise: pricing.finalSellingPaise,
-            discountPercent: pricing.discountPercent,
+            ...(existingMw?.product?.isAutoPriced === false ||
+            existingMw?.product?.priceOverridePaise !== null
+              ? {}
+              : {
+                  mrpPaise: pricing.mrpPaise,
+                  sellingPricePaise: pricing.finalSellingPaise,
+                  discountPercent: pricing.discountPercent,
+                }),
             needsSpecReview,
             specsSource: pricing.specsSource,
             imageRightsStatus: effectiveImageRightsStatus,
@@ -437,7 +442,6 @@ export async function runMakerWorldSync(params: {
             publishStatus: initialPublishStatus,
             isFeaturedTrending: enriched.downloadsCount >= 500,
             isBestseller: enriched.printsCount >= 100 || enriched.downloadsCount >= 1000,
-            ratingAvg: enriched.ratingAvg,
             externalPrintsCount: enriched.printsCount,
             ...(enriched.printFileName ? { printFileName: enriched.printFileName } : {}),
             ...(enriched.printFileUrl ? { printFileUrl: enriched.printFileUrl } : {}),
@@ -478,18 +482,20 @@ export async function runMakerWorldSync(params: {
           },
         });
 
-        await syncProductVariants({
-          prisma,
-          productId: product.id,
-          makerworldModelId: enriched.makerworldModelId,
-          categorySlug: targetCategory.slug,
-          baseMaterial,
-          baseWeightGrams: pricing.effectiveFilamentGrams,
-          baseSellingPaise: pricing.finalSellingPaise,
-          rule,
-          validCustomerProfiles: profileSelection.validCustomerProfiles,
-          isFunctionalFit,
-        });
+        if (product.isAutoPriced && product.priceOverridePaise === null) {
+          await syncProductVariants({
+            prisma,
+            productId: product.id,
+            makerworldModelId: enriched.makerworldModelId,
+            categorySlug: targetCategory.slug,
+            baseMaterial,
+            baseWeightGrams: pricing.effectiveFilamentGrams,
+            baseSellingPaise: pricing.finalSellingPaise,
+            rule,
+            validCustomerProfiles: profileSelection.validCustomerProfiles,
+            isFunctionalFit,
+          });
+        }
 
         if (cacheImages && policyCandidateUrls.length > 0) {
           const cacheRights =

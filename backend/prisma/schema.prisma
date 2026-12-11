@@ -125,6 +125,7 @@ model User {
   securityViolations  SecurityViolationLog[]
   pushSubscriptions   PushSubscription[]
   notifications       Notification[]
+  productReviews      ProductReview[]
 
   @@index([deletedAt])
   @@map("users")
@@ -253,6 +254,7 @@ model Product {
   isModifiedPrint     Boolean              @default(false) @map("is_modified_print")
   modificationsNote   String?              @map("modifications_note") @db.VarChar(300)
   publishStatus       ProductPublishStatus @default(PENDING_REVIEW) @map("publish_status")
+  isAvailable         Boolean              @default(true) @map("is_available")
   isFeaturedTrending  Boolean              @default(false) @map("is_featured_trending")
   isBestseller        Boolean              @default(false) @map("is_bestseller")
   isNewArrival        Boolean              @default(false) @map("is_new_arrival")
@@ -279,11 +281,33 @@ model Product {
   priceBreakdown ProductPriceBreakdown?
   cartItems      CartItem[]
   orderItems     OrderItem[]
+  reviews        ProductReview[]
 
   @@index([publishStatus, categoryId])
   @@index([sellingPricePaise])
   @@index([isFeaturedTrending, isBestseller, isNewArrival])
   @@map("products")
+}
+
+model ProductReview {
+  id                 String    @id @default(uuid()) @db.Uuid
+  productId          String    @map("product_id") @db.Uuid
+  userId             String    @map("user_id") @db.Uuid
+  rating             Int
+  title              String    @db.VarChar(160)
+  comment            String    @db.Text
+  variantLabel       String?   @map("variant_label") @db.VarChar(120)
+  isVerifiedPurchase Boolean   @default(false) @map("is_verified_purchase")
+  createdAt          DateTime  @default(now()) @map("created_at")
+  updatedAt          DateTime  @updatedAt @map("updated_at")
+  deletedAt          DateTime? @map("deleted_at")
+
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([productId, userId])
+  @@index([productId, createdAt])
+  @@map("product_reviews")
 }
 
 model ProductImage {

@@ -355,6 +355,13 @@ export async function registerOrderRoutes(
             'PRODUCT_UNAVAILABLE'
           );
         }
+        if (product.isAvailable === false) {
+          throw new AppError(
+            `"${product.name}" is currently not available`,
+            400,
+            'PRODUCT_OUT_OF_STOCK'
+          );
+        }
 
         const variant =
           (line.variantSku
@@ -367,6 +374,17 @@ export async function registerOrderRoutes(
           ) ??
           product.variants[0] ??
           null;
+
+        if (
+          (variant && !variant.inStock) ||
+          (product.variants.length > 0 && product.variants.every((v) => !v.inStock))
+        ) {
+          throw new AppError(
+            `"${product.name}" is currently not available in stock`,
+            400,
+            'PRODUCT_OUT_OF_STOCK'
+          );
+        }
 
         const customWeightG = line.customWeightGrams ?? null;
         const unitPricePaise = customWeightG

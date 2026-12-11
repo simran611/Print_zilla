@@ -3,6 +3,7 @@ import type { PrismaClient } from '@prisma/client';
 import { z } from 'zod';
 import { AppError } from '../middleware/errorHandler.js';
 import { requireAdminUser } from '../utils/auth.js';
+import { invalidateAllCatalogCaches } from '../utils/responseCache.js';
 
 const targetParamSchema = z.object({
   id: z.string().min(1),
@@ -66,6 +67,13 @@ export async function registerOwnerCatalogRoutes(
         images: {
           orderBy: { sortOrder: 'asc' },
         },
+        variants: {
+          where: { deletedAt: null },
+          select: {
+            inStock: true,
+            stockCount: true,
+          },
+        },
         _count: {
           select: { variants: true },
         },
@@ -76,6 +84,11 @@ export async function registerOwnerCatalogRoutes(
       items: products.map((p) => {
         const readyImg =
           p.images.find((i) => i.cacheStatus === 'CACHED' && i.cdnUrl) ?? p.images[0];
+        const filamentG = p.makerworldRef?.estimatedFilamentG
+          ? Number(p.makerworldRef.estimatedFilamentG)
+          : Math.max(5, Math.round(p.sellingPricePaise / 500));
+        const inStock =
+          p.isAvailable && (p.variants.length === 0 || p.variants.some((v) => v.inStock));
         return {
           id: p.id,
           slug: p.slug,
@@ -83,6 +96,18 @@ export async function registerOwnerCatalogRoutes(
           categoryName: p.category.name,
           priceInr: Math.round(p.sellingPricePaise / 100),
           mrpInr: Math.round(p.mrpPaise / 100),
+          discountPercent: p.discountPercent,
+          isAutoPriced: p.isAutoPriced,
+          isAvailable: p.isAvailable,
+          inStock,
+          stockCount: !p.isAvailable
+            ? 0
+            : p.variants.length === 0
+            ? 25
+            : p.variants.reduce((sum, v) => sum + (v.inStock ? v.stockCount : 0), 0),
+          ratingAvg: p.reviewCount > 0 ? Number(p.ratingAvg) : 0,
+          reviewCount: p.reviewCount,
+          weightGrams: Math.round(filamentG),
           publishStatus: p.publishStatus,
           needsSpecReview: p.needsSpecReview,
           variantsCount: p._count.variants,
@@ -105,6 +130,7 @@ export async function registerOwnerCatalogRoutes(
     ensureOwnerAccess(request);
     const { id } = targetParamSchema.parse(request.params);
     const updated = await archiveProductForOwner(prisma, id);
+    invalidateAllCatalogCaches();
     return {
       removed: true,
       product: {
@@ -119,6 +145,7 @@ export async function registerOwnerCatalogRoutes(
     ensureOwnerAccess(request);
     const { id } = targetParamSchema.parse(request.params);
     const updated = await archiveProductForOwner(prisma, id);
+    invalidateAllCatalogCaches();
     return {
       removed: true,
       product: {
@@ -153,6 +180,7 @@ export async function registerOwnerCatalogRoutes(
       });
     });
 
+    invalidateAllCatalogCaches();
     return {
       restored: true,
       product: {

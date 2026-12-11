@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { ChevronRight, ShieldCheck } from 'lucide-react';
+import { ChevronRight, ShieldCheck, Star } from 'lucide-react';
 import { Link, useParams } from 'react-router-dom';
 import { EmptyState, ErrorState } from '../components/common/EmptyState';
 import { ProductDetailSkeleton } from '../components/common/Skeletons';
@@ -14,7 +14,7 @@ import { productService, type ProductDetailResponse } from '../services/productS
 
 export const ProductDetailPage: React.FC = () => {
   const { slug } = useParams<{ slug: string }>();
-  const { recordProductView } = useStore();
+  const { recordProductView, isAuthenticated, openAuthModal, pushToast } = useStore();
   const [activeTab, setActiveTab] = useState<'description' | 'specs' | 'delivery' | 'reviews'>(
     'description'
   );
@@ -22,6 +22,10 @@ export const ProductDetailPage: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [reviewRating, setReviewRating] = useState(5);
+  const [reviewTitle, setReviewTitle] = useState('');
+  const [reviewComment, setReviewComment] = useState('');
+  const [submittingReview, setSubmittingReview] = useState(false);
 
   const loadProduct = useCallback(
     async (signal?: AbortSignal) => {
@@ -210,7 +214,144 @@ export const ProductDetailPage: React.FC = () => {
         )}
 
         {activeTab === 'reviews' && (
-          <div className="space-y-4">
+          <div className="space-y-6">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white border border-[#E6E2D8] rounded-xl p-5">
+              <div>
+                <p className="text-xs font-bold uppercase tracking-wider text-zinc-500">
+                  Customer Review Rating
+                </p>
+                <div className="flex items-center gap-2 mt-1">
+                  <span className="text-2xl font-extrabold text-[#111111]">
+                    {product.reviewCount > 0 ? product.rating.toFixed(1) : '0.0'}
+                  </span>
+                  <div className="flex items-center gap-0.5 text-[#C69A3B]">
+                    {[1, 2, 3, 4, 5].map((star) => (
+                      <Star
+                        key={star}
+                        className={`w-4 h-4 ${
+                          star <= Math.round(product.rating)
+                            ? 'fill-[#C69A3B] text-[#C69A3B]'
+                            : 'text-zinc-300'
+                        }`}
+                      />
+                    ))}
+                  </div>
+                  <span className="text-xs text-zinc-500">
+                    ({product.reviewCount} customer {product.reviewCount === 1 ? 'review' : 'reviews'})
+                  </span>
+                </div>
+              </div>
+              {!isAuthenticated && (
+                <button
+                  type="button"
+                  onClick={() => openAuthModal('Sign in to write a review for this 3D print.')}
+                  className="px-4 py-2 rounded-lg bg-[#111111] text-[#EAD28B] text-xs font-bold hover:bg-zinc-800 cursor-pointer self-start sm:self-center"
+                >
+                  Sign In to Write a Review
+                </button>
+              )}
+            </div>
+
+            {isAuthenticated && (
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  if (!detail) return;
+                  setSubmittingReview(true);
+                  try {
+                    const res = await productService.submitReview(detail.product.slug, {
+                      rating: reviewRating,
+                      title: reviewTitle.trim(),
+                      comment: reviewComment.trim(),
+                      variantLabel: detail.product.sizes[0],
+                    });
+                    setDetail((prev) =>
+                      prev
+                        ? {
+                            ...prev,
+                            product: {
+                              ...prev.product,
+                              rating: res.rating,
+                              reviewCount: res.reviewCount,
+                              reviews: [
+                                res.review,
+                                ...prev.product.reviews.filter((r) => r.id !== res.review.id),
+                              ],
+                            },
+                          }
+                        : prev
+                    );
+                    setReviewTitle('');
+                    setReviewComment('');
+                    pushToast({
+                      title: 'Review published',
+                      description: `Product rating updated to ${res.rating}★`,
+                      variant: 'gold',
+                    });
+                  } catch (err) {
+                    pushToast({
+                      title: 'Could not submit review',
+                      description: err instanceof Error ? err.message : 'Please try again',
+                      variant: 'error',
+                    });
+                  } finally {
+                    setSubmittingReview(false);
+                  }
+                }}
+                className="bg-white border border-[#E6E2D8] rounded-xl p-5 space-y-3"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-sm font-bold text-[#111111]">Write a Customer Review</h3>
+                  <div className="flex items-center gap-1">
+                    {[1, 2, 3, 4, 5].map((star) => (
+                      <button
+                        key={star}
+                        type="button"
+                        onClick={() => setReviewRating(star)}
+                        aria-label={`Rate ${star} stars`}
+                        className="p-0.5 cursor-pointer"
+                      >
+                        <Star
+                          className={`w-5 h-5 ${
+                            star <= reviewRating
+                              ? 'fill-[#C69A3B] text-[#C69A3B]'
+                              : 'text-zinc-300'
+                          }`}
+                        />
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <input
+                  type="text"
+                  required
+                  minLength={2}
+                  maxLength={160}
+                  value={reviewTitle}
+                  onChange={(e) => setReviewTitle(e.target.value)}
+                  placeholder="Review headline (e.g. Clean layer lines & solid finish)"
+                  className="w-full h-10 px-3 rounded-lg border border-[#E6E2D8] text-sm"
+                />
+                <textarea
+                  required
+                  minLength={4}
+                  maxLength={1500}
+                  rows={3}
+                  value={reviewComment}
+                  onChange={(e) => setReviewComment(e.target.value)}
+                  placeholder="Share print quality, finish, sizing, or delivery feedback..."
+                  className="w-full p-3 rounded-lg border border-[#E6E2D8] text-sm"
+                />
+                <button
+                  type="submit"
+                  disabled={submittingReview}
+                  className="px-5 py-2.5 rounded-lg gold-shimmer-btn text-xs font-extrabold cursor-pointer disabled:opacity-50"
+                >
+                  {submittingReview ? 'Submitting...' : 'Submit Review'}
+                </button>
+              </form>
+            )}
+
             {product.reviews.length > 0 ? (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 {product.reviews.map((rev) => (
@@ -220,12 +361,10 @@ export const ProductDetailPage: React.FC = () => {
             ) : (
               <div className="bg-white border border-[#E6E2D8] rounded-xl p-6 text-center">
                 <p className="text-sm font-bold text-[#111111]">
-                  {product.reviewCount > 0
-                    ? `Rated ${product.rating}★ across ${product.reviewCount} community prints`
-                    : 'No verified Print Zilla reviews yet'}
+                  No customer reviews yet
                 </p>
                 <p className="text-xs text-zinc-500 mt-1">
-                  Customer reviews will appear here after Print Zilla orders are delivered.
+                  Product rating is calculated directly from customer reviews. Be the first to review!
                 </p>
               </div>
             )}
