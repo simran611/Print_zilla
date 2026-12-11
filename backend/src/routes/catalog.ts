@@ -900,19 +900,6 @@ export async function registerCatalogRoutes(
       });
 
       const baseWhere = publishedWhereClause();
-      const makerworldExploreWhere: Prisma.ProductWhereInput = {
-        AND: [
-          baseWhere,
-          {
-            makerworldRef: {
-              OR: [
-                { providerSource: { in: ['fetchlayer', 'apish'] } },
-                { makerworldUrl: { contains: 'makerworld.com', mode: 'insensitive' } },
-              ],
-            },
-          },
-        ],
-      };
 
       const [
         bestThumbnails,
@@ -922,7 +909,6 @@ export async function registerCatalogRoutes(
         personalized,
         under500,
         totalExplore,
-        exploreMakerWorld,
         exploreGeneral,
       ] = await Promise.all([
         resolveBestCategoryThumbnails(prisma, categories),
@@ -973,12 +959,6 @@ export async function registerCatalogRoutes(
         }),
         prisma.product.count({ where: baseWhere }),
         prisma.product.findMany({
-          where: makerworldExploreWhere,
-          orderBy: [{ externalPrintsCount: 'desc' }, { reviewCount: 'desc' }, { id: 'asc' }],
-          take: 24,
-          include: PRODUCT_SERIALIZE_INCLUDE,
-        }),
-        prisma.product.findMany({
           where: baseWhere,
           orderBy: [{ externalPrintsCount: 'desc' }, { reviewCount: 'desc' }, { id: 'asc' }],
           take: 36,
@@ -986,11 +966,7 @@ export async function registerCatalogRoutes(
         }),
       ]);
 
-      const exploreMap = new Map<string, ProductWithRelations>();
-      for (const item of [...exploreMakerWorld, ...exploreGeneral]) {
-        exploreMap.set(item.id, item);
-      }
-      const exploreTop = [...exploreMap.values()]
+      const exploreTop = [...exploreGeneral]
         .sort((a, b) => scoreCollectorFigureQuality(b) - scoreCollectorFigureQuality(a))
         .slice(0, 24);
 
