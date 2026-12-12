@@ -1,6 +1,8 @@
 import React, { useEffect } from 'react';
 import { useLocation } from 'react-router-dom';
+import { apiPost } from '../../services/apiClient';
 import { AuthModal } from '../auth/AuthModal';
+import { SupportChatWidget } from '../common/SupportChatWidget';
 import { ToastContainer } from '../common/ToastContainer';
 import { Footer } from './Footer';
 import { Navbar } from './Navbar';
@@ -12,6 +14,23 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
   }, [pathname, search]);
+
+  useEffect(() => {
+    const params = new URLSearchParams(search);
+    const refCode = params.get('ref')?.trim();
+    if (!refCode) return;
+    const normalized = refCode.toUpperCase();
+    try {
+      const prev = sessionStorage.getItem('print_zilla_tracked_ref');
+      localStorage.setItem('print_zilla_partner_ref_v1', normalized);
+      if (prev !== normalized) {
+        sessionStorage.setItem('print_zilla_tracked_ref', normalized);
+        void apiPost('/api/v1/partners/track', { code: normalized }).catch(() => {});
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, [search]);
 
   if (isAdminRoute) {
     return (
@@ -28,6 +47,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
       <Navbar />
       <main className="flex-1">{children}</main>
       <Footer />
+      <SupportChatWidget />
       <ToastContainer />
       <AuthModal />
     </div>

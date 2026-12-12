@@ -1,0 +1,1220 @@
+import type { FastifyInstance } from 'fastify';
+import type { PrismaClient } from '@prisma/client';
+import type { Redis } from 'ioredis';
+import { z } from 'zod';
+import type { AppEnv } from '../config/env.js';
+import { checkDatabaseHealth } from '../db/prisma.js';
+import { checkRedisHealth } from '../db/redis.js';
+import { AppError } from '../middleware/errorHandler.js';
+import { requireAdminUser } from '../utils/auth.js';
+import { invalidateAllCatalogCaches } from '../utils/responseCache.js';
+
+export const DEFAULT_STORE_SETTINGS = {
+  id: 'default',
+  storeName: 'Print Zilla',
+  supportEmail: 'concierge@printzilla.in',
+  supportPhone: '+91 22 4890 1122',
+  announcementEnabled: true,
+  announcementText:
+    'Free insured express shipping on orders above ₹999 • Bambu Lab MakerWorld Catalog Live',
+  dispatchPromiseText: 'Ready-to-ship within 24 hours',
+  pricePerGramPaise: 500,
+  freeShippingThresholdPaise: 99900,
+  standardDeliveryFeePaise: 7900,
+  customQuoteBasePaise: 14900,
+  codEnabled: true,
+  upiEnabled: true,
+  cardEnabled: true,
+  autoSyncEnabled: true,
+  makerworldOnlyMode: true,
+  defaultSyncLimit: 24,
+  maintenanceMode: false,
+  orderAlertEmail: 'ops@printzilla.in',
+  lowRatingAlertThreshold: 3,
+} as const;
+
+export function serializeStoreSettings(row: {
+  id: string;
+  storeName: string;
+  supportEmail: string;
+  supportPhone: string;
+  announcementEnabled: boolean;
+  announcementText: string;
+  dispatchPromiseText: string;
+  pricePerGramPaise: number;
+  freeShippingThresholdPaise: number;
+  standardDeliveryFeePaise: number;
+  customQuoteBasePaise: number;
+  codEnabled: boolean;
+  upiEnabled: boolean;
+  cardEnabled: boolean;
+  autoSyncEnabled: boolean;
+  makerworldOnlyMode: boolean;
+  defaultSyncLimit: number;
+  maintenanceMode: boolean;
+  orderAlertEmail: string;
+  lowRatingAlertThreshold: number;
+  updatedAt: Date;
+}) {
+  return {
+    id: row.id,
+    storeName: row.storeName,
+    supportEmail: row.supportEmail,
+    supportPhone: row.supportPhone,
+    announcementEnabled: row.announcementEnabled,
+    announcementText: row.announcementText,
+    dispatchPromiseText: row.dispatchPromiseText,
+    pricePerGramInr: Number((row.pricePerGramPaise / 100).toFixed(2)),
+    freeShippingThresholdInr: Math.round(row.freeShippingThresholdPaise / 100),
+    standardDeliveryFeeInr: Math.round(row.standardDeliveryFeePaise / 100),
+    customQuoteBaseInr: Math.round(row.customQuoteBasePaise / 100),
+    codEnabled: row.codEnabled,
+    upiEnabled: row.upiEnabled,
+    cardEnabled: row.cardEnabled,
+    autoSyncEnabled: row.autoSyncEnabled,
+    makerworldOnlyMode: row.makerworldOnlyMode,
+    defaultSyncLimit: row.defaultSyncLimit,
+    maintenanceMode: row.maintenanceMode,
+    orderAlertEmail: row.orderAlertEmail,
+    lowRatingAlertThreshold: row.lowRatingAlertThreshold,
+    updatedAt: row.updatedAt.toISOString(),
+  };
+}
+
+export async function getOrCreateStoreSettings(prisma: PrismaClient) {
+  const existing = await prisma.storeSetting.findUnique({ where: { id: 'default' } });
+  if (existing) return existing;
+  return prisma.storeSetting.create({ data: { ...DEFAULT_STORE_SETTINGS } });
+}
+
+function formatDayKey(d: Date): string {
+  return d.toISOString().slice(0, 10);
+}
+
+function formatDayLabel(d: Date): string {
+  return d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+}
+
+export async function registerAdminModuleRoutes(
+  app: FastifyInstance,
+  prisma: PrismaClient,
+  redis: Redis,
+  env: AppEnv
+) {
+  const ensureAdminAccess = (request: Parameters<typeof requireAdminUser>[0]) => {
+    if (env.REQUIRE_ADMIN_AUTH) {
+      requireAdminUser(request, env.AUTH_JWT_SECRET);
+    }
+  };
+
+  // -------------------------------------------------------------------------
+  // 1. SYSTEM HEALTH
+  // -------------------------------------------------------------------------
+  app.get('/api/v1/admin/system-health', async (request) => {
+    ensureAdminAccess(request);
+    const now = new Date();
+    const last24h = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+
+    const [
+      database,
+      redisHealth,
+      publishedProducts,
+      archivedProducts,
+      unavailableProducts,
+      cachedImages,
+      pendingImages,
+      failedImages,
+      customQuotes,
+      reviewsCount,
+      recentSyncLogs,
+      failedSync24h,
+      activeSessions,
+      violations24h,
+      bannedUsers,
+      openChats,
+    ] = await Promise.all([
+      checkDatabaseHealth(prisma),
+      checkRedisHealth(redis),
+      prisma.product.count({ where: { publishStatus: 'PUBLISHED', deletedAt: null } }),
+      prisma.product.count({ where: { publishStatus: 'ARCHIVED' } }),
+      prisma.product.count({
+        where: { publishStatus: 'PUBLISHED', deletedAt: null, isAvailable: false },
+      }),
+      prisma.productImage.count({ where: { cacheStatus: 'CACHED', deletedAt: null } }),
+      prisma.productImage.count({ where: { cacheStatus: 'PENDING', deletedAt: null } }),
+      prisma.productImage.count({ where: { cacheStatus: 'FAILED', deletedAt: null } }),
+      prisma.customPrintQuote.count({ where: { deletedAt: null } }),
+      prisma.productReview.count({ where: { deletedAt: null } }),
+      prisma.catalogSyncLog.findMany({ orderBy: { startedAt: 'desc' }, take: 20 }),
+      prisma.catalogSyncLog.count({
+        where: { status: 'FAILED', startedAt: { gte: last24h } },
+      }),
+      prisma.userSession.count({
+        where: { revokedAt: null, expiresAt: { gt: now } },
+      }),
+      prisma.securityViolationLog.count({ where: { createdAt: { gte: last24h } } }),
+      prisma.user.count({ where: { permanentlyBanned: true, deletedAt: null } }),
+      prisma.chatThread.count({ where: { status: { not: 'RESOLVED' } } }),
+    ]);
+
+    const mem = process.memoryUsage();
+    const lastSucceededSync = recentSyncLogs.find((l) => l.status === 'SUCCEEDED') ?? null;
+    const lastFailedSync = recentSyncLogs.find((l) => l.status === 'FAILED') ?? null;
+    const runs24h = recentSyncLogs.filter((l) => l.startedAt >= last24h).length;
+    const overallStatus =
+      database.ok && redisHealth.ok
+        ? 'healthy'
+        : database.ok
+        ? 'degraded'
+        : 'critical';
+
+    return {
+      status: overallStatus,
+      timestamp: now.toISOString(),
+      runtime: {
+        environment: env.NODE_ENV,
+        nodeVersion: process.version,
+        uptimeSeconds: Math.floor(process.uptime()),
+        memoryRssMb: Number((mem.rss / (1024 * 1024)).toFixed(1)),
+        heapUsedMb: Number((mem.heapUsed / (1024 * 1024)).toFixed(1)),
+        heapTotalMb: Number((mem.heapTotal / (1024 * 1024)).toFixed(1)),
+        platform: process.platform,
+      },
+      services: {
+        postgres: database,
+        redis: redisHealth,
+      },
+      catalog: {
+        publishedProducts,
+        archivedProducts,
+        unavailableProducts,
+        customQuotes,
+        reviewsCount,
+        images: {
+          cached: cachedImages,
+          pending: pendingImages,
+          failed: failedImages,
+        },
+      },
+      sync: {
+        runs24h,
+        failedRuns24h: failedSync24h,
+        lastSucceededAt: lastSucceededSync?.finishedAt?.toISOString() ?? null,
+        lastFailedAt: lastFailedSync?.startedAt.toISOString() ?? null,
+        lastErrorMessage: lastFailedSync?.errorMessage ?? null,
+        embeddedWorkerEnabled: env.ENABLE_EMBEDDED_WORKER,
+        recurringSyncEnabled: env.ENABLE_RECURRING_SYNC,
+        cronExpression: env.MAKERWORLD_SYNC_CRON,
+        providers: {
+          fetchlayerConfigured: Boolean(env.FETCHLAYER_API_KEY?.trim()),
+          sketchfabConfigured: Boolean(env.SKETCHFAB_API_TOKEN?.trim()),
+          thingiverseConfigured: Boolean(env.THINGIVERSE_API_TOKEN?.trim()),
+        },
+      },
+      security: {
+        requireAdminAuth: env.REQUIRE_ADMIN_AUTH,
+        activeSessions,
+        violations24h,
+        bannedUsers,
+        openSupportChats: openChats,
+      },
+    };
+  });
+
+  app.post('/api/v1/admin/system-health/clear-cache', async (request) => {
+    ensureAdminAccess(request);
+    invalidateAllCatalogCaches();
+    return {
+      cleared: true,
+      clearedAt: new Date().toISOString(),
+    };
+  });
+
+  // -------------------------------------------------------------------------
+  // 2. ANALYTICS
+  // -------------------------------------------------------------------------
+  app.get('/api/v1/admin/analytics', async (request) => {
+    ensureAdminAccess(request);
+    const { days } = z
+      .object({ days: z.coerce.number().int().min(7).max(90).default(14) })
+      .parse(request.query);
+
+    const now = new Date();
+    const start = new Date(now);
+    start.setUTCHours(0, 0, 0, 0);
+    start.setUTCDate(start.getUTCDate() - (days - 1));
+
+    const [
+      orders,
+      quotes,
+      customers,
+      reviews,
+      chats,
+      partnerLinks,
+      categories,
+    ] = await Promise.all([
+      prisma.order.findMany({
+        where: { deletedAt: null },
+        orderBy: { createdAt: 'asc' },
+        include: {
+          items: {
+            select: {
+              productId: true,
+              productNameSnapshot: true,
+              quantity: true,
+              unitPricePaise: true,
+            },
+          },
+        },
+      }),
+      prisma.customPrintQuote.findMany({
+        where: { deletedAt: null },
+        select: { status: true, estimatedTotalPaise: true, createdAt: true },
+      }),
+      prisma.user.findMany({
+        where: { deletedAt: null },
+        select: {
+          id: true,
+          _count: { select: { orders: { where: { deletedAt: null } } } },
+        },
+      }),
+      prisma.productReview.findMany({
+        where: { deletedAt: null },
+        select: { rating: true },
+      }),
+      prisma.chatThread.findMany({
+        select: { id: true, status: true, unreadAdminCount: true, createdAt: true },
+      }),
+      prisma.partnerLink.findMany({
+        select: {
+          clicksCount: true,
+          conversionsCount: true,
+          totalSalesPaise: true,
+          totalCommissionPaise: true,
+        },
+      }),
+      prisma.category.findMany({
+        where: { deletedAt: null, isActive: true },
+        include: {
+          _count: {
+            select: {
+              products: { where: { publishStatus: 'PUBLISHED', deletedAt: null } },
+            },
+          },
+        },
+      }),
+    ]);
+
+    const dayBuckets = new Map<
+      string,
+      {
+        date: string;
+        label: string;
+        revenuePaise: number;
+        ordersCount: number;
+        quotesCount: number;
+        chatsCount: number;
+      }
+    >();
+
+    for (let i = 0; i < days; i++) {
+      const d = new Date(start);
+      d.setUTCDate(start.getUTCDate() + i);
+      const key = formatDayKey(d);
+      dayBuckets.set(key, {
+        date: key,
+        label: formatDayLabel(d),
+        revenuePaise: 0,
+        ordersCount: 0,
+        quotesCount: 0,
+        chatsCount: 0,
+      });
+    }
+
+    const paymentMap = new Map<string, { method: string; count: number; revenuePaise: number }>();
+    const statusMap = new Map<string, number>();
+    const topProductMap = new Map<
+      string,
+      { key: string; name: string; unitsSold: number; revenuePaise: number }
+    >();
+
+    let nonCancelledOrders = 0;
+    let totalRevenuePaise = 0;
+    let paidOrdersCount = 0;
+    let cancelledOrdersCount = 0;
+
+    for (const order of orders) {
+      statusMap.set(order.status, (statusMap.get(order.status) ?? 0) + 1);
+      if (order.paymentStatus === 'PAID') paidOrdersCount += 1;
+      if (order.status === 'CANCELLED') {
+        cancelledOrdersCount += 1;
+      } else {
+        nonCancelledOrders += 1;
+        totalRevenuePaise += order.totalAmountPaise;
+        const pm = paymentMap.get(order.paymentMethod) ?? {
+          method: order.paymentMethod,
+          count: 0,
+          revenuePaise: 0,
+        };
+        pm.count += 1;
+        pm.revenuePaise += order.totalAmountPaise;
+        paymentMap.set(order.paymentMethod, pm);
+
+        for (const item of order.items) {
+          const pKey = item.productId ?? item.productNameSnapshot;
+          const existing = topProductMap.get(pKey) ?? {
+            key: pKey,
+            name: item.productNameSnapshot,
+            unitsSold: 0,
+            revenuePaise: 0,
+          };
+          existing.unitsSold += item.quantity;
+          existing.revenuePaise += item.unitPricePaise * item.quantity;
+          topProductMap.set(pKey, existing);
+        }
+      }
+
+      const b = dayBuckets.get(formatDayKey(order.createdAt));
+      if (b) {
+        b.ordersCount += 1;
+        if (order.status !== 'CANCELLED') {
+          b.revenuePaise += order.totalAmountPaise;
+        }
+      }
+    }
+
+    let completedQuotesCount = 0;
+    for (const q of quotes) {
+      if (q.status === 'COMPLETED' || q.status === 'APPROVED') completedQuotesCount += 1;
+      const b = dayBuckets.get(formatDayKey(q.createdAt));
+      if (b) b.quotesCount += 1;
+    }
+
+    let openChatsCount = 0;
+    let unreadAdminMessages = 0;
+    for (const c of chats) {
+      if (c.status !== 'RESOLVED') openChatsCount += 1;
+      unreadAdminMessages += c.unreadAdminCount;
+      const b = dayBuckets.get(formatDayKey(c.createdAt));
+      if (b) b.chatsCount += 1;
+    }
+
+    const repeatCustomers = customers.filter((c) => c._count.orders > 1).length;
+    const customersWithOrders = customers.filter((c) => c._count.orders > 0).length;
+    const repeatRatePercent =
+      customersWithOrders > 0
+        ? Math.round((repeatCustomers / customersWithOrders) * 100)
+        : 0;
+
+    const ratingCounts = new Map<number, number>([
+      [5, 0],
+      [4, 0],
+      [3, 0],
+      [2, 0],
+      [1, 0],
+    ]);
+    let ratingSum = 0;
+    for (const r of reviews) {
+      ratingSum += r.rating;
+      ratingCounts.set(r.rating, (ratingCounts.get(r.rating) ?? 0) + 1);
+    }
+
+    return {
+      periodDays: days,
+      summary: {
+        revenueInr: Math.round(totalRevenuePaise / 100),
+        ordersCount: orders.length,
+        paidOrdersCount,
+        cancelledOrdersCount,
+        averageOrderValueInr:
+          nonCancelledOrders > 0
+            ? Math.round(totalRevenuePaise / nonCancelledOrders / 100)
+            : 0,
+        quotesCount: quotes.length,
+        completedQuotesCount,
+        totalCustomers: customers.length,
+        repeatCustomers,
+        repeatRatePercent,
+        avgReviewRating:
+          reviews.length > 0 ? Number((ratingSum / reviews.length).toFixed(2)) : 0,
+        totalReviews: reviews.length,
+        openChatsCount,
+        totalChatsCount: chats.length,
+        unreadAdminMessages,
+        partnerClicks: partnerLinks.reduce((s, p) => s + p.clicksCount, 0),
+        partnerConversions: partnerLinks.reduce((s, p) => s + p.conversionsCount, 0),
+        partnerSalesInr: Math.round(
+          partnerLinks.reduce((s, p) => s + p.totalSalesPaise, 0) / 100
+        ),
+        partnerCommissionInr: Math.round(
+          partnerLinks.reduce((s, p) => s + p.totalCommissionPaise, 0) / 100
+        ),
+      },
+      dailySeries: Array.from(dayBuckets.values()).map((d) => ({
+        date: d.date,
+        label: d.label,
+        revenueInr: Math.round(d.revenuePaise / 100),
+        ordersCount: d.ordersCount,
+        quotesCount: d.quotesCount,
+        chatsCount: d.chatsCount,
+      })),
+      paymentBreakdown: Array.from(paymentMap.values()).map((pm) => ({
+        method: pm.method,
+        count: pm.count,
+        revenueInr: Math.round(pm.revenuePaise / 100),
+      })),
+      statusBreakdown: Array.from(statusMap.entries()).map(([status, count]) => ({
+        status,
+        count,
+      })),
+      topProducts: Array.from(topProductMap.values())
+        .sort((a, b) => b.revenuePaise - a.revenuePaise)
+        .slice(0, 8)
+        .map((p) => ({
+          id: p.key,
+          name: p.name,
+          unitsSold: p.unitsSold,
+          revenueInr: Math.round(p.revenuePaise / 100),
+        })),
+      topCategories: categories
+        .sort((a, b) => b._count.products - a._count.products)
+        .slice(0, 8)
+        .map((c) => ({
+          slug: c.slug,
+          name: c.name,
+          productCount: c._count.products,
+        })),
+      ratingDistribution: [5, 4, 3, 2, 1].map((stars) => ({
+        stars,
+        count: ratingCounts.get(stars) ?? 0,
+      })),
+    };
+  });
+
+  // -------------------------------------------------------------------------
+  // 3. CHATS
+  // -------------------------------------------------------------------------
+  app.get('/api/v1/admin/chats', async (request) => {
+    ensureAdminAccess(request);
+    const { status } = z
+      .object({
+        status: z.enum(['ALL', 'OPEN', 'PENDING', 'RESOLVED']).default('ALL'),
+      })
+      .parse(request.query);
+
+    const threads = await prisma.chatThread.findMany({
+      where: status === 'ALL' ? undefined : { status },
+      orderBy: { lastMessageAt: 'desc' },
+      include: {
+        messages: {
+          orderBy: { createdAt: 'desc' },
+          take: 1,
+        },
+        _count: { select: { messages: true } },
+      },
+    });
+
+    return {
+      items: threads.map((t) => ({
+        id: t.id,
+        customerName: t.customerName,
+        customerPhone: t.customerPhone,
+        customerEmail: t.customerEmail,
+        subject: t.subject,
+        channel: t.channel,
+        status: t.status,
+        unreadAdminCount: t.unreadAdminCount,
+        messagesCount: t._count.messages,
+        lastMessagePreview: t.messages[0]?.body ?? '',
+        lastMessageSender: t.messages[0]?.senderType ?? null,
+        lastMessageAt: t.lastMessageAt.toISOString(),
+        createdAt: t.createdAt.toISOString(),
+      })),
+    };
+  });
+
+  app.get('/api/v1/admin/chats/:id', async (request) => {
+    ensureAdminAccess(request);
+    const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
+
+    const thread = await prisma.chatThread.findUnique({
+      where: { id },
+      include: {
+        messages: { orderBy: { createdAt: 'asc' } },
+      },
+    });
+    if (!thread) {
+      throw new AppError('Chat conversation not found', 404, 'CHAT_NOT_FOUND');
+    }
+
+    if (thread.unreadAdminCount > 0) {
+      await prisma.chatThread.update({
+        where: { id },
+        data: { unreadAdminCount: 0 },
+      });
+    }
+
+    return {
+      thread: {
+        id: thread.id,
+        customerName: thread.customerName,
+        customerPhone: thread.customerPhone,
+        customerEmail: thread.customerEmail,
+        subject: thread.subject,
+        channel: thread.channel,
+        status: thread.status,
+        unreadAdminCount: 0,
+        lastMessageAt: thread.lastMessageAt.toISOString(),
+        createdAt: thread.createdAt.toISOString(),
+        messages: thread.messages.map((m) => ({
+          id: m.id,
+          senderType: m.senderType,
+          senderName: m.senderName,
+          body: m.body,
+          createdAt: m.createdAt.toISOString(),
+        })),
+      },
+    };
+  });
+
+  app.post('/api/v1/admin/chats', async (request, reply) => {
+    ensureAdminAccess(request);
+    const body = z
+      .object({
+        customerName: z.string().trim().min(2).max(160),
+        customerPhone: z.string().trim().max(32).optional(),
+        customerEmail: z.string().trim().email().max(255).optional(),
+        subject: z.string().trim().min(2).max(200),
+        channel: z.string().trim().max(40).default('ADMIN_OUTBOUND'),
+        message: z.string().trim().min(1).max(2000),
+      })
+      .parse(request.body);
+
+    const now = new Date();
+    const thread = await prisma.chatThread.create({
+      data: {
+        customerName: body.customerName,
+        customerPhone: body.customerPhone || null,
+        customerEmail: body.customerEmail || null,
+        subject: body.subject,
+        channel: body.channel,
+        status: 'OPEN',
+        unreadAdminCount: 0,
+        lastMessageAt: now,
+        messages: {
+          create: {
+            senderType: 'ADMIN',
+            senderName: 'Print Zilla Concierge',
+            body: body.message,
+          },
+        },
+      },
+      include: { messages: { orderBy: { createdAt: 'asc' } } },
+    });
+
+    return reply.status(201).send({ thread });
+  });
+
+  app.post('/api/v1/admin/chats/:id/messages', async (request, reply) => {
+    ensureAdminAccess(request);
+    const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
+    const body = z
+      .object({
+        body: z.string().trim().min(1).max(2000),
+        senderName: z.string().trim().max(160).default('Print Zilla Studio'),
+        status: z.enum(['OPEN', 'PENDING', 'RESOLVED']).optional(),
+      })
+      .parse(request.body);
+
+    const thread = await prisma.chatThread.findUnique({ where: { id } });
+    if (!thread) {
+      throw new AppError('Chat conversation not found', 404, 'CHAT_NOT_FOUND');
+    }
+
+    const now = new Date();
+    const [message] = await prisma.$transaction([
+      prisma.chatMessage.create({
+        data: {
+          threadId: id,
+          senderType: 'ADMIN',
+          senderName: body.senderName,
+          body: body.body,
+        },
+      }),
+      prisma.chatThread.update({
+        where: { id },
+        data: {
+          lastMessageAt: now,
+          unreadAdminCount: 0,
+          status: body.status ?? (thread.status === 'RESOLVED' ? 'OPEN' : thread.status),
+        },
+      }),
+    ]);
+
+    return reply.status(201).send({
+      message: {
+        id: message.id,
+        senderType: message.senderType,
+        senderName: message.senderName,
+        body: message.body,
+        createdAt: message.createdAt.toISOString(),
+      },
+    });
+  });
+
+  app.patch('/api/v1/admin/chats/:id', async (request) => {
+    ensureAdminAccess(request);
+    const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
+    const body = z
+      .object({
+        status: z.enum(['OPEN', 'PENDING', 'RESOLVED']).optional(),
+        subject: z.string().trim().min(2).max(200).optional(),
+      })
+      .parse(request.body);
+
+    const updated = await prisma.chatThread.update({
+      where: { id },
+      data: {
+        ...(body.status ? { status: body.status } : {}),
+        ...(body.subject ? { subject: body.subject } : {}),
+        unreadAdminCount: 0,
+      },
+    });
+
+    return {
+      thread: {
+        id: updated.id,
+        status: updated.status,
+        subject: updated.subject,
+      },
+    };
+  });
+
+  // -------------------------------------------------------------------------
+  // 4. FEEDBACK & LEADS
+  // -------------------------------------------------------------------------
+  app.get('/api/v1/admin/feedback-leads', async (request) => {
+    ensureAdminAccess(request);
+    const [leads, reviews] = await Promise.all([
+      prisma.feedbackLead.findMany({
+        orderBy: { createdAt: 'desc' },
+        take: 200,
+      }),
+      prisma.productReview.findMany({
+        where: { deletedAt: null },
+        orderBy: { createdAt: 'desc' },
+        take: 100,
+        include: {
+          product: { select: { id: true, name: true, slug: true } },
+          user: { select: { fullName: true, phone: true } },
+        },
+      }),
+    ]);
+
+    const avgRating =
+      reviews.length > 0
+        ? Number(
+            (reviews.reduce((sum, r) => sum + r.rating, 0) / reviews.length).toFixed(2)
+          )
+        : 0;
+
+    return {
+      stats: {
+        totalLeads: leads.length,
+        newLeads: leads.filter((l) => l.status === 'NEW').length,
+        bulkInquiries: leads.filter((l) => l.type === 'BULK_INQUIRY').length,
+        totalReviews: reviews.length,
+        averageRating: avgRating,
+      },
+      leads: leads.map((l) => ({
+        id: l.id,
+        type: l.type,
+        name: l.name,
+        phone: l.phone,
+        email: l.email,
+        companyOrCity: l.companyOrCity,
+        subject: l.subject,
+        message: l.message,
+        rating: l.rating,
+        sourcePage: l.sourcePage,
+        status: l.status,
+        adminNotes: l.adminNotes,
+        createdAt: l.createdAt.toISOString(),
+        updatedAt: l.updatedAt.toISOString(),
+      })),
+      reviews: reviews.map((r) => ({
+        id: r.id,
+        productId: r.product.id,
+        productName: r.product.name,
+        productSlug: r.product.slug,
+        customerName: r.user.fullName,
+        customerPhone: r.user.phone,
+        rating: r.rating,
+        title: r.title,
+        comment: r.comment,
+        variantLabel: r.variantLabel,
+        verifiedPurchase: r.isVerifiedPurchase,
+        createdAt: r.createdAt.toISOString(),
+      })),
+    };
+  });
+
+  app.post('/api/v1/admin/feedback-leads', async (request, reply) => {
+    ensureAdminAccess(request);
+    const body = z
+      .object({
+        type: z.enum(['LEAD', 'FEEDBACK', 'BULK_INQUIRY', 'SUPPORT']).default('LEAD'),
+        name: z.string().trim().min(2).max(160),
+        phone: z.string().trim().max(32).optional(),
+        email: z.string().trim().email().max(255).optional(),
+        companyOrCity: z.string().trim().max(160).optional(),
+        subject: z.string().trim().min(2).max(200),
+        message: z.string().trim().min(2).max(3000),
+        rating: z.coerce.number().int().min(1).max(5).optional(),
+        status: z
+          .enum(['NEW', 'CONTACTED', 'QUALIFIED', 'RESOLVED', 'ARCHIVED'])
+          .default('NEW'),
+        adminNotes: z.string().trim().max(1000).optional(),
+      })
+      .parse(request.body);
+
+    const lead = await prisma.feedbackLead.create({
+      data: {
+        type: body.type,
+        name: body.name,
+        phone: body.phone || null,
+        email: body.email || null,
+        companyOrCity: body.companyOrCity || null,
+        subject: body.subject,
+        message: body.message,
+        rating: body.rating ?? null,
+        sourcePage: '/admin',
+        status: body.status,
+        adminNotes: body.adminNotes || null,
+      },
+    });
+
+    return reply.status(201).send({
+      lead: {
+        ...lead,
+        createdAt: lead.createdAt.toISOString(),
+        updatedAt: lead.updatedAt.toISOString(),
+      },
+    });
+  });
+
+  app.patch('/api/v1/admin/feedback-leads/:id', async (request) => {
+    ensureAdminAccess(request);
+    const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
+    const body = z
+      .object({
+        status: z
+          .enum(['NEW', 'CONTACTED', 'QUALIFIED', 'RESOLVED', 'ARCHIVED'])
+          .optional(),
+        type: z.enum(['LEAD', 'FEEDBACK', 'BULK_INQUIRY', 'SUPPORT']).optional(),
+        adminNotes: z.string().trim().max(2000).optional().nullable(),
+      })
+      .parse(request.body);
+
+    const updated = await prisma.feedbackLead.update({
+      where: { id },
+      data: {
+        ...(body.status ? { status: body.status } : {}),
+        ...(body.type ? { type: body.type } : {}),
+        ...(body.adminNotes !== undefined ? { adminNotes: body.adminNotes } : {}),
+      },
+    });
+
+    return {
+      lead: {
+        ...updated,
+        createdAt: updated.createdAt.toISOString(),
+        updatedAt: updated.updatedAt.toISOString(),
+      },
+    };
+  });
+
+  app.delete('/api/v1/admin/feedback-leads/:id', async (request) => {
+    ensureAdminAccess(request);
+    const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
+    await prisma.feedbackLead.delete({ where: { id } });
+    return { deleted: true, id };
+  });
+
+  // -------------------------------------------------------------------------
+  // 5. PARTNER LINKS & EARNINGS
+  // -------------------------------------------------------------------------
+  app.get('/api/v1/admin/partners', async (request) => {
+    ensureAdminAccess(request);
+    const partners = await prisma.partnerLink.findMany({
+      orderBy: { createdAt: 'desc' },
+      include: {
+        conversions: {
+          orderBy: { createdAt: 'desc' },
+          take: 5,
+        },
+      },
+    });
+
+    const summary = partners.reduce(
+      (acc, p) => {
+        acc.totalPartners += 1;
+        if (p.isActive) acc.activePartners += 1;
+        acc.totalClicks += p.clicksCount;
+        acc.totalConversions += p.conversionsCount;
+        acc.totalSalesPaise += p.totalSalesPaise;
+        acc.totalCommissionPaise += p.totalCommissionPaise;
+        acc.paidCommissionPaise += p.paidCommissionPaise;
+        return acc;
+      },
+      {
+        totalPartners: 0,
+        activePartners: 0,
+        totalClicks: 0,
+        totalConversions: 0,
+        totalSalesPaise: 0,
+        totalCommissionPaise: 0,
+        paidCommissionPaise: 0,
+      }
+    );
+
+    return {
+      summary: {
+        totalPartners: summary.totalPartners,
+        activePartners: summary.activePartners,
+        totalClicks: summary.totalClicks,
+        totalConversions: summary.totalConversions,
+        totalSalesInr: Math.round(summary.totalSalesPaise / 100),
+        totalCommissionEarnedInr: Math.round(summary.totalCommissionPaise / 100),
+        totalPaidOutInr: Math.round(summary.paidCommissionPaise / 100),
+        pendingPayoutInr: Math.max(
+          0,
+          Math.round((summary.totalCommissionPaise - summary.paidCommissionPaise) / 100)
+        ),
+      },
+      items: partners.map((p) => {
+        const totalCommissionInr = Math.round(p.totalCommissionPaise / 100);
+        const paidOutInr = Math.round(p.paidCommissionPaise / 100);
+        return {
+          id: p.id,
+          partnerName: p.partnerName,
+          partnerEmail: p.partnerEmail,
+          partnerPhone: p.partnerPhone,
+          code: p.code,
+          targetPath: p.targetPath,
+          commissionPercent: Number(p.commissionPercent),
+          customerDiscountPercent: p.customerDiscountPercent,
+          clicksCount: p.clicksCount,
+          conversionsCount: p.conversionsCount,
+          conversionRatePercent:
+            p.clicksCount > 0
+              ? Number(((p.conversionsCount / p.clicksCount) * 100).toFixed(1))
+              : 0,
+          totalSalesInr: Math.round(p.totalSalesPaise / 100),
+          totalCommissionInr,
+          paidOutInr,
+          pendingPayoutInr: Math.max(0, totalCommissionInr - paidOutInr),
+          isActive: p.isActive,
+          notes: p.notes,
+          lastClickAt: p.lastClickAt?.toISOString() ?? null,
+          createdAt: p.createdAt.toISOString(),
+          recentConversions: p.conversions.map((c) => ({
+            id: c.id,
+            orderNumber: c.orderNumber,
+            orderAmountInr: Math.round(c.orderAmountPaise / 100),
+            commissionInr: Math.round(c.commissionPaise / 100),
+            status: c.status,
+            note: c.note,
+            createdAt: c.createdAt.toISOString(),
+          })),
+        };
+      }),
+    };
+  });
+
+  app.post('/api/v1/admin/partners', async (request, reply) => {
+    ensureAdminAccess(request);
+    const body = z
+      .object({
+        partnerName: z.string().trim().min(2).max(160),
+        partnerEmail: z.string().trim().email().max(255).optional(),
+        partnerPhone: z.string().trim().max(32).optional(),
+        code: z
+          .string()
+          .trim()
+          .min(2)
+          .max(64)
+          .transform((v) =>
+            v
+              .toUpperCase()
+              .replace(/[^A-Z0-9_-]/g, '-')
+              .replace(/-+/g, '-')
+          ),
+        targetPath: z.string().trim().min(1).max(300).default('/shop'),
+        commissionPercent: z.coerce.number().min(0).max(50).default(10),
+        customerDiscountPercent: z.coerce.number().int().min(0).max(50).default(0),
+        notes: z.string().trim().max(1000).optional(),
+      })
+      .parse(request.body);
+
+    const existing = await prisma.partnerLink.findUnique({ where: { code: body.code } });
+    if (existing) {
+      throw new AppError(
+        `Partner code "${body.code}" already exists. Choose a unique code.`,
+        409,
+        'PARTNER_CODE_EXISTS'
+      );
+    }
+
+    const partner = await prisma.partnerLink.create({
+      data: {
+        partnerName: body.partnerName,
+        partnerEmail: body.partnerEmail || null,
+        partnerPhone: body.partnerPhone || null,
+        code: body.code,
+        targetPath: body.targetPath.startsWith('/') ? body.targetPath : `/${body.targetPath}`,
+        commissionPercent: body.commissionPercent,
+        customerDiscountPercent: body.customerDiscountPercent,
+        notes: body.notes || null,
+        isActive: true,
+      },
+    });
+
+    return reply.status(201).send({ partner });
+  });
+
+  app.patch('/api/v1/admin/partners/:id', async (request) => {
+    ensureAdminAccess(request);
+    const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
+    const body = z
+      .object({
+        partnerName: z.string().trim().min(2).max(160).optional(),
+        partnerEmail: z.string().trim().email().max(255).optional().nullable(),
+        partnerPhone: z.string().trim().max(32).optional().nullable(),
+        targetPath: z.string().trim().min(1).max(300).optional(),
+        commissionPercent: z.coerce.number().min(0).max(50).optional(),
+        customerDiscountPercent: z.coerce.number().int().min(0).max(50).optional(),
+        isActive: z.boolean().optional(),
+        notes: z.string().trim().max(1000).optional().nullable(),
+      })
+      .parse(request.body);
+
+    const partner = await prisma.partnerLink.update({
+      where: { id },
+      data: {
+        ...(body.partnerName !== undefined ? { partnerName: body.partnerName } : {}),
+        ...(body.partnerEmail !== undefined ? { partnerEmail: body.partnerEmail } : {}),
+        ...(body.partnerPhone !== undefined ? { partnerPhone: body.partnerPhone } : {}),
+        ...(body.targetPath !== undefined
+          ? {
+              targetPath: body.targetPath.startsWith('/')
+                ? body.targetPath
+                : `/${body.targetPath}`,
+            }
+          : {}),
+        ...(body.commissionPercent !== undefined
+          ? { commissionPercent: body.commissionPercent }
+          : {}),
+        ...(body.customerDiscountPercent !== undefined
+          ? { customerDiscountPercent: body.customerDiscountPercent }
+          : {}),
+        ...(body.isActive !== undefined ? { isActive: body.isActive } : {}),
+        ...(body.notes !== undefined ? { notes: body.notes } : {}),
+      },
+    });
+
+    return { partner };
+  });
+
+  app.delete('/api/v1/admin/partners/:id', async (request) => {
+    ensureAdminAccess(request);
+    const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
+    await prisma.partnerLink.delete({ where: { id } });
+    return { deleted: true, id };
+  });
+
+  app.post('/api/v1/admin/partners/:id/conversions', async (request, reply) => {
+    ensureAdminAccess(request);
+    const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
+    const body = z
+      .object({
+        orderNumber: z.string().trim().min(2).max(48),
+        orderAmountInr: z.coerce.number().int().min(1).max(10_000_000),
+        note: z.string().trim().max(300).optional(),
+      })
+      .parse(request.body);
+
+    const partner = await prisma.partnerLink.findUnique({ where: { id } });
+    if (!partner) {
+      throw new AppError('Partner link not found', 404, 'PARTNER_NOT_FOUND');
+    }
+
+    const orderAmountPaise = body.orderAmountInr * 100;
+    const commissionPaise = Math.round(
+      (orderAmountPaise * Number(partner.commissionPercent)) / 100
+    );
+
+    const [conversion] = await prisma.$transaction([
+      prisma.partnerConversion.create({
+        data: {
+          partnerLinkId: id,
+          orderNumber: body.orderNumber,
+          orderAmountPaise,
+          commissionPaise,
+          status: 'APPROVED',
+          note: body.note || 'Admin logged sale',
+        },
+      }),
+      prisma.partnerLink.update({
+        where: { id },
+        data: {
+          conversionsCount: { increment: 1 },
+          totalSalesPaise: { increment: orderAmountPaise },
+          totalCommissionPaise: { increment: commissionPaise },
+        },
+      }),
+    ]);
+
+    return reply.status(201).send({ conversion });
+  });
+
+  app.post('/api/v1/admin/partners/:id/payout', async (request) => {
+    ensureAdminAccess(request);
+    const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
+    const body = z
+      .object({
+        amountInr: z.coerce.number().int().min(1).max(10_000_000),
+      })
+      .parse(request.body);
+
+    const partner = await prisma.partnerLink.findUnique({ where: { id } });
+    if (!partner) {
+      throw new AppError('Partner link not found', 404, 'PARTNER_NOT_FOUND');
+    }
+
+    const nextPaidPaise = Math.min(
+      partner.totalCommissionPaise,
+      partner.paidCommissionPaise + body.amountInr * 100
+    );
+
+    const updated = await prisma.partnerLink.update({
+      where: { id },
+      data: { paidCommissionPaise: nextPaidPaise },
+    });
+
+    return {
+      updated: true,
+      paidOutInr: Math.round(updated.paidCommissionPaise / 100),
+      pendingPayoutInr: Math.max(
+        0,
+        Math.round((updated.totalCommissionPaise - updated.paidCommissionPaise) / 100)
+      ),
+    };
+  });
+
+  // -------------------------------------------------------------------------
+  // 6. SETTINGS
+  // -------------------------------------------------------------------------
+  app.get('/api/v1/admin/settings', async (request) => {
+    ensureAdminAccess(request);
+    const settings = await getOrCreateStoreSettings(prisma);
+    return {
+      settings: serializeStoreSettings(settings),
+      integrations: {
+        environment: env.NODE_ENV,
+        requireAdminAuth: env.REQUIRE_ADMIN_AUTH,
+        smsProvider: env.SMS_PROVIDER,
+        fetchlayerConfigured: Boolean(env.FETCHLAYER_API_KEY?.trim()),
+        sketchfabConfigured: Boolean(env.SKETCHFAB_API_TOKEN?.trim()),
+        thingiverseConfigured: Boolean(env.THINGIVERSE_API_TOKEN?.trim()),
+        webPushConfigured: Boolean(env.VAPID_PUBLIC_KEY?.trim() && env.VAPID_PRIVATE_KEY?.trim()),
+        corsOrigin: env.CORS_ORIGIN,
+      },
+    };
+  });
+
+  app.patch('/api/v1/admin/settings', async (request) => {
+    ensureAdminAccess(request);
+    const body = z
+      .object({
+        storeName: z.string().trim().min(2).max(120).optional(),
+        supportEmail: z.string().trim().email().max(255).optional(),
+        supportPhone: z.string().trim().min(5).max(40).optional(),
+        announcementEnabled: z.boolean().optional(),
+        announcementText: z.string().trim().max(300).optional(),
+        dispatchPromiseText: z.string().trim().min(2).max(200).optional(),
+        pricePerGramInr: z.coerce.number().min(1).max(200).optional(),
+        freeShippingThresholdInr: z.coerce.number().int().min(0).max(100000).optional(),
+        standardDeliveryFeeInr: z.coerce.number().int().min(0).max(5000).optional(),
+        customQuoteBaseInr: z.coerce.number().int().min(0).max(50000).optional(),
+        codEnabled: z.boolean().optional(),
+        upiEnabled: z.boolean().optional(),
+        cardEnabled: z.boolean().optional(),
+        autoSyncEnabled: z.boolean().optional(),
+        makerworldOnlyMode: z.boolean().optional(),
+        defaultSyncLimit: z.coerce.number().int().min(4).max(100).optional(),
+        maintenanceMode: z.boolean().optional(),
+        orderAlertEmail: z.string().trim().email().max(255).optional(),
+        lowRatingAlertThreshold: z.coerce.number().int().min(1).max(5).optional(),
+      })
+      .parse(request.body);
+
+    await getOrCreateStoreSettings(prisma);
+    const updated = await prisma.storeSetting.update({
+      where: { id: 'default' },
+      data: {
+        ...(body.storeName !== undefined ? { storeName: body.storeName } : {}),
+        ...(body.supportEmail !== undefined ? { supportEmail: body.supportEmail } : {}),
+        ...(body.supportPhone !== undefined ? { supportPhone: body.supportPhone } : {}),
+        ...(body.announcementEnabled !== undefined
+          ? { announcementEnabled: body.announcementEnabled }
+          : {}),
+        ...(body.announcementText !== undefined
+          ? { announcementText: body.announcementText }
+          : {}),
+        ...(body.dispatchPromiseText !== undefined
+          ? { dispatchPromiseText: body.dispatchPromiseText }
+          : {}),
+        ...(body.pricePerGramInr !== undefined
+          ? { pricePerGramPaise: Math.round(body.pricePerGramInr * 100) }
+          : {}),
+        ...(body.freeShippingThresholdInr !== undefined
+          ? { freeShippingThresholdPaise: body.freeShippingThresholdInr * 100 }
+          : {}),
+        ...(body.standardDeliveryFeeInr !== undefined
+          ? { standardDeliveryFeePaise: body.standardDeliveryFeeInr * 100 }
+          : {}),
+        ...(body.customQuoteBaseInr !== undefined
+          ? { customQuoteBasePaise: body.customQuoteBaseInr * 100 }
+          : {}),
+        ...(body.codEnabled !== undefined ? { codEnabled: body.codEnabled } : {}),
+        ...(body.upiEnabled !== undefined ? { upiEnabled: body.upiEnabled } : {}),
+        ...(body.cardEnabled !== undefined ? { cardEnabled: body.cardEnabled } : {}),
+        ...(body.autoSyncEnabled !== undefined
+          ? { autoSyncEnabled: body.autoSyncEnabled }
+          : {}),
+        ...(body.makerworldOnlyMode !== undefined
+          ? { makerworldOnlyMode: body.makerworldOnlyMode }
+          : {}),
+        ...(body.defaultSyncLimit !== undefined
+          ? { defaultSyncLimit: body.defaultSyncLimit }
+          : {}),
+        ...(body.maintenanceMode !== undefined
+          ? { maintenanceMode: body.maintenanceMode }
+          : {}),
+        ...(body.orderAlertEmail !== undefined
+          ? { orderAlertEmail: body.orderAlertEmail }
+          : {}),
+        ...(body.lowRatingAlertThreshold !== undefined
+          ? { lowRatingAlertThreshold: body.lowRatingAlertThreshold }
+          : {}),
+      },
+    });
+
+    invalidateAllCatalogCaches();
+    return {
+      updated: true,
+      settings: serializeStoreSettings(updated),
+    };
+  });
+}

@@ -1,6 +1,8 @@
-import React from 'react';
-import { ArrowRight } from 'lucide-react';
+import React, { useState } from 'react';
+import { ArrowRight, CheckCircle2 } from 'lucide-react';
 import { Link, useParams } from 'react-router-dom';
+import { useStore } from '../context/StoreContext';
+import { apiPost } from '../services/apiClient';
 
 const TOPICS: Record<string, { title: string; subtitle: string; body: string[] }> = {
   contact: {
@@ -57,7 +59,52 @@ const TOPICS: Record<string, { title: string; subtitle: string; body: string[] }
 
 export const StaticInfoPage: React.FC = () => {
   const { topic = 'about' } = useParams<{ topic: string }>();
+  const { pushToast } = useStore();
   const info = TOPICS[topic] ?? TOPICS.about;
+
+  const [leadType, setLeadType] = useState<'LEAD' | 'FEEDBACK' | 'BULK_INQUIRY' | 'SUPPORT'>('LEAD');
+  const [name, setName] = useState('');
+  const [phone, setPhone] = useState('');
+  const [email, setEmail] = useState('');
+  const [subject, setSubject] = useState('');
+  const [message, setMessage] = useState('');
+  const [submitted, setSubmitted] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+
+  const handleLeadSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSubmitting(true);
+    try {
+      await apiPost('/api/v1/leads', {
+        type: leadType,
+        name: name.trim(),
+        phone: phone.trim() || undefined,
+        email: email.trim() || undefined,
+        subject: subject.trim(),
+        message: message.trim(),
+        sourcePage: `/info/${topic}`,
+      });
+      setSubmitted(true);
+      setName('');
+      setPhone('');
+      setEmail('');
+      setSubject('');
+      setMessage('');
+      pushToast({
+        title: 'Inquiry sent to Print Zilla Concierge',
+        description: 'Our team will reach out shortly.',
+        variant: 'gold',
+      });
+    } catch (err) {
+      pushToast({
+        title: 'Submission failed',
+        description: err instanceof Error ? err.message : 'Please check your details and try again',
+        variant: 'error',
+      });
+    } finally {
+      setSubmitting(false);
+    }
+  };
 
   return (
     <div className="max-w-4xl mx-auto px-4 sm:px-6 py-12 space-y-6">
@@ -72,6 +119,81 @@ export const StaticInfoPage: React.FC = () => {
             <p key={p}>{p}</p>
           ))}
         </div>
+
+        {topic === 'contact' && (
+          <form
+            onSubmit={handleLeadSubmit}
+            className="mt-6 bg-white border border-[#E6E2D8] rounded-xl p-5 space-y-3"
+          >
+            <h2 className="text-base font-extrabold text-[#111111]">
+              Send Feedback, Callback Request, or Bulk Order Lead
+            </h2>
+            {submitted && (
+              <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 font-semibold flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4" />
+                Thank you! Your message has been logged with our studio concierge team.
+              </div>
+            )}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+              <select
+                value={leadType}
+                onChange={(e) => setLeadType(e.target.value as typeof leadType)}
+                className="h-10 px-3 rounded-lg border border-zinc-200 font-semibold"
+              >
+                <option value="LEAD">General Inquiry / Callback</option>
+                <option value="BULK_INQUIRY">Bulk / Corporate Gifting Quote</option>
+                <option value="FEEDBACK">Store Feedback / Suggestion</option>
+                <option value="SUPPORT">Order Support</option>
+              </select>
+              <input
+                type="text"
+                required
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="Your Full Name"
+                className="h-10 px-3 rounded-lg border border-zinc-200"
+              />
+              <input
+                type="text"
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+                placeholder="Phone / WhatsApp (+91...)"
+                className="h-10 px-3 rounded-lg border border-zinc-200"
+              />
+              <input
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="Email (optional)"
+                className="h-10 px-3 rounded-lg border border-zinc-200"
+              />
+            </div>
+            <input
+              type="text"
+              required
+              value={subject}
+              onChange={(e) => setSubject(e.target.value)}
+              placeholder="Subject (e.g. Custom batch pricing for 30 desk organizers)"
+              className="w-full h-10 px-3 rounded-lg border border-zinc-200 text-xs"
+            />
+            <textarea
+              required
+              rows={3}
+              value={message}
+              onChange={(e) => setMessage(e.target.value)}
+              placeholder="Share quantity, dimensions, timeline, or feedback..."
+              className="w-full p-3 rounded-lg border border-zinc-200 text-xs"
+            />
+            <button
+              type="submit"
+              disabled={submitting}
+              className="h-10 px-5 rounded-xl bg-[#111111] text-[#EAD28B] text-xs font-extrabold hover:bg-zinc-900 cursor-pointer disabled:opacity-50"
+            >
+              {submitting ? 'Sending...' : 'Submit Inquiry'}
+            </button>
+          </form>
+        )}
+
         <div className="pt-4">
           <Link
             to="/shop"

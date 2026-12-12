@@ -1,7 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Activity,
   ArrowLeft,
   ArrowUpRight,
+  BarChart3,
   Box,
   CheckCircle2,
   Download,
@@ -9,7 +11,9 @@ import {
   FileCode2,
   Globe,
   Home,
+  Inbox,
   Layers,
+  Link2,
   Package,
   Pencil,
   Plus,
@@ -17,6 +21,7 @@ import {
   RefreshCw,
   RotateCcw,
   Search,
+  Settings,
   ShoppingBag,
   Star,
   Trash2,
@@ -25,6 +30,11 @@ import {
   X,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { ChatsAnalyticsPanel } from '../components/admin/ChatsAnalyticsPanel';
+import { FeedbackLeadsPanel } from '../components/admin/FeedbackLeadsPanel';
+import { PartnersPanel } from '../components/admin/PartnersPanel';
+import { SettingsPanel } from '../components/admin/SettingsPanel';
+import { SystemHealthPanel } from '../components/admin/SystemHealthPanel';
 import { useStore } from '../context/StoreContext';
 import {
   adminService,
@@ -42,7 +52,18 @@ import {
 import { ownerCatalogService, type OwnerCatalogItem } from '../services/ownerCatalogService';
 import { formatINR } from '../utils/format';
 
-type AdminTab = 'home' | 'orders' | 'quotes' | 'products' | 'customers' | 'sync';
+type AdminTab =
+  | 'home'
+  | 'orders'
+  | 'quotes'
+  | 'products'
+  | 'customers'
+  | 'sync'
+  | 'analytics'
+  | 'feedback'
+  | 'partners'
+  | 'health'
+  | 'settings';
 type OrderFilterTab = 'ALL' | 'UNFULFILLED' | 'PAID' | 'PENDING_PAYMENT' | 'CANCELLED';
 
 function fileToBase64(file: File): Promise<string> {
@@ -565,6 +586,11 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
     { id: 'products', label: 'Products', icon: <Package className="w-4 h-4" /> },
     { id: 'customers', label: 'Customers', icon: <Users className="w-4 h-4" /> },
     { id: 'sync', label: 'Sync Sources', icon: <Globe className="w-4 h-4" /> },
+    { id: 'analytics', label: 'Chats & Analytics', icon: <BarChart3 className="w-4 h-4" /> },
+    { id: 'feedback', label: 'Feedback & Leads', icon: <Inbox className="w-4 h-4" /> },
+    { id: 'partners', label: 'Partner Links & Earnings', icon: <Link2 className="w-4 h-4" /> },
+    { id: 'health', label: 'System Health', icon: <Activity className="w-4 h-4" /> },
+    { id: 'settings', label: 'Settings', icon: <Settings className="w-4 h-4" /> },
   ];
 
   return (
@@ -2284,6 +2310,21 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
               </div>
             </div>
           )}
+
+          {/* CHATS & ANALYTICS TAB */}
+          {tab === 'analytics' && <ChatsAnalyticsPanel onToast={pushToast} />}
+
+          {/* FEEDBACK & LEADS TAB */}
+          {tab === 'feedback' && <FeedbackLeadsPanel onToast={pushToast} />}
+
+          {/* PARTNER LINKS & EARNINGS TAB */}
+          {tab === 'partners' && <PartnersPanel onToast={pushToast} />}
+
+          {/* SYSTEM HEALTH TAB */}
+          {tab === 'health' && <SystemHealthPanel onToast={pushToast} />}
+
+          {/* SETTINGS TAB */}
+          {tab === 'settings' && <SettingsPanel onToast={pushToast} />}
         </main>
       </div>
     </div>

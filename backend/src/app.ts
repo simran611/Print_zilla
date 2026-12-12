@@ -11,6 +11,7 @@ import { createRedisClient } from './db/redis.js';
 import { createCatalogProviders } from './integrations/makerworld/providerFactory.js';
 import { globalErrorHandler } from './middleware/errorHandler.js';
 import { registerAddressRoutes } from './routes/addresses.js';
+import { registerAdminModuleRoutes } from './routes/adminModules.js';
 import { registerAdminRoutes } from './routes/admin.js';
 import { registerAuthRoutes } from './routes/auth.js';
 import { registerCartRoutes } from './routes/cart.js';
@@ -21,6 +22,7 @@ import { registerMediaAcquisitionRoutes } from './routes/mediaAcquisition.js';
 import { registerNotificationRoutes } from './routes/notifications.js';
 import { registerOrderRoutes } from './routes/orders.js';
 import { registerOwnerCatalogRoutes } from './routes/ownerCatalog.js';
+import { registerStoreEngagementRoutes } from './routes/storeEngagement.js';
 
 export interface BuildAppOptions {
   env: AppEnv;
@@ -107,6 +109,8 @@ export async function buildApp(options: BuildAppOptions): Promise<{
     vapid,
   });
   await registerAdminRoutes(app, prisma, env);
+  await registerAdminModuleRoutes(app, prisma, redis, env);
+  await registerStoreEngagementRoutes(app, prisma, env.AUTH_JWT_SECRET);
 
   return { app, prisma, redis };
 }

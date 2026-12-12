@@ -31,6 +31,7 @@ const placeOrderSchema = z.object({
   paymentMethod: z.enum(['UPI', 'CARD', 'COD', 'NETBANKING']),
   addressId: z.string().uuid().optional(),
   shippingAddress: shippingAddressSchema.optional(),
+  referralCode: z.string().trim().max(64).optional(),
   items: z
     .array(
       z.object({
@@ -478,6 +479,46 @@ export async function registerOrderRoutes(
 
       return createdOrder;
     });
+
+    if (body.referralCode) {
+      const normalizedRef = body.referralCode
+        .toUpperCase()
+        .replace(/[^A-Z0-9_-]/g, '-')
+        .replace(/-+/g, '-');
+      try {
+        const partner = await prisma.partnerLink?.findFirst?.({
+          where: { code: normalizedRef, isActive: true },
+        });
+        if (partner) {
+          const commissionPaise = Math.round(
+            (order.totalAmountPaise * Number(partner.commissionPercent)) / 100
+          );
+          await prisma.$transaction([
+            prisma.partnerConversion.create({
+              data: {
+                partnerLinkId: partner.id,
+                orderId: order.id,
+                orderNumber: order.orderNumber,
+                orderAmountPaise: order.totalAmountPaise,
+                commissionPaise,
+                status: 'APPROVED',
+                note: 'Attributed via checkout referral code',
+              },
+            }),
+            prisma.partnerLink.update({
+              where: { id: partner.id },
+              data: {
+                conversionsCount: { increment: 1 },
+                totalSalesPaise: { increment: order.totalAmountPaise },
+                totalCommissionPaise: { increment: commissionPaise },
+              },
+            }),
+          ]);
+        }
+      } catch {
+        // Referral attribution must never block customer order completion
+      }
+    }
 
     await dispatchUserNotification({
       prisma,

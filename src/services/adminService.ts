@@ -404,4 +404,404 @@ export const adminService = {
   }> {
     return apiPost('/api/v1/admin/sync/action-figures', payload);
   },
+
+  async getSystemHealth(signal?: AbortSignal): Promise<AdminSystemHealth> {
+    return apiGet('/api/v1/admin/system-health', signal);
+  },
+
+  async clearSystemCache(): Promise<{ cleared: boolean; clearedAt: string }> {
+    return apiPost('/api/v1/admin/system-health/clear-cache', {});
+  },
+
+  async getAnalytics(days = 14, signal?: AbortSignal): Promise<AdminAnalyticsResponse> {
+    return apiGet(`/api/v1/admin/analytics?days=${days}`, signal);
+  },
+
+  async listChats(status = 'ALL', signal?: AbortSignal): Promise<AdminChatThreadSummary[]> {
+    const data = await apiGet<{ items: AdminChatThreadSummary[] }>(
+      `/api/v1/admin/chats?status=${encodeURIComponent(status)}`,
+      signal
+    );
+    return data.items;
+  },
+
+  async getChatThread(id: string, signal?: AbortSignal): Promise<AdminChatThreadDetail> {
+    const data = await apiGet<{ thread: AdminChatThreadDetail }>(
+      `/api/v1/admin/chats/${encodeURIComponent(id)}`,
+      signal
+    );
+    return data.thread;
+  },
+
+  async createChatThread(payload: {
+    customerName: string;
+    customerPhone?: string;
+    customerEmail?: string;
+    subject: string;
+    message: string;
+  }): Promise<void> {
+    await apiPost('/api/v1/admin/chats', payload);
+  },
+
+  async replyToChat(
+    id: string,
+    payload: { body: string; status?: 'OPEN' | 'PENDING' | 'RESOLVED' }
+  ): Promise<AdminChatMessage> {
+    const data = await apiPost<{ message: AdminChatMessage }>(
+      `/api/v1/admin/chats/${encodeURIComponent(id)}/messages`,
+      payload
+    );
+    return data.message;
+  },
+
+  async updateChatThread(
+    id: string,
+    payload: { status?: 'OPEN' | 'PENDING' | 'RESOLVED'; subject?: string }
+  ): Promise<void> {
+    await apiPatch(`/api/v1/admin/chats/${encodeURIComponent(id)}`, payload);
+  },
+
+  async getFeedbackAndLeads(signal?: AbortSignal): Promise<AdminFeedbackLeadsResponse> {
+    return apiGet('/api/v1/admin/feedback-leads', signal);
+  },
+
+  async createLead(payload: {
+    type: 'LEAD' | 'FEEDBACK' | 'BULK_INQUIRY' | 'SUPPORT';
+    name: string;
+    phone?: string;
+    email?: string;
+    companyOrCity?: string;
+    subject: string;
+    message: string;
+    rating?: number;
+  }): Promise<void> {
+    await apiPost('/api/v1/admin/feedback-leads', payload);
+  },
+
+  async updateLead(
+    id: string,
+    payload: {
+      status?: 'NEW' | 'CONTACTED' | 'QUALIFIED' | 'RESOLVED' | 'ARCHIVED';
+      type?: 'LEAD' | 'FEEDBACK' | 'BULK_INQUIRY' | 'SUPPORT';
+      adminNotes?: string;
+    }
+  ): Promise<void> {
+    await apiPatch(`/api/v1/admin/feedback-leads/${encodeURIComponent(id)}`, payload);
+  },
+
+  async deleteLead(id: string): Promise<void> {
+    await apiDelete(`/api/v1/admin/feedback-leads/${encodeURIComponent(id)}`);
+  },
+
+  async getPartners(signal?: AbortSignal): Promise<AdminPartnersResponse> {
+    return apiGet('/api/v1/admin/partners', signal);
+  },
+
+  async createPartner(payload: {
+    partnerName: string;
+    partnerEmail?: string;
+    partnerPhone?: string;
+    code: string;
+    targetPath?: string;
+    commissionPercent?: number;
+    customerDiscountPercent?: number;
+    notes?: string;
+  }): Promise<void> {
+    await apiPost('/api/v1/admin/partners', payload);
+  },
+
+  async updatePartner(
+    id: string,
+    payload: {
+      partnerName?: string;
+      commissionPercent?: number;
+      customerDiscountPercent?: number;
+      isActive?: boolean;
+      notes?: string;
+    }
+  ): Promise<void> {
+    await apiPatch(`/api/v1/admin/partners/${encodeURIComponent(id)}`, payload);
+  },
+
+  async deletePartner(id: string): Promise<void> {
+    await apiDelete(`/api/v1/admin/partners/${encodeURIComponent(id)}`);
+  },
+
+  async recordPartnerConversion(
+    id: string,
+    payload: { orderNumber: string; orderAmountInr: number; note?: string }
+  ): Promise<void> {
+    await apiPost(`/api/v1/admin/partners/${encodeURIComponent(id)}/conversions`, payload);
+  },
+
+  async recordPartnerPayout(id: string, amountInr: number): Promise<void> {
+    await apiPost(`/api/v1/admin/partners/${encodeURIComponent(id)}/payout`, { amountInr });
+  },
+
+  async getSettings(signal?: AbortSignal): Promise<AdminSettingsResponse> {
+    return apiGet('/api/v1/admin/settings', signal);
+  },
+
+  async updateSettings(payload: Partial<AdminStoreSettings>): Promise<AdminStoreSettings> {
+    const data = await apiPatch<{ settings: AdminStoreSettings }>(
+      '/api/v1/admin/settings',
+      payload
+    );
+    return data.settings;
+  },
 };
+
+export interface AdminSystemHealth {
+  status: 'healthy' | 'degraded' | 'critical';
+  timestamp: string;
+  runtime: {
+    environment: string;
+    nodeVersion: string;
+    uptimeSeconds: number;
+    memoryRssMb: number;
+    heapUsedMb: number;
+    heapTotalMb: number;
+    platform: string;
+  };
+  services: {
+    postgres: { ok: boolean; latencyMs: number; error?: string };
+    redis: { ok: boolean; latencyMs: number; error?: string };
+  };
+  catalog: {
+    publishedProducts: number;
+    archivedProducts: number;
+    unavailableProducts: number;
+    customQuotes: number;
+    reviewsCount: number;
+    images: {
+      cached: number;
+      pending: number;
+      failed: number;
+    };
+  };
+  sync: {
+    runs24h: number;
+    failedRuns24h: number;
+    lastSucceededAt: string | null;
+    lastFailedAt: string | null;
+    lastErrorMessage: string | null;
+    embeddedWorkerEnabled: boolean;
+    recurringSyncEnabled: boolean;
+    cronExpression: string;
+    providers: {
+      fetchlayerConfigured: boolean;
+      sketchfabConfigured: boolean;
+      thingiverseConfigured: boolean;
+    };
+  };
+  security: {
+    requireAdminAuth: boolean;
+    activeSessions: number;
+    violations24h: number;
+    bannedUsers: number;
+    openSupportChats: number;
+  };
+}
+
+export interface AdminAnalyticsResponse {
+  periodDays: number;
+  summary: {
+    revenueInr: number;
+    ordersCount: number;
+    paidOrdersCount: number;
+    cancelledOrdersCount: number;
+    averageOrderValueInr: number;
+    quotesCount: number;
+    completedQuotesCount: number;
+    totalCustomers: number;
+    repeatCustomers: number;
+    repeatRatePercent: number;
+    avgReviewRating: number;
+    totalReviews: number;
+    openChatsCount: number;
+    totalChatsCount: number;
+    unreadAdminMessages: number;
+    partnerClicks: number;
+    partnerConversions: number;
+    partnerSalesInr: number;
+    partnerCommissionInr: number;
+  };
+  dailySeries: Array<{
+    date: string;
+    label: string;
+    revenueInr: number;
+    ordersCount: number;
+    quotesCount: number;
+    chatsCount: number;
+  }>;
+  paymentBreakdown: Array<{ method: string; count: number; revenueInr: number }>;
+  statusBreakdown: Array<{ status: string; count: number }>;
+  topProducts: Array<{ id: string; name: string; unitsSold: number; revenueInr: number }>;
+  topCategories: Array<{ slug: string; name: string; productCount: number }>;
+  ratingDistribution: Array<{ stars: number; count: number }>;
+}
+
+export interface AdminChatMessage {
+  id: string;
+  senderType: 'CUSTOMER' | 'ADMIN' | 'SYSTEM';
+  senderName: string;
+  body: string;
+  createdAt: string;
+}
+
+export interface AdminChatThreadSummary {
+  id: string;
+  customerName: string;
+  customerPhone: string | null;
+  customerEmail: string | null;
+  subject: string;
+  channel: string;
+  status: 'OPEN' | 'PENDING' | 'RESOLVED';
+  unreadAdminCount: number;
+  messagesCount: number;
+  lastMessagePreview: string;
+  lastMessageSender: string | null;
+  lastMessageAt: string;
+  createdAt: string;
+}
+
+export interface AdminChatThreadDetail {
+  id: string;
+  customerName: string;
+  customerPhone: string | null;
+  customerEmail: string | null;
+  subject: string;
+  channel: string;
+  status: 'OPEN' | 'PENDING' | 'RESOLVED';
+  unreadAdminCount: number;
+  lastMessageAt: string;
+  createdAt: string;
+  messages: AdminChatMessage[];
+}
+
+export interface AdminLeadItem {
+  id: string;
+  type: 'LEAD' | 'FEEDBACK' | 'BULK_INQUIRY' | 'SUPPORT';
+  name: string;
+  phone: string | null;
+  email: string | null;
+  companyOrCity: string | null;
+  subject: string;
+  message: string;
+  rating: number | null;
+  sourcePage: string | null;
+  status: 'NEW' | 'CONTACTED' | 'QUALIFIED' | 'RESOLVED' | 'ARCHIVED';
+  adminNotes: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AdminFeedbackReviewItem {
+  id: string;
+  productId: string;
+  productName: string;
+  productSlug: string;
+  customerName: string;
+  customerPhone: string | null;
+  rating: number;
+  title: string;
+  comment: string;
+  variantLabel: string | null;
+  verifiedPurchase: boolean;
+  createdAt: string;
+}
+
+export interface AdminFeedbackLeadsResponse {
+  stats: {
+    totalLeads: number;
+    newLeads: number;
+    bulkInquiries: number;
+    totalReviews: number;
+    averageRating: number;
+  };
+  leads: AdminLeadItem[];
+  reviews: AdminFeedbackReviewItem[];
+}
+
+export interface AdminPartnerItem {
+  id: string;
+  partnerName: string;
+  partnerEmail: string | null;
+  partnerPhone: string | null;
+  code: string;
+  targetPath: string;
+  commissionPercent: number;
+  customerDiscountPercent: number;
+  clicksCount: number;
+  conversionsCount: number;
+  conversionRatePercent: number;
+  totalSalesInr: number;
+  totalCommissionInr: number;
+  paidOutInr: number;
+  pendingPayoutInr: number;
+  isActive: boolean;
+  notes: string | null;
+  lastClickAt: string | null;
+  createdAt: string;
+  recentConversions: Array<{
+    id: string;
+    orderNumber: string;
+    orderAmountInr: number;
+    commissionInr: number;
+    status: string;
+    note: string | null;
+    createdAt: string;
+  }>;
+}
+
+export interface AdminPartnersResponse {
+  summary: {
+    totalPartners: number;
+    activePartners: number;
+    totalClicks: number;
+    totalConversions: number;
+    totalSalesInr: number;
+    totalCommissionEarnedInr: number;
+    totalPaidOutInr: number;
+    pendingPayoutInr: number;
+  };
+  items: AdminPartnerItem[];
+}
+
+export interface AdminStoreSettings {
+  id: string;
+  storeName: string;
+  supportEmail: string;
+  supportPhone: string;
+  announcementEnabled: boolean;
+  announcementText: string;
+  dispatchPromiseText: string;
+  pricePerGramInr: number;
+  freeShippingThresholdInr: number;
+  standardDeliveryFeeInr: number;
+  customQuoteBaseInr: number;
+  codEnabled: boolean;
+  upiEnabled: boolean;
+  cardEnabled: boolean;
+  autoSyncEnabled: boolean;
+  makerworldOnlyMode: boolean;
+  defaultSyncLimit: number;
+  maintenanceMode: boolean;
+  orderAlertEmail: string;
+  lowRatingAlertThreshold: number;
+  updatedAt: string;
+}
+
+export interface AdminSettingsResponse {
+  settings: AdminStoreSettings;
+  integrations: {
+    environment: string;
+    requireAdminAuth: boolean;
+    smsProvider: string;
+    fetchlayerConfigured: boolean;
+    sketchfabConfigured: boolean;
+    thingiverseConfigured: boolean;
+    webPushConfigured: boolean;
+    corsOrigin: string;
+  };
+}

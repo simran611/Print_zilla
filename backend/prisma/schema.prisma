@@ -688,3 +688,168 @@ model Notification {
   @@index([userId, isRead, deletedAt, createdAt])
   @@map("notifications")
 }
+
+// ---------------------------------------------------------------------------
+// Admin Operations: Support Chats, Feedback & Leads, Partners, Store Settings
+// ---------------------------------------------------------------------------
+
+enum ChatThreadStatus {
+  OPEN
+  PENDING
+  RESOLVED
+}
+
+enum ChatSenderType {
+  CUSTOMER
+  ADMIN
+  SYSTEM
+}
+
+enum FeedbackLeadType {
+  LEAD
+  FEEDBACK
+  BULK_INQUIRY
+  SUPPORT
+}
+
+enum FeedbackLeadStatus {
+  NEW
+  CONTACTED
+  QUALIFIED
+  RESOLVED
+  ARCHIVED
+}
+
+enum PartnerConversionStatus {
+  PENDING
+  APPROVED
+  PAID
+  CANCELLED
+}
+
+model ChatThread {
+  id               String           @id @default(uuid()) @db.Uuid
+  guestToken       String?          @map("guest_token") @db.VarChar(128)
+  userId           String?          @map("user_id") @db.Uuid
+  customerName     String           @map("customer_name") @db.VarChar(160)
+  customerPhone    String?          @map("customer_phone") @db.VarChar(32)
+  customerEmail    String?          @map("customer_email") @db.VarChar(255)
+  subject          String           @db.VarChar(200)
+  channel          String           @default("WEB_CHAT") @db.VarChar(40)
+  status           ChatThreadStatus @default(OPEN)
+  unreadAdminCount Int              @default(0) @map("unread_admin_count")
+  lastMessageAt    DateTime         @default(now()) @map("last_message_at")
+  createdAt        DateTime         @default(now()) @map("created_at")
+  updatedAt        DateTime         @updatedAt @map("updated_at")
+
+  messages ChatMessage[]
+
+  @@index([status, lastMessageAt])
+  @@index([guestToken])
+  @@index([userId])
+  @@map("chat_threads")
+}
+
+model ChatMessage {
+  id         String         @id @default(uuid()) @db.Uuid
+  threadId   String         @map("thread_id") @db.Uuid
+  senderType ChatSenderType @map("sender_type")
+  senderName String         @map("sender_name") @db.VarChar(160)
+  body       String         @db.Text
+  createdAt  DateTime       @default(now()) @map("created_at")
+
+  thread ChatThread @relation(fields: [threadId], references: [id], onDelete: Cascade)
+
+  @@index([threadId, createdAt])
+  @@map("chat_messages")
+}
+
+model FeedbackLead {
+  id            String             @id @default(uuid()) @db.Uuid
+  type          FeedbackLeadType   @default(LEAD)
+  name          String             @db.VarChar(160)
+  phone         String?            @db.VarChar(32)
+  email         String?            @db.VarChar(255)
+  companyOrCity String?            @map("company_or_city") @db.VarChar(160)
+  subject       String             @db.VarChar(200)
+  message       String             @db.Text
+  rating        Int?
+  sourcePage    String?            @map("source_page") @db.VarChar(200)
+  status        FeedbackLeadStatus @default(NEW)
+  adminNotes    String?            @map("admin_notes") @db.Text
+  createdAt     DateTime           @default(now()) @map("created_at")
+  updatedAt     DateTime           @updatedAt @map("updated_at")
+
+  @@index([status, createdAt])
+  @@index([type, createdAt])
+  @@map("feedback_leads")
+}
+
+model PartnerLink {
+  id                      String    @id @default(uuid()) @db.Uuid
+  partnerName             String    @map("partner_name") @db.VarChar(160)
+  partnerEmail            String?   @map("partner_email") @db.VarChar(255)
+  partnerPhone            String?   @map("partner_phone") @db.VarChar(32)
+  code                    String    @unique @db.VarChar(64)
+  targetPath              String    @default("/shop") @map("target_path") @db.VarChar(300)
+  commissionPercent       Decimal   @default(10.0) @map("commission_percent") @db.Decimal(5, 2)
+  customerDiscountPercent Int       @default(0) @map("customer_discount_percent")
+  clicksCount             Int       @default(0) @map("clicks_count")
+  conversionsCount        Int       @default(0) @map("conversions_count")
+  totalSalesPaise         Int       @default(0) @map("total_sales_paise")
+  totalCommissionPaise    Int       @default(0) @map("total_commission_paise")
+  paidCommissionPaise     Int       @default(0) @map("paid_commission_paise")
+  isActive                Boolean   @default(true) @map("is_active")
+  notes                   String?   @db.Text
+  lastClickAt             DateTime? @map("last_click_at")
+  createdAt               DateTime  @default(now()) @map("created_at")
+  updatedAt               DateTime  @updatedAt @map("updated_at")
+
+  conversions PartnerConversion[]
+
+  @@index([isActive, createdAt])
+  @@map("partner_links")
+}
+
+model PartnerConversion {
+  id               String                  @id @default(uuid()) @db.Uuid
+  partnerLinkId    String                  @map("partner_link_id") @db.Uuid
+  orderId          String?                 @map("order_id") @db.Uuid
+  orderNumber      String                  @map("order_number") @db.VarChar(48)
+  orderAmountPaise Int                     @map("order_amount_paise")
+  commissionPaise  Int                     @map("commission_paise")
+  status           PartnerConversionStatus @default(APPROVED)
+  note             String?                 @db.VarChar(300)
+  createdAt        DateTime                @default(now()) @map("created_at")
+
+  partnerLink PartnerLink @relation(fields: [partnerLinkId], references: [id], onDelete: Cascade)
+
+  @@index([partnerLinkId, createdAt])
+  @@map("partner_conversions")
+}
+
+model StoreSetting {
+  id                         String   @id @default("default") @db.VarChar(40)
+  storeName                  String   @default("Print Zilla") @map("store_name") @db.VarChar(120)
+  supportEmail               String   @default("concierge@printzilla.in") @map("support_email") @db.VarChar(255)
+  supportPhone               String   @default("+91 22 4890 1122") @map("support_phone") @db.VarChar(40)
+  announcementEnabled        Boolean  @default(true) @map("announcement_enabled")
+  announcementText           String   @default("Free insured express shipping on orders above ₹999 • Bambu Lab MakerWorld Catalog Live") @map("announcement_text") @db.VarChar(300)
+  dispatchPromiseText        String   @default("Ready-to-ship within 24 hours") @map("dispatch_promise_text") @db.VarChar(200)
+  pricePerGramPaise          Int      @default(500) @map("price_per_gram_paise")
+  freeShippingThresholdPaise Int      @default(99900) @map("free_shipping_threshold_paise")
+  standardDeliveryFeePaise   Int      @default(7900) @map("standard_delivery_fee_paise")
+  customQuoteBasePaise       Int      @default(14900) @map("custom_quote_base_paise")
+  codEnabled                 Boolean  @default(true) @map("cod_enabled")
+  upiEnabled                 Boolean  @default(true) @map("upi_enabled")
+  cardEnabled                Boolean  @default(true) @map("card_enabled")
+  autoSyncEnabled            Boolean  @default(true) @map("auto_sync_enabled")
+  makerworldOnlyMode         Boolean  @default(true) @map("makerworld_only_mode")
+  defaultSyncLimit           Int      @default(24) @map("default_sync_limit")
+  maintenanceMode            Boolean  @default(false) @map("maintenance_mode")
+  orderAlertEmail            String   @default("ops@printzilla.in") @map("order_alert_email") @db.VarChar(255)
+  lowRatingAlertThreshold    Int      @default(3) @map("low_rating_alert_threshold")
+  updatedAt                  DateTime @updatedAt @map("updated_at")
+
+  @@map("store_settings")
+}

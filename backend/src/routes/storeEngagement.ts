@@ -1,0 +1,270 @@
+import type { FastifyInstance } from 'fastify';
+import type { PrismaClient } from '@prisma/client';
+import { z } from 'zod';
+import { getOptionalAuthUser } from '../utils/auth.js';
+import { getOrCreateStoreSettings, serializeStoreSettings } from './adminModules.js';
+
+export async function registerStoreEngagementRoutes(
+  app: FastifyInstance,
+  prisma: PrismaClient,
+  jwtSecret: string
+) {
+  // Public safe store settings (announcement bar, shipping threshold, pricing display)
+  app.get('/api/v1/settings/public', async () => {
+    const row = await getOrCreateStoreSettings(prisma);
+    const full = serializeStoreSettings(row);
+    return {
+      storeName: full.storeName,
+      supportEmail: full.supportEmail,
+      supportPhone: full.supportPhone,
+      announcementEnabled: full.announcementEnabled,
+      announcementText: full.announcementText,
+      dispatchPromiseText: full.dispatchPromiseText,
+      pricePerGramInr: full.pricePerGramInr,
+      freeShippingThresholdInr: full.freeShippingThresholdInr,
+      standardDeliveryFeeInr: full.standardDeliveryFeeInr,
+      codEnabled: full.codEnabled,
+      maintenanceMode: full.maintenanceMode,
+    };
+  });
+
+  // Public customer feedback, contact, and bulk inquiry lead submission
+  app.post('/api/v1/leads', async (request, reply) => {
+    const body = z
+      .object({
+        type: z.enum(['LEAD', 'FEEDBACK', 'BULK_INQUIRY', 'SUPPORT']).default('LEAD'),
+        name: z.string().trim().min(2).max(160),
+        phone: z.string().trim().max(32).optional(),
+        email: z.string().trim().email().max(255).optional(),
+        companyOrCity: z.string().trim().max(160).optional(),
+        subject: z.string().trim().min(2).max(200),
+        message: z.string().trim().min(3).max(3000),
+        rating: z.coerce.number().int().min(1).max(5).optional(),
+        sourcePage: z.string().trim().max(200).optional(),
+      })
+      .parse(request.body);
+
+    const created = await prisma.feedbackLead.create({
+      data: {
+        type: body.type,
+        name: body.name,
+        phone: body.phone || null,
+        email: body.email || null,
+        companyOrCity: body.companyOrCity || null,
+        subject: body.subject,
+        message: body.message,
+        rating: body.rating ?? null,
+        sourcePage: body.sourcePage || '/info/contact',
+        status: 'NEW',
+      },
+    });
+
+    return reply.status(201).send({
+      submitted: true,
+      id: created.id,
+      message: 'Thanks! Our studio concierge team has received your message.',
+    });
+  });
+
+  // Storefront customer live support chats (scoped cleanly to caller guestToken / userId)
+  app.get('/api/v1/support/chats', async (request) => {
+    const auth = getOptionalAuthUser(request, jwtSecret);
+    const guestTokenHeader = request.headers['x-guest-token'];
+    const guestToken =
+      typeof guestTokenHeader === 'string' && guestTokenHeader.trim()
+        ? guestTokenHeader.trim().slice(0, 128)
+        : null;
+
+    if (!auth && !guestToken) {
+      return { items: [] };
+    }
+
+    const threads = await prisma.chatThread.findMany({
+      where: auth
+        ? guestToken
+          ? { OR: [{ userId: auth.userId }, { guestToken }] }
+          : { userId: auth.userId }
+        : { guestToken: guestToken! },
+      orderBy: { lastMessageAt: 'desc' },
+      take: 10,
+      include: {
+        messages: { orderBy: { createdAt: 'asc' } },
+      },
+    });
+
+    return {
+      items: threads.map((t) => ({
+        id: t.id,
+        subject: t.subject,
+        status: t.status,
+        lastMessageAt: t.lastMessageAt.toISOString(),
+        messages: t.messages.map((m) => ({
+          id: m.id,
+          senderType: m.senderType,
+          senderName: m.senderName,
+          body: m.body,
+          createdAt: m.createdAt.toISOString(),
+        })),
+      })),
+    };
+  });
+
+  app.post('/api/v1/support/chats', async (request, reply) => {
+    const auth = getOptionalAuthUser(request, jwtSecret);
+    const guestTokenHeader = request.headers['x-guest-token'];
+    const guestToken =
+      typeof guestTokenHeader === 'string' && guestTokenHeader.trim()
+        ? guestTokenHeader.trim().slice(0, 128)
+        : null;
+
+    const body = z
+      .object({
+        customerName: z.string().trim().min(2).max(160).default('Store Visitor'),
+        customerPhone: z.string().trim().max(32).optional(),
+        customerEmail: z.string().trim().email().max(255).optional(),
+        subject: z.string().trim().min(2).max(200).default('Print Concierge Inquiry'),
+        message: z.string().trim().min(1).max(2000),
+      })
+      .parse(request.body);
+
+    const now = new Date();
+    const thread = await prisma.chatThread.create({
+      data: {
+        guestToken,
+        userId: auth?.userId ?? null,
+        customerName: body.customerName,
+        customerPhone: body.customerPhone || null,
+        customerEmail: body.customerEmail || null,
+        subject: body.subject,
+        channel: 'WEB_CHAT',
+        status: 'OPEN',
+        unreadAdminCount: 1,
+        lastMessageAt: now,
+        messages: {
+          create: {
+            senderType: 'CUSTOMER',
+            senderName: body.customerName,
+            body: body.message,
+          },
+        },
+      },
+      include: {
+        messages: { orderBy: { createdAt: 'asc' } },
+      },
+    });
+
+    return reply.status(201).send({
+      thread: {
+        id: thread.id,
+        subject: thread.subject,
+        status: thread.status,
+        lastMessageAt: thread.lastMessageAt.toISOString(),
+        messages: thread.messages.map((m) => ({
+          id: m.id,
+          senderType: m.senderType,
+          senderName: m.senderName,
+          body: m.body,
+          createdAt: m.createdAt.toISOString(),
+        })),
+      },
+    });
+  });
+
+  app.post('/api/v1/support/chats/:id/messages', async (request, reply) => {
+    const auth = getOptionalAuthUser(request, jwtSecret);
+    const guestTokenHeader = request.headers['x-guest-token'];
+    const guestToken =
+      typeof guestTokenHeader === 'string' && guestTokenHeader.trim()
+        ? guestTokenHeader.trim().slice(0, 128)
+        : null;
+
+    const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
+    const body = z
+      .object({
+        customerName: z.string().trim().min(1).max(160).default('Customer'),
+        body: z.string().trim().min(1).max(2000),
+      })
+      .parse(request.body);
+
+    const existing = await prisma.chatThread.findUnique({ where: { id } });
+    if (!existing) {
+      return reply.status(404).send({
+        error: { code: 'CHAT_NOT_FOUND', message: 'Chat thread not found' },
+      });
+    }
+
+    const ownsByUser = auth && existing.userId && existing.userId === auth.userId;
+    const ownsByGuest = guestToken && existing.guestToken && existing.guestToken === guestToken;
+    if (!ownsByUser && !ownsByGuest) {
+      return reply.status(403).send({
+        error: { code: 'FORBIDDEN', message: 'Not authorized to post to this chat thread' },
+      });
+    }
+
+    const now = new Date();
+    const [message] = await prisma.$transaction([
+      prisma.chatMessage.create({
+        data: {
+          threadId: id,
+          senderType: 'CUSTOMER',
+          senderName: body.customerName,
+          body: body.body,
+        },
+      }),
+      prisma.chatThread.update({
+        where: { id },
+        data: {
+          lastMessageAt: now,
+          unreadAdminCount: { increment: 1 },
+          status: 'OPEN',
+        },
+      }),
+    ]);
+
+    return reply.status(201).send({
+      message: {
+        id: message.id,
+        senderType: message.senderType,
+        senderName: message.senderName,
+        body: message.body,
+        createdAt: message.createdAt.toISOString(),
+      },
+    });
+  });
+
+  // Partner referral link click tracker
+  app.post('/api/v1/partners/track', async (request) => {
+    const { code } = z
+      .object({
+        code: z.string().trim().min(2).max(64),
+      })
+      .parse(request.body);
+
+    const normalized = code
+      .toUpperCase()
+      .replace(/[^A-Z0-9_-]/g, '-')
+      .replace(/-+/g, '-');
+
+    const partner = await prisma.partnerLink.findFirst({
+      where: { code: normalized, isActive: true },
+    });
+    if (!partner) {
+      return { tracked: false };
+    }
+
+    await prisma.partnerLink.update({
+      where: { id: partner.id },
+      data: {
+        clicksCount: { increment: 1 },
+        lastClickAt: new Date(),
+      },
+    });
+
+    return {
+      tracked: true,
+      code: partner.code,
+      partnerName: partner.partnerName,
+      customerDiscountPercent: partner.customerDiscountPercent,
+    };
+  });
+}

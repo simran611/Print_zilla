@@ -1050,8 +1050,15 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
       address.id
     );
+    let referralCode: string | undefined;
+    try {
+      referralCode = localStorage.getItem('print_zilla_partner_ref_v1') || undefined;
+    } catch {
+      referralCode = undefined;
+    }
     const created = await apiPost<{ order: BackendOrderPayload }>('/api/v1/orders', {
       paymentMethod,
+      ...(referralCode ? { referralCode } : {}),
       ...(isUuid
         ? { addressId: address.id }
         : {
