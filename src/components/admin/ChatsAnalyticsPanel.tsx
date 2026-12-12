@@ -164,7 +164,7 @@ export const ChatsAnalyticsPanel: React.FC<Props> = ({ onToast }) => {
     <div className="max-w-6xl mx-auto space-y-5">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl font-extrabold text-zinc-900 flex items-center gap-2">
+          <h1 className="text-xl font-extrabold text-[#111111] flex items-center gap-2">
             <BarChart3 className="w-5 h-5 text-[#9E7722]" />
             Chats &amp; Store Analytics
           </h1>
@@ -174,14 +174,14 @@ export const ChatsAnalyticsPanel: React.FC<Props> = ({ onToast }) => {
         </div>
 
         <div className="flex items-center gap-2">
-          <div className="inline-flex rounded-lg bg-white border border-zinc-200 p-1">
+          <div className="inline-flex rounded-lg bg-white border border-[#E6E2D8] p-1">
             <button
               type="button"
               onClick={() => setSubTab('analytics')}
               className={`px-3 py-1.5 rounded-md text-xs font-bold cursor-pointer ${
                 subTab === 'analytics'
-                  ? 'bg-[#18181B] text-[#EAD28B]'
-                  : 'text-zinc-600 hover:text-zinc-900'
+                  ? 'bg-[#111111] text-[#EAD28B]'
+                  : 'text-zinc-600 hover:text-[#111111]'
               }`}
             >
               Analytics
@@ -191,8 +191,8 @@ export const ChatsAnalyticsPanel: React.FC<Props> = ({ onToast }) => {
               onClick={() => setSubTab('chats')}
               className={`px-3 py-1.5 rounded-md text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer ${
                 subTab === 'chats'
-                  ? 'bg-[#18181B] text-[#EAD28B]'
-                  : 'text-zinc-600 hover:text-zinc-900'
+                  ? 'bg-[#111111] text-[#EAD28B]'
+                  : 'text-zinc-600 hover:text-[#111111]'
               }`}
             >
               Customer Chats
@@ -206,7 +206,7 @@ export const ChatsAnalyticsPanel: React.FC<Props> = ({ onToast }) => {
           <button
             type="button"
             onClick={() => void loadData()}
-            className="px-3 h-9 rounded-lg bg-white border border-zinc-200 text-xs font-semibold text-zinc-700 hover:bg-zinc-50 inline-flex items-center gap-1.5 cursor-pointer"
+            className="px-3 h-9 rounded-lg bg-white border border-[#E6E2D8] text-xs font-semibold text-zinc-700 hover:bg-[#FAF9F6] inline-flex items-center gap-1.5 cursor-pointer"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
             Refresh
@@ -229,8 +229,8 @@ export const ChatsAnalyticsPanel: React.FC<Props> = ({ onToast }) => {
                   onClick={() => setDays(d)}
                   className={`px-2.5 py-1 rounded-lg text-xs font-bold border cursor-pointer ${
                     days === d
-                      ? 'bg-zinc-900 text-white border-zinc-900'
-                      : 'bg-white text-zinc-600 border-zinc-200 hover:bg-zinc-50'
+                      ? 'bg-[#111111] text-[#EAD28B] border-zinc-900'
+                      : 'bg-white text-zinc-600 border-[#E6E2D8] hover:bg-[#FAF9F6]'
                   }`}
                 >
                   {d}d
@@ -240,9 +240,9 @@ export const ChatsAnalyticsPanel: React.FC<Props> = ({ onToast }) => {
           </div>
 
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="bg-white rounded-xl border border-zinc-200 p-4 shadow-2xs">
+            <div className="bg-white rounded-xl border border-[#E6E2D8] p-4 shadow-2xs">
               <p className="text-xs text-zinc-500 font-medium">Gross Store Revenue</p>
-              <p className="text-2xl font-extrabold text-zinc-900 mt-1">
+              <p className="text-2xl font-extrabold text-[#111111] mt-1">
                 {formatINR(analytics.summary.revenueInr)}
               </p>
               <p className="text-[11px] text-zinc-400 mt-1">
@@ -250,18 +250,18 @@ export const ChatsAnalyticsPanel: React.FC<Props> = ({ onToast }) => {
                 {analytics.summary.paidOrdersCount} paid
               </p>
             </div>
-            <div className="bg-white rounded-xl border border-zinc-200 p-4 shadow-2xs">
+            <div className="bg-white rounded-xl border border-[#E6E2D8] p-4 shadow-2xs">
               <p className="text-xs text-zinc-500 font-medium">Customer Repeat Rate</p>
-              <p className="text-2xl font-extrabold text-zinc-900 mt-1">
+              <p className="text-2xl font-extrabold text-[#111111] mt-1">
                 {analytics.summary.repeatRatePercent}%
               </p>
               <p className="text-[11px] text-zinc-400 mt-1">
                 {analytics.summary.repeatCustomers} repeat buyers of {analytics.summary.totalCustomers}
               </p>
             </div>
-            <div className="bg-white rounded-xl border border-zinc-200 p-4 shadow-2xs">
+            <div className="bg-white rounded-xl border border-[#E6E2D8] p-4 shadow-2xs">
               <p className="text-xs text-zinc-500 font-medium">Customer Review Score</p>
-              <p className="text-2xl font-extrabold text-zinc-900 mt-1 inline-flex items-center gap-1.5">
+              <p className="text-2xl font-extrabold text-[#111111] mt-1 inline-flex items-center gap-1.5">
                 {analytics.summary.avgReviewRating.toFixed(1)}
                 <Star className="w-5 h-5 fill-[#C69A3B] text-[#C69A3B]" />
               </p>
@@ -269,9 +269,9 @@ export const ChatsAnalyticsPanel: React.FC<Props> = ({ onToast }) => {
                 Across {analytics.summary.totalReviews} verified/store reviews
               </p>
             </div>
-            <div className="bg-white rounded-xl border border-zinc-200 p-4 shadow-2xs">
+            <div className="bg-white rounded-xl border border-[#E6E2D8] p-4 shadow-2xs">
               <p className="text-xs text-zinc-500 font-medium">Partner &amp; Quote Pipeline</p>
-              <p className="text-2xl font-extrabold text-zinc-900 mt-1">
+              <p className="text-2xl font-extrabold text-[#111111] mt-1">
                 {analytics.summary.partnerConversions} sales
               </p>
               <p className="text-[11px] text-zinc-400 mt-1">
@@ -281,15 +281,15 @@ export const ChatsAnalyticsPanel: React.FC<Props> = ({ onToast }) => {
           </div>
 
           {/* Daily Revenue & Orders Bar Chart */}
-          <div className="bg-white rounded-xl border border-zinc-200 p-5 space-y-4 shadow-2xs">
+          <div className="bg-white rounded-xl border border-[#E6E2D8] p-5 space-y-4 shadow-2xs">
             <div className="flex items-center justify-between">
-              <h2 className="text-sm font-bold text-zinc-900 flex items-center gap-2">
+              <h2 className="text-sm font-bold text-[#111111] flex items-center gap-2">
                 <TrendingUp className="w-4 h-4 text-[#9E7722]" />
                 Daily Revenue &amp; Order Volume ({days} Days)
               </h2>
               <div className="flex items-center gap-3 text-[11px] text-zinc-500">
                 <span className="inline-flex items-center gap-1">
-                  <span className="w-2.5 h-2.5 rounded-xs bg-[#18181B]" /> Revenue
+                  <span className="w-2.5 h-2.5 rounded-xs bg-[#111111]" /> Revenue
                 </span>
                 <span className="inline-flex items-center gap-1">
                   <span className="w-2.5 h-2.5 rounded-xs bg-[#C69A3B]" /> Orders
@@ -309,7 +309,7 @@ export const ChatsAnalyticsPanel: React.FC<Props> = ({ onToast }) => {
                   >
                     <div className="w-full flex items-end justify-center gap-0.5 h-32">
                       <div
-                        className="w-2.5 rounded-t bg-[#18181B] transition-all"
+                        className="w-2.5 rounded-t bg-[#111111] transition-all"
                         style={{ height: `${revHeight}%` }}
                       />
                       <div
@@ -326,8 +326,8 @@ export const ChatsAnalyticsPanel: React.FC<Props> = ({ onToast }) => {
 
           {/* Breakdown Grid */}
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-            <div className="bg-white rounded-xl border border-zinc-200 p-5 space-y-3 shadow-2xs">
-              <h3 className="text-sm font-bold text-zinc-900">Top Selling Designs</h3>
+            <div className="bg-white rounded-xl border border-[#E6E2D8] p-5 space-y-3 shadow-2xs">
+              <h3 className="text-sm font-bold text-[#111111]">Top Selling Designs</h3>
               {analytics.topProducts.length === 0 ? (
                 <p className="text-xs text-zinc-500">No completed orders recorded yet.</p>
               ) : (
@@ -335,7 +335,7 @@ export const ChatsAnalyticsPanel: React.FC<Props> = ({ onToast }) => {
                   {analytics.topProducts.map((p) => (
                     <div key={p.id} className="flex items-center justify-between gap-2 text-xs">
                       <span className="font-semibold text-zinc-800 truncate">{p.name}</span>
-                      <span className="shrink-0 font-bold text-zinc-900">
+                      <span className="shrink-0 font-bold text-[#111111]">
                         {p.unitsSold}× • {formatINR(p.revenueInr)}
                       </span>
                     </div>
@@ -344,8 +344,8 @@ export const ChatsAnalyticsPanel: React.FC<Props> = ({ onToast }) => {
               )}
             </div>
 
-            <div className="bg-white rounded-xl border border-zinc-200 p-5 space-y-3 shadow-2xs">
-              <h3 className="text-sm font-bold text-zinc-900">Payment Methods</h3>
+            <div className="bg-white rounded-xl border border-[#E6E2D8] p-5 space-y-3 shadow-2xs">
+              <h3 className="text-sm font-bold text-[#111111]">Payment Methods</h3>
               {analytics.paymentBreakdown.length === 0 ? (
                 <p className="text-xs text-zinc-500">No payment data yet.</p>
               ) : (
@@ -356,27 +356,27 @@ export const ChatsAnalyticsPanel: React.FC<Props> = ({ onToast }) => {
                         {pm.method}
                       </span>
                       <span className="text-zinc-600">{pm.count} orders</span>
-                      <span className="font-bold text-zinc-900">{formatINR(pm.revenueInr)}</span>
+                      <span className="font-bold text-[#111111]">{formatINR(pm.revenueInr)}</span>
                     </div>
                   ))}
                 </div>
               )}
             </div>
 
-            <div className="bg-white rounded-xl border border-zinc-200 p-5 space-y-3 shadow-2xs">
-              <h3 className="text-sm font-bold text-zinc-900">Catalog Categories &amp; Ratings</h3>
+            <div className="bg-white rounded-xl border border-[#E6E2D8] p-5 space-y-3 shadow-2xs">
+              <h3 className="text-sm font-bold text-[#111111]">Catalog Categories &amp; Ratings</h3>
               <div className="space-y-2">
                 {analytics.topCategories.slice(0, 5).map((c) => (
                   <div key={c.slug} className="flex items-center justify-between text-xs">
                     <span className="text-zinc-700 font-medium">{c.name}</span>
-                    <span className="font-bold text-zinc-900">{c.productCount} models</span>
+                    <span className="font-bold text-[#111111]">{c.productCount} models</span>
                   </div>
                 ))}
               </div>
-              <div className="pt-2 border-t border-zinc-100 flex items-center justify-between text-[11px] text-zinc-500">
+              <div className="pt-2 border-t border-[#EFECE4] flex items-center justify-between text-[11px] text-zinc-500">
                 {analytics.ratingDistribution.map((r) => (
                   <span key={r.stars}>
-                    {r.stars}★: <strong className="text-zinc-900">{r.count}</strong>
+                    {r.stars}★: <strong className="text-[#111111]">{r.count}</strong>
                   </span>
                 ))}
               </div>
@@ -396,8 +396,8 @@ export const ChatsAnalyticsPanel: React.FC<Props> = ({ onToast }) => {
                   onClick={() => setChatFilter(st)}
                   className={`px-3 py-1.5 rounded-lg text-xs font-bold border cursor-pointer ${
                     chatFilter === st
-                      ? 'bg-zinc-900 text-white border-zinc-900'
-                      : 'bg-white text-zinc-600 border-zinc-200 hover:bg-zinc-50'
+                      ? 'bg-[#111111] text-[#EAD28B] border-zinc-900'
+                      : 'bg-white text-zinc-600 border-[#E6E2D8] hover:bg-[#FAF9F6]'
                   }`}
                 >
                   {st}
@@ -407,7 +407,7 @@ export const ChatsAnalyticsPanel: React.FC<Props> = ({ onToast }) => {
             <button
               type="button"
               onClick={() => setShowNewChat((prev) => !prev)}
-              className="px-3.5 h-9 rounded-lg bg-[#C69A3B] text-[#111111] text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
+              className="px-3.5 h-9 rounded-lg gold-shimmer-btn text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5" />
               New Customer Chat
@@ -417,9 +417,9 @@ export const ChatsAnalyticsPanel: React.FC<Props> = ({ onToast }) => {
           {showNewChat && (
             <form
               onSubmit={handleCreateChat}
-              className="bg-white rounded-xl border border-zinc-200 p-4 space-y-3 shadow-2xs"
+              className="bg-white rounded-xl border border-[#E6E2D8] p-4 space-y-3 shadow-2xs"
             >
-              <h3 className="text-xs font-bold text-zinc-900">Start Concierge Conversation</h3>
+              <h3 className="text-xs font-bold text-[#111111]">Start Concierge Conversation</h3>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                 <input
                   type="text"
@@ -427,14 +427,14 @@ export const ChatsAnalyticsPanel: React.FC<Props> = ({ onToast }) => {
                   value={newCustomerName}
                   onChange={(e) => setNewCustomerName(e.target.value)}
                   placeholder="Customer name"
-                  className="h-9 px-3 rounded-lg border border-zinc-200 text-xs"
+                  className="h-9 px-3 rounded-lg border border-[#E6E2D8] text-xs"
                 />
                 <input
                   type="text"
                   value={newCustomerPhone}
                   onChange={(e) => setNewCustomerPhone(e.target.value)}
                   placeholder="Phone (optional)"
-                  className="h-9 px-3 rounded-lg border border-zinc-200 text-xs"
+                  className="h-9 px-3 rounded-lg border border-[#E6E2D8] text-xs"
                 />
                 <input
                   type="text"
@@ -442,7 +442,7 @@ export const ChatsAnalyticsPanel: React.FC<Props> = ({ onToast }) => {
                   value={newSubject}
                   onChange={(e) => setNewSubject(e.target.value)}
                   placeholder="Subject (e.g. Custom STL quote #PZ...)"
-                  className="h-9 px-3 rounded-lg border border-zinc-200 text-xs"
+                  className="h-9 px-3 rounded-lg border border-[#E6E2D8] text-xs"
                 />
               </div>
               <div className="flex gap-2">
@@ -452,12 +452,12 @@ export const ChatsAnalyticsPanel: React.FC<Props> = ({ onToast }) => {
                   value={newMessage}
                   onChange={(e) => setNewMessage(e.target.value)}
                   placeholder="Type initial message..."
-                  className="flex-1 h-9 px-3 rounded-lg border border-zinc-200 text-xs"
+                  className="flex-1 h-9 px-3 rounded-lg border border-[#E6E2D8] text-xs"
                 />
                 <button
                   type="submit"
                   disabled={busy}
-                  className="px-4 h-9 rounded-lg bg-[#18181B] text-[#EAD28B] text-xs font-bold cursor-pointer"
+                  className="px-4 h-9 rounded-lg bg-[#111111] text-[#EAD28B] text-xs font-bold cursor-pointer"
                 >
                   Create Thread
                 </button>
@@ -467,7 +467,7 @@ export const ChatsAnalyticsPanel: React.FC<Props> = ({ onToast }) => {
 
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 min-h-[420px]">
             {/* Thread List */}
-            <div className="bg-white rounded-xl border border-zinc-200 overflow-hidden shadow-2xs divide-y divide-zinc-100">
+            <div className="bg-white rounded-xl border border-[#E6E2D8] overflow-hidden shadow-2xs divide-y divide-[#EFECE4]">
               {threads.length === 0 ? (
                 <div className="p-8 text-center text-xs text-zinc-500">
                   No support chats yet. Storefront messages sent via the Live Chat concierge appear here immediately.
@@ -478,12 +478,12 @@ export const ChatsAnalyticsPanel: React.FC<Props> = ({ onToast }) => {
                     key={t.id}
                     type="button"
                     onClick={() => void openThread(t.id)}
-                    className={`w-full p-4 text-left hover:bg-zinc-50 transition cursor-pointer ${
+                    className={`w-full p-4 text-left hover:bg-[#FAF9F6] transition cursor-pointer ${
                       selectedThread?.id === t.id ? 'bg-amber-50/60' : ''
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-extrabold text-zinc-900 truncate">
+                      <span className="text-xs font-extrabold text-[#111111] truncate">
                         {t.customerName}
                       </span>
                       <span
@@ -518,7 +518,7 @@ export const ChatsAnalyticsPanel: React.FC<Props> = ({ onToast }) => {
             </div>
 
             {/* Active Conversation */}
-            <div className="lg:col-span-2 bg-white rounded-xl border border-zinc-200 shadow-2xs flex flex-col">
+            <div className="lg:col-span-2 bg-white rounded-xl border border-[#E6E2D8] shadow-2xs flex flex-col">
               {!selectedThread ? (
                 <div className="flex-1 flex flex-col items-center justify-center p-10 text-center text-zinc-500 space-y-2">
                   <MessageSquare className="w-8 h-8 text-zinc-300" />
@@ -526,9 +526,9 @@ export const ChatsAnalyticsPanel: React.FC<Props> = ({ onToast }) => {
                 </div>
               ) : (
                 <>
-                  <div className="px-5 py-3.5 border-b border-zinc-100 flex flex-wrap items-center justify-between gap-3">
+                  <div className="px-5 py-3.5 border-b border-[#EFECE4] flex flex-wrap items-center justify-between gap-3">
                     <div>
-                      <h3 className="text-sm font-extrabold text-zinc-900">
+                      <h3 className="text-sm font-extrabold text-[#111111]">
                         {selectedThread.customerName}{' '}
                         {selectedThread.customerPhone && (
                           <span className="text-xs font-medium text-zinc-500">
@@ -543,7 +543,7 @@ export const ChatsAnalyticsPanel: React.FC<Props> = ({ onToast }) => {
                         type="button"
                         disabled={busy}
                         onClick={() => void handleStatusChange('PENDING')}
-                        className="px-2.5 py-1 rounded-lg border border-zinc-200 text-[11px] font-bold text-zinc-700 hover:bg-zinc-50 inline-flex items-center gap-1 cursor-pointer"
+                        className="px-2.5 py-1 rounded-lg border border-[#E6E2D8] text-[11px] font-bold text-zinc-700 hover:bg-[#FAF9F6] inline-flex items-center gap-1 cursor-pointer"
                       >
                         <Clock className="w-3 h-3" /> Pending
                       </button>
@@ -558,7 +558,7 @@ export const ChatsAnalyticsPanel: React.FC<Props> = ({ onToast }) => {
                     </div>
                   </div>
 
-                  <div className="flex-1 p-5 space-y-3 overflow-y-auto max-h-96 bg-zinc-50/50">
+                  <div className="flex-1 p-5 space-y-3 overflow-y-auto max-h-96 bg-[#FAF9F6]/60">
                     {selectedThread.messages.map((m) => {
                       const isAdmin = m.senderType === 'ADMIN';
                       return (
@@ -569,8 +569,8 @@ export const ChatsAnalyticsPanel: React.FC<Props> = ({ onToast }) => {
                           <div
                             className={`max-w-[80%] rounded-xl px-3.5 py-2.5 text-xs ${
                               isAdmin
-                                ? 'bg-[#18181B] text-white'
-                                : 'bg-white border border-zinc-200 text-zinc-800'
+                                ? 'bg-[#111111] text-white'
+                                : 'bg-white border border-[#E6E2D8] text-zinc-800'
                             }`}
                           >
                             <p className="text-[10px] opacity-70 font-semibold mb-0.5">
@@ -585,19 +585,19 @@ export const ChatsAnalyticsPanel: React.FC<Props> = ({ onToast }) => {
 
                   <form
                     onSubmit={handleSendReply}
-                    className="p-3.5 border-t border-zinc-100 flex items-center gap-2"
+                    className="p-3.5 border-t border-[#EFECE4] flex items-center gap-2"
                   >
                     <input
                       type="text"
                       value={replyText}
                       onChange={(e) => setReplyText(e.target.value)}
                       placeholder="Reply as Print Zilla Studio..."
-                      className="flex-1 h-9 px-3 rounded-lg border border-zinc-200 text-xs focus:outline-none focus:border-zinc-400"
+                      className="flex-1 h-9 px-3 rounded-lg border border-[#E6E2D8] text-xs focus:outline-none focus:border-zinc-400"
                     />
                     <button
                       type="submit"
                       disabled={busy || !replyText.trim()}
-                      className="px-4 h-9 rounded-lg bg-[#18181B] text-[#EAD28B] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                      className="px-4 h-9 rounded-lg bg-[#111111] text-[#EAD28B] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                     >
                       <Send className="w-3.5 h-3.5" />
                       Send Reply

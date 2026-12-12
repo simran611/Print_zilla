@@ -77,7 +77,7 @@ export const SystemHealthPanel: React.FC<Props> = ({ onToast }) => {
     <div className="max-w-6xl mx-auto space-y-5">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl font-extrabold text-zinc-900 flex items-center gap-2">
+          <h1 className="text-xl font-extrabold text-[#111111] flex items-center gap-2">
             <Activity className="w-5 h-5 text-[#9E7722]" />
             System Health &amp; Infrastructure
           </h1>
@@ -90,7 +90,7 @@ export const SystemHealthPanel: React.FC<Props> = ({ onToast }) => {
             type="button"
             disabled={clearingCache}
             onClick={() => void handleClearCache()}
-            className="px-3.5 h-9 rounded-lg bg-white border border-zinc-200 text-xs font-bold text-zinc-700 hover:bg-zinc-50 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+            className="px-3.5 h-9 rounded-lg bg-white border border-[#E6E2D8] text-xs font-bold text-zinc-700 hover:bg-[#FAF9F6] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
           >
             <Sparkles className="w-3.5 h-3.5 text-[#9E7722]" />
             {clearingCache ? 'Clearing...' : 'Clear Catalog Cache'}
@@ -99,7 +99,7 @@ export const SystemHealthPanel: React.FC<Props> = ({ onToast }) => {
             type="button"
             disabled={loading}
             onClick={() => void loadHealth()}
-            className="px-3.5 h-9 rounded-lg bg-[#18181B] text-[#EAD28B] text-xs font-bold hover:bg-zinc-800 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+            className="px-3.5 h-9 rounded-lg bg-[#111111] text-[#EAD28B] text-xs font-bold hover:bg-zinc-800 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
             Run Probe
@@ -114,13 +114,13 @@ export const SystemHealthPanel: React.FC<Props> = ({ onToast }) => {
       )}
 
       {loading && !health ? (
-        <div className="bg-white rounded-xl border border-zinc-200 p-8 text-center text-xs text-zinc-500">
+        <div className="bg-white rounded-xl border border-[#E6E2D8] p-8 text-center text-xs text-zinc-500">
           Probing database, Redis &amp; runtime telemetry...
         </div>
       ) : health ? (
         <>
           {/* Overall Status Banner */}
-          <div className="bg-white rounded-xl border border-zinc-200 p-5 flex flex-wrap items-center justify-between gap-4 shadow-2xs">
+          <div className="bg-white rounded-xl border border-[#E6E2D8] p-5 flex flex-wrap items-center justify-between gap-4 shadow-2xs">
             <div className="flex items-center gap-3">
               {health.status === 'healthy' ? (
                 <div className="w-10 h-10 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-700">
@@ -133,7 +133,7 @@ export const SystemHealthPanel: React.FC<Props> = ({ onToast }) => {
               )}
               <div>
                 <div className="flex items-center gap-2">
-                  <h2 className="text-sm font-extrabold text-zinc-900 uppercase tracking-wide">
+                  <h2 className="text-sm font-extrabold text-[#111111] uppercase tracking-wide">
                     Platform Status: {health.status}
                   </h2>
                   <span
@@ -153,7 +153,7 @@ export const SystemHealthPanel: React.FC<Props> = ({ onToast }) => {
               </div>
             </div>
             <div className="text-right text-xs">
-              <p className="font-bold text-zinc-900">
+              <p className="font-bold text-[#111111]">
                 Heap {health.runtime.heapUsedMb} / {health.runtime.heapTotalMb} MB
               </p>
               <p className="text-zinc-500">RSS {health.runtime.memoryRssMb} MB</p>
@@ -162,7 +162,7 @@ export const SystemHealthPanel: React.FC<Props> = ({ onToast }) => {
 
           {/* Core Services Grid */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div className="bg-white rounded-xl border border-zinc-200 p-4 space-y-2 shadow-2xs">
+            <div className="bg-white rounded-xl border border-[#E6E2D8] p-4 space-y-2 shadow-2xs">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-bold text-zinc-800 flex items-center gap-2">
                   <Database className="w-4 h-4 text-[#9E7722]" />
@@ -183,7 +183,7 @@ export const SystemHealthPanel: React.FC<Props> = ({ onToast }) => {
                   {health.services.postgres.ok ? 'Connected' : 'Down'}
                 </span>
               </div>
-              <p className="text-2xl font-extrabold text-zinc-900">
+              <p className="text-2xl font-extrabold text-[#111111]">
                 {health.services.postgres.latencyMs} ms
               </p>
               <p className="text-[11px] text-zinc-500">
@@ -191,7 +191,7 @@ export const SystemHealthPanel: React.FC<Props> = ({ onToast }) => {
               </p>
             </div>
 
-            <div className="bg-white rounded-xl border border-zinc-200 p-4 space-y-2 shadow-2xs">
+            <div className="bg-white rounded-xl border border-[#E6E2D8] p-4 space-y-2 shadow-2xs">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-bold text-zinc-800 flex items-center gap-2">
                   <Cpu className="w-4 h-4 text-[#9E7722]" />
@@ -207,7 +207,7 @@ export const SystemHealthPanel: React.FC<Props> = ({ onToast }) => {
                   {health.services.redis.ok ? 'Connected' : 'Degraded'}
                 </span>
               </div>
-              <p className="text-2xl font-extrabold text-zinc-900">
+              <p className="text-2xl font-extrabold text-[#111111]">
                 {health.services.redis.latencyMs} ms
               </p>
               <p className="text-[11px] text-zinc-500">
@@ -215,7 +215,7 @@ export const SystemHealthPanel: React.FC<Props> = ({ onToast }) => {
               </p>
             </div>
 
-            <div className="bg-white rounded-xl border border-zinc-200 p-4 space-y-2 shadow-2xs">
+            <div className="bg-white rounded-xl border border-[#E6E2D8] p-4 space-y-2 shadow-2xs">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-bold text-zinc-800 flex items-center gap-2">
                   <HardDrive className="w-4 h-4 text-[#9E7722]" />
@@ -225,7 +225,7 @@ export const SystemHealthPanel: React.FC<Props> = ({ onToast }) => {
                   {health.catalog.publishedProducts} Live
                 </span>
               </div>
-              <p className="text-2xl font-extrabold text-zinc-900">
+              <p className="text-2xl font-extrabold text-[#111111]">
                 {health.catalog.images.cached} cached
               </p>
               <p className="text-[11px] text-zinc-500">
@@ -237,14 +237,14 @@ export const SystemHealthPanel: React.FC<Props> = ({ onToast }) => {
 
           {/* Sync & Security Panels */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            <div className="bg-white rounded-xl border border-zinc-200 p-5 space-y-3 shadow-2xs">
-              <h3 className="text-sm font-bold text-zinc-900">MakerWorld &amp; Catalog Sync Pipeline</h3>
+            <div className="bg-white rounded-xl border border-[#E6E2D8] p-5 space-y-3 shadow-2xs">
+              <h3 className="text-sm font-bold text-[#111111]">MakerWorld &amp; Catalog Sync Pipeline</h3>
               <div className="grid grid-cols-2 gap-3 text-xs">
-                <div className="p-3 rounded-lg bg-zinc-50 border border-zinc-100">
+                <div className="p-3 rounded-lg bg-[#FAF9F6] border border-[#EFECE4]">
                   <p className="text-zinc-500">Runs (Last 24h)</p>
-                  <p className="text-lg font-extrabold text-zinc-900">{health.sync.runs24h}</p>
+                  <p className="text-lg font-extrabold text-[#111111]">{health.sync.runs24h}</p>
                 </div>
-                <div className="p-3 rounded-lg bg-zinc-50 border border-zinc-100">
+                <div className="p-3 rounded-lg bg-[#FAF9F6] border border-[#EFECE4]">
                   <p className="text-zinc-500">Failed (Last 24h)</p>
                   <p
                     className={`text-lg font-extrabold ${
@@ -257,19 +257,19 @@ export const SystemHealthPanel: React.FC<Props> = ({ onToast }) => {
               </div>
               <div className="text-xs space-y-1.5 text-zinc-600 pt-1">
                 <p>
-                  <strong className="text-zinc-900">FetchLayer Key:</strong>{' '}
+                  <strong className="text-[#111111]">FetchLayer Key:</strong>{' '}
                   {health.sync.providers.fetchlayerConfigured ? 'Configured' : 'Missing'} •{' '}
-                  <strong className="text-zinc-900">Sketchfab:</strong>{' '}
+                  <strong className="text-[#111111]">Sketchfab:</strong>{' '}
                   {health.sync.providers.sketchfabConfigured ? 'Configured' : 'Optional/Off'}
                 </p>
                 <p>
-                  <strong className="text-zinc-900">Embedded Worker:</strong>{' '}
+                  <strong className="text-[#111111]">Embedded Worker:</strong>{' '}
                   {health.sync.embeddedWorkerEnabled ? 'Active' : 'Manual/External'} • Cron{' '}
                   <code className="bg-zinc-100 px-1.5 py-0.5 rounded">{health.sync.cronExpression}</code>
                 </p>
                 {health.sync.lastSucceededAt && (
                   <p>
-                    <strong className="text-zinc-900">Last Good Sync:</strong>{' '}
+                    <strong className="text-[#111111]">Last Good Sync:</strong>{' '}
                     {new Date(health.sync.lastSucceededAt).toLocaleString('en-IN')}
                   </p>
                 )}
@@ -281,16 +281,16 @@ export const SystemHealthPanel: React.FC<Props> = ({ onToast }) => {
               </div>
             </div>
 
-            <div className="bg-white rounded-xl border border-zinc-200 p-5 space-y-3 shadow-2xs">
-              <h3 className="text-sm font-bold text-zinc-900">Security, Sessions &amp; Guardrails</h3>
+            <div className="bg-white rounded-xl border border-[#E6E2D8] p-5 space-y-3 shadow-2xs">
+              <h3 className="text-sm font-bold text-[#111111]">Security, Sessions &amp; Guardrails</h3>
               <div className="grid grid-cols-2 gap-3 text-xs">
-                <div className="p-3 rounded-lg bg-zinc-50 border border-zinc-100">
+                <div className="p-3 rounded-lg bg-[#FAF9F6] border border-[#EFECE4]">
                   <p className="text-zinc-500">Active Sessions</p>
-                  <p className="text-lg font-extrabold text-zinc-900">
+                  <p className="text-lg font-extrabold text-[#111111]">
                     {health.security.activeSessions}
                   </p>
                 </div>
-                <div className="p-3 rounded-lg bg-zinc-50 border border-zinc-100">
+                <div className="p-3 rounded-lg bg-[#FAF9F6] border border-[#EFECE4]">
                   <p className="text-zinc-500">Tamper Blocks (24h)</p>
                   <p
                     className={`text-lg font-extrabold ${
@@ -303,18 +303,18 @@ export const SystemHealthPanel: React.FC<Props> = ({ onToast }) => {
               </div>
               <div className="text-xs space-y-1.5 text-zinc-600 pt-1">
                 <p>
-                  <strong className="text-zinc-900">Admin RBAC Enforcement:</strong>{' '}
+                  <strong className="text-[#111111]">Admin RBAC Enforcement:</strong>{' '}
                   {health.security.requireAdminAuth ? 'Strict JWT Admin Required' : 'Studio Open Mode'}
                 </p>
                 <p>
-                  <strong className="text-zinc-900">Banned Accounts:</strong>{' '}
+                  <strong className="text-[#111111]">Banned Accounts:</strong>{' '}
                   {health.security.bannedUsers} •{' '}
-                  <strong className="text-zinc-900">Open Support Chats:</strong>{' '}
+                  <strong className="text-[#111111]">Open Support Chats:</strong>{' '}
                   {health.security.openSupportChats}
                 </p>
                 <p>
-                  <strong className="text-zinc-900">Customer Reviews:</strong>{' '}
-                  {health.catalog.reviewsCount} • <strong className="text-zinc-900">Quotes:</strong>{' '}
+                  <strong className="text-[#111111]">Customer Reviews:</strong>{' '}
+                  {health.catalog.reviewsCount} • <strong className="text-[#111111]">Quotes:</strong>{' '}
                   {health.catalog.customQuotes}
                 </p>
               </div>

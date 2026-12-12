@@ -144,7 +144,7 @@ export const FeedbackLeadsPanel: React.FC<Props> = ({ onToast }) => {
     <div className="max-w-6xl mx-auto space-y-5">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl font-extrabold text-zinc-900 flex items-center gap-2">
+          <h1 className="text-xl font-extrabold text-[#111111] flex items-center gap-2">
             <Inbox className="w-5 h-5 text-[#9E7722]" />
             Feedback &amp; Customer Leads
           </h1>
@@ -157,7 +157,7 @@ export const FeedbackLeadsPanel: React.FC<Props> = ({ onToast }) => {
           <button
             type="button"
             onClick={() => setShowAdd((prev) => !prev)}
-            className="px-3.5 h-9 rounded-lg bg-[#C69A3B] text-[#111111] text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
+            className="px-3.5 h-9 rounded-lg gold-shimmer-btn text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" />
             Add Manual Lead
@@ -165,7 +165,7 @@ export const FeedbackLeadsPanel: React.FC<Props> = ({ onToast }) => {
           <button
             type="button"
             onClick={() => void loadData()}
-            className="px-3 h-9 rounded-lg bg-white border border-zinc-200 text-xs font-semibold text-zinc-700 hover:bg-zinc-50 inline-flex items-center gap-1.5 cursor-pointer"
+            className="px-3 h-9 rounded-lg bg-white border border-[#E6E2D8] text-xs font-semibold text-zinc-700 hover:bg-[#FAF9F6] inline-flex items-center gap-1.5 cursor-pointer"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
             Refresh
@@ -174,10 +174,10 @@ export const FeedbackLeadsPanel: React.FC<Props> = ({ onToast }) => {
       </div>
 
       {/* Summary Strip */}
-      <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 bg-white rounded-xl border border-zinc-200 p-4">
+      <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 bg-white rounded-xl border border-[#E6E2D8] p-4">
         <div>
           <p className="text-[11px] text-zinc-500">Total Leads</p>
-          <p className="text-lg font-extrabold text-zinc-900">{data?.stats.totalLeads ?? 0}</p>
+          <p className="text-lg font-extrabold text-[#111111]">{data?.stats.totalLeads ?? 0}</p>
         </div>
         <div>
           <p className="text-[11px] text-zinc-500">New Unanswered</p>
@@ -185,11 +185,11 @@ export const FeedbackLeadsPanel: React.FC<Props> = ({ onToast }) => {
         </div>
         <div>
           <p className="text-[11px] text-zinc-500">Bulk Inquiries</p>
-          <p className="text-lg font-extrabold text-zinc-900">{data?.stats.bulkInquiries ?? 0}</p>
+          <p className="text-lg font-extrabold text-[#111111]">{data?.stats.bulkInquiries ?? 0}</p>
         </div>
         <div>
           <p className="text-[11px] text-zinc-500">Store Reviews</p>
-          <p className="text-lg font-extrabold text-zinc-900">{data?.stats.totalReviews ?? 0}</p>
+          <p className="text-lg font-extrabold text-[#111111]">{data?.stats.totalReviews ?? 0}</p>
         </div>
         <div>
           <p className="text-[11px] text-zinc-500">Avg Store Rating</p>
@@ -203,14 +203,14 @@ export const FeedbackLeadsPanel: React.FC<Props> = ({ onToast }) => {
       {showAdd && (
         <form
           onSubmit={handleAddLead}
-          className="bg-white rounded-xl border border-zinc-200 p-5 space-y-3 shadow-2xs"
+          className="bg-white rounded-xl border border-[#E6E2D8] p-5 space-y-3 shadow-2xs"
         >
-          <h2 className="text-sm font-bold text-zinc-900">Record New Phone / WhatsApp / Email Lead</h2>
+          <h2 className="text-sm font-bold text-[#111111]">Record New Phone / WhatsApp / Email Lead</h2>
           <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
             <select
               value={leadType}
               onChange={(e) => setLeadType(e.target.value as typeof leadType)}
-              className="h-9 px-3 rounded-lg border border-zinc-200 text-xs font-semibold"
+              className="h-9 px-3 rounded-lg border border-[#E6E2D8] text-xs font-semibold"
             >
               <option value="LEAD">Sales Lead</option>
               <option value="BULK_INQUIRY">Bulk / Corporate Order</option>
@@ -223,21 +223,21 @@ export const FeedbackLeadsPanel: React.FC<Props> = ({ onToast }) => {
               value={leadName}
               onChange={(e) => setLeadName(e.target.value)}
               placeholder="Contact Name"
-              className="h-9 px-3 rounded-lg border border-zinc-200 text-xs"
+              className="h-9 px-3 rounded-lg border border-[#E6E2D8] text-xs"
             />
             <input
               type="text"
               value={leadPhone}
               onChange={(e) => setLeadPhone(e.target.value)}
               placeholder="Phone (+91...)"
-              className="h-9 px-3 rounded-lg border border-zinc-200 text-xs"
+              className="h-9 px-3 rounded-lg border border-[#E6E2D8] text-xs"
             />
             <input
               type="email"
               value={leadEmail}
               onChange={(e) => setLeadEmail(e.target.value)}
               placeholder="Email (optional)"
-              className="h-9 px-3 rounded-lg border border-zinc-200 text-xs"
+              className="h-9 px-3 rounded-lg border border-[#E6E2D8] text-xs"
             />
           </div>
           <input
@@ -246,7 +246,7 @@ export const FeedbackLeadsPanel: React.FC<Props> = ({ onToast }) => {
             value={leadSubject}
             onChange={(e) => setLeadSubject(e.target.value)}
             placeholder="Subject (e.g. 50 customized company trophy prints)"
-            className="w-full h-9 px-3 rounded-lg border border-zinc-200 text-xs"
+            className="w-full h-9 px-3 rounded-lg border border-[#E6E2D8] text-xs"
           />
           <div className="flex gap-2">
             <input
@@ -255,12 +255,12 @@ export const FeedbackLeadsPanel: React.FC<Props> = ({ onToast }) => {
               value={leadMessage}
               onChange={(e) => setLeadMessage(e.target.value)}
               placeholder="Requirement details & target timeline..."
-              className="flex-1 h-9 px-3 rounded-lg border border-zinc-200 text-xs"
+              className="flex-1 h-9 px-3 rounded-lg border border-[#E6E2D8] text-xs"
             />
             <button
               type="submit"
               disabled={busyKey === 'add-lead'}
-              className="px-4 h-9 rounded-lg bg-[#18181B] text-[#EAD28B] text-xs font-bold cursor-pointer"
+              className="px-4 h-9 rounded-lg bg-[#111111] text-[#EAD28B] text-xs font-bold cursor-pointer"
             >
               Save Lead
             </button>
@@ -270,12 +270,12 @@ export const FeedbackLeadsPanel: React.FC<Props> = ({ onToast }) => {
 
       {/* Sub-navigation */}
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="inline-flex rounded-lg bg-white border border-zinc-200 p-1">
+        <div className="inline-flex rounded-lg bg-white border border-[#E6E2D8] p-1">
           <button
             type="button"
             onClick={() => setSubTab('leads')}
             className={`px-3 py-1.5 rounded-md text-xs font-bold cursor-pointer ${
-              subTab === 'leads' ? 'bg-[#18181B] text-[#EAD28B]' : 'text-zinc-600'
+              subTab === 'leads' ? 'bg-[#111111] text-[#EAD28B]' : 'text-zinc-600'
             }`}
           >
             Leads &amp; Inquiries ({data?.leads.length ?? 0})
@@ -284,7 +284,7 @@ export const FeedbackLeadsPanel: React.FC<Props> = ({ onToast }) => {
             type="button"
             onClick={() => setSubTab('reviews')}
             className={`px-3 py-1.5 rounded-md text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer ${
-              subTab === 'reviews' ? 'bg-[#18181B] text-[#EAD28B]' : 'text-zinc-600'
+              subTab === 'reviews' ? 'bg-[#111111] text-[#EAD28B]' : 'text-zinc-600'
             }`}
           >
             <MessageSquareQuote className="w-3.5 h-3.5" />
@@ -301,8 +301,8 @@ export const FeedbackLeadsPanel: React.FC<Props> = ({ onToast }) => {
                 onClick={() => setStatusFilter(st)}
                 className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer ${
                   statusFilter === st
-                    ? 'bg-zinc-900 text-white border-zinc-900'
-                    : 'bg-white text-zinc-600 border-zinc-200'
+                    ? 'bg-[#111111] text-[#EAD28B] border-zinc-900'
+                    : 'bg-white text-zinc-600 border-[#E6E2D8]'
                 }`}
               >
                 {st}
@@ -315,14 +315,14 @@ export const FeedbackLeadsPanel: React.FC<Props> = ({ onToast }) => {
       {subTab === 'leads' ? (
         <div className="space-y-3">
           {filteredLeads.length === 0 ? (
-            <div className="bg-white rounded-xl border border-zinc-200 p-10 text-center text-xs text-zinc-500">
+            <div className="bg-white rounded-xl border border-[#E6E2D8] p-10 text-center text-xs text-zinc-500">
               No leads or feedback submissions match this filter. Submissions from Contact Us appear here automatically.
             </div>
           ) : (
             filteredLeads.map((lead) => (
               <div
                 key={lead.id}
-                className="bg-white rounded-xl border border-zinc-200 p-4 space-y-3 shadow-2xs"
+                className="bg-white rounded-xl border border-[#E6E2D8] p-4 space-y-3 shadow-2xs"
               >
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
@@ -330,7 +330,7 @@ export const FeedbackLeadsPanel: React.FC<Props> = ({ onToast }) => {
                       <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-zinc-100 text-zinc-700">
                         {lead.type.replace(/_/g, ' ')}
                       </span>
-                      <h3 className="text-sm font-extrabold text-zinc-900">{lead.subject}</h3>
+                      <h3 className="text-sm font-extrabold text-[#111111]">{lead.subject}</h3>
                       {lead.rating && (
                         <span className="text-xs font-bold text-[#9E7722] inline-flex items-center gap-0.5">
                           {lead.rating}★
@@ -338,7 +338,7 @@ export const FeedbackLeadsPanel: React.FC<Props> = ({ onToast }) => {
                       )}
                     </div>
                     <p className="text-xs text-zinc-600 mt-1">
-                      <strong className="text-zinc-900">{lead.name}</strong>
+                      <strong className="text-[#111111]">{lead.name}</strong>
                       {lead.companyOrCity ? ` (${lead.companyOrCity})` : ''} •{' '}
                       {lead.phone ?? 'No phone'} • {lead.email ?? 'No email'} •{' '}
                       {new Date(lead.createdAt).toLocaleString('en-IN')}
@@ -354,7 +354,7 @@ export const FeedbackLeadsPanel: React.FC<Props> = ({ onToast }) => {
                           status: e.target.value as AdminLeadItem['status'],
                         })
                       }
-                      className="h-8 px-2.5 rounded-lg border border-zinc-200 text-xs font-bold bg-white"
+                      className="h-8 px-2.5 rounded-lg border border-[#E6E2D8] text-xs font-bold bg-white"
                     >
                       <option value="NEW">NEW</option>
                       <option value="CONTACTED">CONTACTED</option>
@@ -366,7 +366,7 @@ export const FeedbackLeadsPanel: React.FC<Props> = ({ onToast }) => {
                       type="button"
                       disabled={busyKey === `del-lead-${lead.id}`}
                       onClick={() => void handleDeleteLead(lead.id)}
-                      className="p-2 rounded-lg border border-zinc-200 text-zinc-500 hover:text-red-600 cursor-pointer"
+                      className="p-2 rounded-lg border border-[#E6E2D8] text-zinc-500 hover:text-red-600 cursor-pointer"
                       title="Delete lead"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
@@ -374,7 +374,7 @@ export const FeedbackLeadsPanel: React.FC<Props> = ({ onToast }) => {
                   </div>
                 </div>
 
-                <p className="text-xs text-zinc-700 bg-zinc-50 border border-zinc-100 rounded-lg p-3 leading-relaxed">
+                <p className="text-xs text-zinc-700 bg-[#FAF9F6] border border-[#EFECE4] rounded-lg p-3 leading-relaxed">
                   {lead.message}
                 </p>
 
@@ -386,7 +386,7 @@ export const FeedbackLeadsPanel: React.FC<Props> = ({ onToast }) => {
                       setNoteDrafts((prev) => ({ ...prev, [lead.id]: e.target.value }))
                     }
                     placeholder="Internal studio follow-up notes..."
-                    className="flex-1 h-8 px-3 rounded-lg border border-zinc-200 text-xs"
+                    className="flex-1 h-8 px-3 rounded-lg border border-[#E6E2D8] text-xs"
                   />
                   <button
                     type="button"
@@ -394,7 +394,7 @@ export const FeedbackLeadsPanel: React.FC<Props> = ({ onToast }) => {
                     onClick={() =>
                       void handleUpdateLead(lead, { adminNotes: noteDrafts[lead.id] ?? '' })
                     }
-                    className="px-3 h-8 rounded-lg bg-[#18181B] text-[#EAD28B] text-xs font-bold cursor-pointer"
+                    className="px-3 h-8 rounded-lg bg-[#111111] text-[#EAD28B] text-xs font-bold cursor-pointer"
                   >
                     Save Note
                   </button>
@@ -404,7 +404,7 @@ export const FeedbackLeadsPanel: React.FC<Props> = ({ onToast }) => {
           )}
         </div>
       ) : (
-        <div className="bg-white rounded-xl border border-zinc-200 divide-y divide-zinc-100 shadow-2xs">
+        <div className="bg-white rounded-xl border border-[#E6E2D8] divide-y divide-[#EFECE4] shadow-2xs">
           {(data?.reviews ?? []).length === 0 ? (
             <div className="p-10 text-center text-xs text-zinc-500">
               No customer product reviews submitted yet.
@@ -414,7 +414,7 @@ export const FeedbackLeadsPanel: React.FC<Props> = ({ onToast }) => {
               <div key={rev.id} className="p-4 flex items-start justify-between gap-4">
                 <div className="space-y-1 min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-xs font-extrabold text-zinc-900">
+                    <span className="text-xs font-extrabold text-[#111111]">
                       {rev.rating}★ — {rev.title}
                     </span>
                     <span className="text-[11px] font-semibold text-[#9E7722]">

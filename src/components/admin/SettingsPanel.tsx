@@ -84,7 +84,7 @@ export const SettingsPanel: React.FC<Props> = ({ onToast }) => {
 
   if (loading && !form) {
     return (
-      <div className="max-w-5xl mx-auto bg-white rounded-xl border border-zinc-200 p-8 text-center text-xs text-zinc-500">
+      <div className="max-w-5xl mx-auto bg-white rounded-xl border border-[#E6E2D8] p-8 text-center text-xs text-zinc-500">
         Loading studio configuration...
       </div>
     );
@@ -96,7 +96,7 @@ export const SettingsPanel: React.FC<Props> = ({ onToast }) => {
     <form onSubmit={handleSave} className="max-w-5xl mx-auto space-y-5">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl font-extrabold text-zinc-900 flex items-center gap-2">
+          <h1 className="text-xl font-extrabold text-[#111111] flex items-center gap-2">
             <Settings className="w-5 h-5 text-[#9E7722]" />
             Studio Settings &amp; Store Rules
           </h1>
@@ -109,7 +109,7 @@ export const SettingsPanel: React.FC<Props> = ({ onToast }) => {
           <button
             type="button"
             onClick={() => void loadSettings()}
-            className="px-3 h-9 rounded-lg bg-white border border-zinc-200 text-xs font-semibold text-zinc-700 hover:bg-zinc-50 inline-flex items-center gap-1.5 cursor-pointer"
+            className="px-3 h-9 rounded-lg bg-white border border-[#E6E2D8] text-xs font-semibold text-zinc-700 hover:bg-[#FAF9F6] inline-flex items-center gap-1.5 cursor-pointer"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
             Reload
@@ -117,7 +117,7 @@ export const SettingsPanel: React.FC<Props> = ({ onToast }) => {
           <button
             type="submit"
             disabled={saving}
-            className="px-4 h-9 rounded-lg bg-[#18181B] text-[#EAD28B] text-xs font-extrabold hover:bg-zinc-800 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+            className="px-4 h-9 rounded-lg bg-[#111111] text-[#EAD28B] text-xs font-extrabold hover:bg-zinc-800 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
           >
             <Save className="w-3.5 h-3.5" />
             {saving ? 'Saving...' : 'Save Settings'}
@@ -126,8 +126,8 @@ export const SettingsPanel: React.FC<Props> = ({ onToast }) => {
       </div>
 
       {/* Storefront & Contact */}
-      <div className="bg-white rounded-xl border border-zinc-200 p-5 space-y-4 shadow-2xs">
-        <h2 className="text-sm font-bold text-zinc-900">Storefront &amp; Concierge Info</h2>
+      <div className="bg-white rounded-xl border border-[#E6E2D8] p-5 space-y-4 shadow-2xs">
+        <h2 className="text-sm font-bold text-[#111111]">Storefront &amp; Concierge Info</h2>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
           <div>
             <label className="block font-semibold text-zinc-600 mb-1">Store Name</label>
@@ -136,7 +136,7 @@ export const SettingsPanel: React.FC<Props> = ({ onToast }) => {
               required
               value={form.storeName}
               onChange={(e) => setForm({ ...form, storeName: e.target.value })}
-              className="w-full h-9 px-3 rounded-lg border border-zinc-200"
+              className="w-full h-9 px-3 rounded-lg border border-[#E6E2D8]"
             />
           </div>
           <div>
@@ -146,7 +146,7 @@ export const SettingsPanel: React.FC<Props> = ({ onToast }) => {
               required
               value={form.supportEmail}
               onChange={(e) => setForm({ ...form, supportEmail: e.target.value })}
-              className="w-full h-9 px-3 rounded-lg border border-zinc-200"
+              className="w-full h-9 px-3 rounded-lg border border-[#E6E2D8]"
             />
           </div>
           <div>
@@ -156,7 +156,7 @@ export const SettingsPanel: React.FC<Props> = ({ onToast }) => {
               required
               value={form.supportPhone}
               onChange={(e) => setForm({ ...form, supportPhone: e.target.value })}
-              className="w-full h-9 px-3 rounded-lg border border-zinc-200"
+              className="w-full h-9 px-3 rounded-lg border border-[#E6E2D8]"
             />
           </div>
         </div>
@@ -168,7 +168,7 @@ export const SettingsPanel: React.FC<Props> = ({ onToast }) => {
               type="text"
               value={form.dispatchPromiseText}
               onChange={(e) => setForm({ ...form, dispatchPromiseText: e.target.value })}
-              className="w-full h-9 px-3 rounded-lg border border-zinc-200"
+              className="w-full h-9 px-3 rounded-lg border border-[#E6E2D8]"
             />
           </div>
           <div>
@@ -177,7 +177,7 @@ export const SettingsPanel: React.FC<Props> = ({ onToast }) => {
               type="text"
               value={form.announcementText}
               onChange={(e) => setForm({ ...form, announcementText: e.target.value })}
-              className="w-full h-9 px-3 rounded-lg border border-zinc-200"
+              className="w-full h-9 px-3 rounded-lg border border-[#E6E2D8]"
             />
           </div>
         </div>
@@ -205,8 +205,8 @@ export const SettingsPanel: React.FC<Props> = ({ onToast }) => {
       </div>
 
       {/* Pricing & Shipping */}
-      <div className="bg-white rounded-xl border border-zinc-200 p-5 space-y-4 shadow-2xs">
-        <h2 className="text-sm font-bold text-zinc-900">Pricing, Weight Rate &amp; Checkout Rules</h2>
+      <div className="bg-white rounded-xl border border-[#E6E2D8] p-5 space-y-4 shadow-2xs">
+        <h2 className="text-sm font-bold text-[#111111]">Pricing, Weight Rate &amp; Checkout Rules</h2>
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
           <div>
             <label className="block font-semibold text-zinc-600 mb-1">Base Rate (₹ / gram)</label>
@@ -219,7 +219,7 @@ export const SettingsPanel: React.FC<Props> = ({ onToast }) => {
               onChange={(e) =>
                 setForm({ ...form, pricePerGramInr: Number(e.target.value) || 5 })
               }
-              className="w-full h-9 px-3 rounded-lg border border-zinc-200 font-bold"
+              className="w-full h-9 px-3 rounded-lg border border-[#E6E2D8] font-bold"
             />
           </div>
           <div>
@@ -234,7 +234,7 @@ export const SettingsPanel: React.FC<Props> = ({ onToast }) => {
                   freeShippingThresholdInr: Number.parseInt(e.target.value, 10) || 0,
                 })
               }
-              className="w-full h-9 px-3 rounded-lg border border-zinc-200"
+              className="w-full h-9 px-3 rounded-lg border border-[#E6E2D8]"
             />
           </div>
           <div>
@@ -249,7 +249,7 @@ export const SettingsPanel: React.FC<Props> = ({ onToast }) => {
                   standardDeliveryFeeInr: Number.parseInt(e.target.value, 10) || 0,
                 })
               }
-              className="w-full h-9 px-3 rounded-lg border border-zinc-200"
+              className="w-full h-9 px-3 rounded-lg border border-[#E6E2D8]"
             />
           </div>
           <div>
@@ -264,7 +264,7 @@ export const SettingsPanel: React.FC<Props> = ({ onToast }) => {
                   customQuoteBaseInr: Number.parseInt(e.target.value, 10) || 0,
                 })
               }
-              className="w-full h-9 px-3 rounded-lg border border-zinc-200"
+              className="w-full h-9 px-3 rounded-lg border border-[#E6E2D8]"
             />
           </div>
         </div>
@@ -302,8 +302,8 @@ export const SettingsPanel: React.FC<Props> = ({ onToast }) => {
 
       {/* Sync & Notifications + Environment Status */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <div className="bg-white rounded-xl border border-zinc-200 p-5 space-y-4 shadow-2xs">
-          <h2 className="text-sm font-bold text-zinc-900">Catalog Sync &amp; Ops Alerts</h2>
+        <div className="bg-white rounded-xl border border-[#E6E2D8] p-5 space-y-4 shadow-2xs">
+          <h2 className="text-sm font-bold text-[#111111]">Catalog Sync &amp; Ops Alerts</h2>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
             <div>
               <label className="block font-semibold text-zinc-600 mb-1">Order Alert Email</label>
@@ -312,7 +312,7 @@ export const SettingsPanel: React.FC<Props> = ({ onToast }) => {
                 required
                 value={form.orderAlertEmail}
                 onChange={(e) => setForm({ ...form, orderAlertEmail: e.target.value })}
-                className="w-full h-9 px-3 rounded-lg border border-zinc-200"
+                className="w-full h-9 px-3 rounded-lg border border-[#E6E2D8]"
               />
             </div>
             <div>
@@ -330,7 +330,7 @@ export const SettingsPanel: React.FC<Props> = ({ onToast }) => {
                     defaultSyncLimit: Math.min(100, Math.max(4, Number.parseInt(e.target.value, 10) || 24)),
                   })
                 }
-                className="w-full h-9 px-3 rounded-lg border border-zinc-200"
+                className="w-full h-9 px-3 rounded-lg border border-[#E6E2D8]"
               />
             </div>
           </div>
@@ -356,8 +356,8 @@ export const SettingsPanel: React.FC<Props> = ({ onToast }) => {
           </div>
         </div>
 
-        <div className="bg-white rounded-xl border border-zinc-200 p-5 space-y-3 shadow-2xs">
-          <h2 className="text-sm font-bold text-zinc-900">Backend Environment Integrations</h2>
+        <div className="bg-white rounded-xl border border-[#E6E2D8] p-5 space-y-3 shadow-2xs">
+          <h2 className="text-sm font-bold text-[#111111]">Backend Environment Integrations</h2>
           {integrations && (
             <div className="grid grid-cols-2 gap-2 text-xs">
               {[
@@ -369,7 +369,7 @@ export const SettingsPanel: React.FC<Props> = ({ onToast }) => {
               ].map(([label, ok]) => (
                 <div
                   key={String(label)}
-                  className="p-2.5 rounded-lg bg-zinc-50 border border-zinc-100 flex items-center justify-between"
+                  className="p-2.5 rounded-lg bg-[#FAF9F6] border border-[#EFECE4] flex items-center justify-between"
                 >
                   <span className="text-zinc-700 font-medium">{label}</span>
                   <span
@@ -382,9 +382,9 @@ export const SettingsPanel: React.FC<Props> = ({ onToast }) => {
                   </span>
                 </div>
               ))}
-              <div className="p-2.5 rounded-lg bg-zinc-50 border border-zinc-100 flex items-center justify-between">
+              <div className="p-2.5 rounded-lg bg-[#FAF9F6] border border-[#EFECE4] flex items-center justify-between">
                 <span className="text-zinc-700 font-medium">SMS Provider</span>
-                <span className="font-bold text-zinc-900 uppercase">{integrations.smsProvider}</span>
+                <span className="font-bold text-[#111111] uppercase">{integrations.smsProvider}</span>
               </div>
             </div>
           )}

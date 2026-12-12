@@ -34,7 +34,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
 
   if (isAdminRoute) {
     return (
-      <div className="min-h-screen bg-[#F4F4F5] text-[#111111]">
+      <div className="min-h-screen bg-[#FAF9F6] text-[#111111]">
         {children}
         <ToastContainer />
         <AuthModal />

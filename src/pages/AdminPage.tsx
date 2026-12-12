@@ -35,6 +35,7 @@ import { FeedbackLeadsPanel } from '../components/admin/FeedbackLeadsPanel';
 import { PartnersPanel } from '../components/admin/PartnersPanel';
 import { SettingsPanel } from '../components/admin/SettingsPanel';
 import { SystemHealthPanel } from '../components/admin/SystemHealthPanel';
+import { BrandLogo } from '../components/common/BrandLogo';
 import { useStore } from '../context/StoreContext';
 import {
   adminService,
@@ -594,50 +595,59 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
   ];
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#F4F4F5] text-zinc-900">
-      {/* Top Dark Shopify-Style Admin Bar */}
-      <header className="h-13 bg-[#18181B] text-white border-b border-zinc-800 px-4 flex items-center justify-between gap-4 sticky top-0 z-30">
+    <div className="min-h-screen flex flex-col bg-[#FAF9F6] text-[#111111]">
+      {/* Top Luxury Obsidian Utility Strip matching Storefront Navbar */}
+      <div className="bg-[#111111] text-white text-[11px] py-1.5 px-4">
+        <div className="max-w-[1600px] mx-auto flex items-center justify-between gap-4">
+          <p className="truncate">
+            Print Zilla <span className="text-[#EAD28B] font-semibold">Atelier Operations Console</span> • Bambu Lab MakerWorld Catalog &amp; Studio Fulfillment
+          </p>
+          <span className="hidden sm:inline-flex items-center gap-1.5 text-emerald-300 font-semibold shrink-0">
+            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+            Cloud Sync Live
+          </span>
+        </div>
+      </div>
+
+      {/* Main Sticky Storefront-Matched Admin Header */}
+      <header className="h-16 bg-white/95 backdrop-blur-md border-b border-[#E6E2D8] px-4 sm:px-6 flex items-center justify-between gap-4 sticky top-0 z-30">
         <div className="flex items-center gap-3 min-w-0">
-          <div className="w-7 h-7 rounded-lg bg-[#C69A3B] text-[#111111] font-black text-xs flex items-center justify-center shrink-0">
-            PZ
-          </div>
-          <span className="font-bold text-sm tracking-wide truncate">PRINT ZILLA ADMIN</span>
+          <BrandLogo size="sm" />
+          <span className="hidden sm:inline-flex items-center px-2.5 py-0.5 rounded-full bg-[#FAF6EB] border border-[#DFC067] text-[10px] font-bold uppercase tracking-[0.16em] text-[#8E6919]">
+            Admin Studio
+          </span>
         </div>
 
-        <div className="flex-1 max-w-md hidden sm:block">
+        <div className="flex-1 max-w-md hidden md:block">
           <div className="relative">
-            <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-3 top-2.5" />
+            <Search className="w-3.5 h-3.5 text-[#9E7722] absolute left-3.5 top-2.5" />
             <input
               ref={searchInputRef}
               type="text"
               value={globalSearch}
               onChange={(e) => setGlobalSearch(e.target.value)}
               placeholder="Search orders, STL files, products..."
-              className="w-full h-8 pl-8 pr-14 rounded-lg bg-zinc-800/90 border border-zinc-700 text-xs text-white placeholder:text-zinc-400 focus:outline-none focus:border-[#C69A3B]"
+              className="w-full h-9 pl-9 pr-16 rounded-full bg-[#FAF9F6] border border-[#E6E2D8] text-xs text-[#111111] placeholder:text-zinc-400 focus:outline-none focus:border-[#C69A3B]"
             />
-            <span className="absolute right-2 top-1.5 text-[10px] text-zinc-400 bg-zinc-900 px-1.5 py-0.5 rounded border border-zinc-700">
+            <span className="absolute right-2.5 top-1.5 text-[10px] font-semibold text-zinc-500 bg-white px-1.5 py-0.5 rounded border border-[#E6E2D8]">
               Ctrl K
             </span>
           </div>
         </div>
 
         <div className="flex items-center gap-2.5 shrink-0">
-          <span className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-950/80 border border-emerald-700/60 text-emerald-300 text-[11px] font-semibold">
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-            Cloud Sync Live
-          </span>
           <Link
             to="/shop"
-            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs font-medium text-zinc-100 transition"
+            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl gold-outline-btn text-xs font-bold"
           >
-            Store
-            <ArrowUpRight className="w-3.5 h-3.5" />
+            View Store
+            <ArrowUpRight className="w-3.5 h-3.5 text-[#9E7722]" />
           </Link>
           {isAuthenticated ? (
             <button
               type="button"
               onClick={() => void logout()}
-              className="text-xs text-zinc-300 hover:text-white px-2 py-1 cursor-pointer"
+              className="px-3.5 py-1.5 rounded-xl bg-[#111111] text-[#EAD28B] hover:bg-zinc-900 text-xs font-bold cursor-pointer transition"
             >
               Sign out ({user.name.split(' ')[0]})
             </button>
@@ -645,7 +655,7 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
             <button
               type="button"
               onClick={() => openAuthModal('Sign in as store admin if RBAC is enabled.')}
-              className="text-xs text-[#EAD28B] hover:underline px-2 py-1 cursor-pointer"
+              className="px-4 py-1.5 rounded-xl gold-shimmer-btn text-xs font-extrabold cursor-pointer"
             >
               Admin Sign In
             </button>
@@ -654,54 +664,67 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
       </header>
 
       <div className="flex-1 flex flex-col lg:flex-row min-h-0">
-        {/* Dark Sidebar Navigation */}
-        <aside className="lg:w-60 bg-[#18181B] text-zinc-300 border-b lg:border-b-0 lg:border-r border-zinc-800 p-3 flex lg:flex-col justify-between gap-2 overflow-x-auto">
-          <nav className="flex lg:flex-col gap-1 min-w-max lg:min-w-0">
-            {navItems.map((item) => {
-              const active = tab === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => {
-                    setTab(item.id);
-                    if (item.id !== 'orders') setSelectedOrder(null);
-                  }}
-                  className={`flex items-center justify-between gap-3 px-3 py-2 rounded-lg text-xs font-semibold transition cursor-pointer ${
-                    active
-                      ? 'bg-zinc-800 text-white'
-                      : 'text-zinc-400 hover:bg-zinc-800/60 hover:text-zinc-100'
-                  }`}
-                >
-                  <span className="flex items-center gap-2.5">
-                    {item.icon}
-                    {item.label}
-                  </span>
-                  {typeof item.badge === 'number' && item.badge > 0 && (
-                    <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-zinc-700 text-zinc-100">
-                      {item.badge}
+        {/* Warm Ivory & Gold Storefront Sidebar Navigation */}
+        <aside className="lg:w-64 bg-white text-[#111111] border-b lg:border-b-0 lg:border-r border-[#E6E2D8] p-3.5 flex lg:flex-col justify-between gap-3 overflow-x-auto">
+          <div className="space-y-2 min-w-max lg:min-w-0">
+            <p className="hidden lg:block px-3 pt-1 text-[10px] font-bold uppercase tracking-[0.2em] text-[#9E7722]">
+              Atelier Navigation
+            </p>
+            <nav className="flex lg:flex-col gap-1 min-w-max lg:min-w-0">
+              {navItems.map((item) => {
+                const active = tab === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      setTab(item.id);
+                      if (item.id !== 'orders') setSelectedOrder(null);
+                    }}
+                    className={`flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl text-xs font-bold transition cursor-pointer ${
+                      active
+                        ? 'bg-[#111111] text-[#EAD28B] shadow-sm border border-[#C69A3B]/40'
+                        : 'text-zinc-600 hover:bg-[#FAF9F6] hover:text-[#111111] border border-transparent hover:border-[#E6E2D8]'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2.5">
+                      <span className={active ? 'text-[#EAD28B]' : 'text-[#9E7722]'}>
+                        {item.icon}
+                      </span>
+                      {item.label}
                     </span>
-                  )}
-                </button>
-              );
-            })}
-          </nav>
+                    {typeof item.badge === 'number' && item.badge > 0 && (
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
+                          active
+                            ? 'bg-[#C69A3B] text-[#111111]'
+                            : 'bg-[#FAF6EB] text-[#8E6919] border border-[#E6E2D8]'
+                        }`}
+                      >
+                        {item.badge}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </nav>
+          </div>
 
-          <div className="hidden lg:block pt-4 border-t border-zinc-800 px-2">
-            <div className="flex items-center justify-between text-[11px] text-zinc-400">
-              <span>Print Zilla Studio</span>
-              <span className="w-2 h-2 rounded-full bg-emerald-400" />
+          <div className="hidden lg:block rounded-xl bg-[#FAF9F6] border border-[#E6E2D8] p-3.5">
+            <div className="flex items-center justify-between text-[11px] font-bold text-[#111111]">
+              <span>Print Zilla Atelier</span>
+              <span className="w-2 h-2 rounded-full bg-emerald-500" />
             </div>
-            <p className="text-[10px] text-zinc-500 mt-1">
-              Bambu Lab MakerWorld + Multi-Site Sync
+            <p className="text-[10px] text-zinc-500 mt-1 leading-relaxed">
+              50-Micron Fabrication • Bambu Lab MakerWorld Sync
             </p>
           </div>
         </aside>
 
-        {/* Main Light Workspace */}
-        <main className="flex-1 p-4 sm:p-6 lg:p-8 overflow-y-auto space-y-6">
+        {/* Main Luxury Ivory Workspace */}
+        <main className="flex-1 bg-gradient-to-b from-[#FAF9F6] via-white to-[#FAF9F6] p-4 sm:p-6 lg:p-8 overflow-y-auto space-y-6">
           {errorMsg && (
-            <div className="bg-red-50 border border-red-200 rounded-xl p-4 flex items-center justify-between gap-4">
+            <div className="bg-red-50 border border-red-200 rounded-2xl p-4 flex items-center justify-between gap-4">
               <p className="text-xs text-red-700 font-medium">{errorMsg}</p>
               <button
                 type="button"
@@ -716,14 +739,22 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
           {/* HOME TAB */}
           {tab === 'home' && (
             <div className="max-w-5xl mx-auto space-y-6">
-              <div className="text-center space-y-1 py-2">
-                <h1 className="text-2xl sm:text-3xl font-extrabold text-zinc-900">Hey there!</h1>
-                <p className="text-xs sm:text-sm text-zinc-500">
-                  Manage live 3D print orders, download STL/3MF files, and sync Bambu Lab MakerWorld &amp; external stores.
+              <div className="text-center space-y-2 py-2">
+                <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white border border-[#DFC067] shadow-2xs">
+                  <span className="w-2 h-2 rounded-full gold-metallic-bg" />
+                  <span className="text-[10px] font-bold uppercase tracking-[0.18em] text-[#8E6919]">
+                    Atelier Command Center
+                  </span>
+                </div>
+                <h1 className="text-2xl sm:text-3xl font-extrabold text-[#111111]">
+                  Welcome to Print Zilla Studio
+                </h1>
+                <p className="text-xs sm:text-sm text-zinc-600 max-w-2xl mx-auto">
+                  Manage live 3D print orders, download STL/3MF files, track partner earnings, and sync Bambu Lab MakerWorld designs.
                 </p>
               </div>
 
-              {/* Quick Action Pills matching reference */}
+              {/* Quick Action Pills */}
               <div className="flex flex-wrap items-center justify-center gap-2.5">
                 <button
                   type="button"
@@ -731,82 +762,82 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
                     setOrderFilter('UNFULFILLED');
                     setTab('orders');
                   }}
-                  className="px-3.5 py-2 rounded-full bg-white border border-zinc-200 shadow-2xs text-xs font-semibold text-zinc-800 hover:border-zinc-400 inline-flex items-center gap-2 cursor-pointer"
+                  className="px-4 py-2 rounded-full bg-white border border-[#E6E2D8] hover:border-[#C69A3B] shadow-2xs text-xs font-bold text-[#111111] inline-flex items-center gap-2 cursor-pointer transition"
                 >
                   Fulfill orders
-                  <span className="px-1.5 py-0.5 rounded-full bg-zinc-100 text-[10px] font-bold">
+                  <span className="px-2 py-0.5 rounded-full bg-[#FAF6EB] border border-[#E6E2D8] text-[#8E6919] text-[10px] font-extrabold">
                     {overview?.metrics.unfulfilledOrdersCount ?? 0}
                   </span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setTab('quotes')}
-                  className="px-3.5 py-2 rounded-full bg-white border border-zinc-200 shadow-2xs text-xs font-semibold text-zinc-800 hover:border-zinc-400 inline-flex items-center gap-2 cursor-pointer"
+                  className="px-4 py-2 rounded-full bg-white border border-[#E6E2D8] hover:border-[#C69A3B] shadow-2xs text-xs font-bold text-[#111111] inline-flex items-center gap-2 cursor-pointer transition"
                 >
                   Custom STL Quotes
-                  <span className="px-1.5 py-0.5 rounded-full bg-zinc-100 text-[10px] font-bold">
+                  <span className="px-2 py-0.5 rounded-full bg-[#FAF6EB] border border-[#E6E2D8] text-[#8E6919] text-[10px] font-extrabold">
                     {quotes.length}
                   </span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setTab('sync')}
-                  className="px-3.5 py-2 rounded-full bg-white border border-zinc-200 shadow-2xs text-xs font-semibold text-zinc-800 hover:border-zinc-400 inline-flex items-center gap-2 cursor-pointer"
+                  className="px-4 py-2 rounded-full gold-shimmer-btn shadow-2xs text-xs font-extrabold inline-flex items-center gap-2 cursor-pointer"
                 >
-                  <RefreshCw className="w-3.5 h-3.5 text-emerald-600" />
+                  <RefreshCw className="w-3.5 h-3.5" />
                   Sync Bambu Lab &amp; Sites
                 </button>
                 <button
                   type="button"
                   onClick={exportOrdersCsv}
-                  className="px-3.5 py-2 rounded-full bg-white border border-zinc-200 shadow-2xs text-xs font-semibold text-zinc-800 hover:border-zinc-400 inline-flex items-center gap-1.5 cursor-pointer"
+                  className="px-4 py-2 rounded-full gold-outline-btn shadow-2xs text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
                 >
-                  <Download className="w-3.5 h-3.5" />
+                  <Download className="w-3.5 h-3.5 text-[#9E7722]" />
                   Export Orders CSV
                 </button>
               </div>
 
               {/* 4 KPI Cards */}
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                <div className="bg-white rounded-xl border border-zinc-200 p-4 shadow-2xs">
-                  <p className="text-xs font-medium text-zinc-500">Total Revenue</p>
-                  <p className="text-2xl font-extrabold text-zinc-900 mt-1">
+                <div className="bg-white rounded-2xl border border-[#E6E2D8] p-4 shadow-2xs">
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-[#9E7722]">Total Revenue</p>
+                  <p className="text-2xl font-extrabold text-[#111111] mt-1">
                     {formatINR(overview?.metrics.totalRevenueInr ?? 0)}
                   </p>
-                  <p className="text-[11px] text-zinc-400 mt-1">All non-cancelled orders</p>
+                  <p className="text-[11px] text-zinc-500 mt-1">All non-cancelled orders</p>
                 </div>
-                <div className="bg-white rounded-xl border border-zinc-200 p-4 shadow-2xs">
-                  <p className="text-xs font-medium text-zinc-500">Total Orders</p>
-                  <p className="text-2xl font-extrabold text-zinc-900 mt-1">
+                <div className="bg-white rounded-2xl border border-[#E6E2D8] p-4 shadow-2xs">
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-[#9E7722]">Total Orders</p>
+                  <p className="text-2xl font-extrabold text-[#111111] mt-1">
                     {overview?.metrics.totalOrders ?? 0}
                   </p>
-                  <p className="text-[11px] text-zinc-400 mt-1">
+                  <p className="text-[11px] text-zinc-500 mt-1">
                     {overview?.metrics.unfulfilledOrdersCount ?? 0} waiting to print/ship
                   </p>
                 </div>
-                <div className="bg-white rounded-xl border border-zinc-200 p-4 shadow-2xs">
-                  <p className="text-xs font-medium text-zinc-500">Average Order Value</p>
-                  <p className="text-2xl font-extrabold text-zinc-900 mt-1">
+                <div className="bg-white rounded-2xl border border-[#E6E2D8] p-4 shadow-2xs">
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-[#9E7722]">Average Order Value</p>
+                  <p className="text-2xl font-extrabold text-[#111111] mt-1">
                     {formatINR(overview?.metrics.averageOrderValueInr ?? 0)}
                   </p>
-                  <p className="text-[11px] text-zinc-400 mt-1">Average checkout value</p>
+                  <p className="text-[11px] text-zinc-500 mt-1">Average checkout value</p>
                 </div>
-                <div className="bg-white rounded-xl border border-zinc-200 p-4 shadow-2xs">
-                  <p className="text-xs font-medium text-zinc-500">Synced Store Products</p>
-                  <p className="text-2xl font-extrabold text-zinc-900 mt-1">
+                <div className="bg-white rounded-2xl border border-[#E6E2D8] p-4 shadow-2xs">
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-[#9E7722]">Synced Store Products</p>
+                  <p className="text-2xl font-extrabold text-[#111111] mt-1">
                     {overview?.metrics.activeProductsCount ?? activeProducts.length}
                   </p>
-                  <p className="text-[11px] text-zinc-400 mt-1">
+                  <p className="text-[11px] text-zinc-500 mt-1">
                     {overview?.metrics.syncSourcesCount ?? syncSources.length} connected sources
                   </p>
                 </div>
               </div>
 
               {/* Recent Orders Stream */}
-              <div className="bg-white rounded-xl border border-zinc-200 shadow-2xs overflow-hidden">
-                <div className="px-5 py-4 border-b border-zinc-100 flex items-center justify-between">
+              <div className="bg-white rounded-2xl border border-[#E6E2D8] shadow-2xs overflow-hidden">
+                <div className="px-5 py-4 border-b border-[#EFECE4] bg-[#FAF9F6]/70 flex items-center justify-between">
                   <div>
-                    <h2 className="text-sm font-bold text-zinc-900">Recent Orders</h2>
+                    <h2 className="text-sm font-extrabold text-[#111111]">Recent Orders</h2>
                     <p className="text-xs text-zinc-500">
                       Click any order to inspect items and download STL / 3MF print files
                     </p>
@@ -814,7 +845,7 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
                   <button
                     type="button"
                     onClick={() => setTab('orders')}
-                    className="text-xs font-semibold text-zinc-700 hover:text-zinc-900 cursor-pointer"
+                    className="text-xs font-bold text-[#9E7722] hover:underline cursor-pointer"
                   >
                     View all orders →
                   </button>
@@ -827,20 +858,20 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
                     No customer orders placed yet. Once a customer places an order, it appears here immediately.
                   </div>
                 ) : (
-                  <div className="divide-y divide-zinc-100">
+                  <div className="divide-y divide-[#EFECE4]">
                     {orders.slice(0, 6).map((ord) => (
                       <button
                         key={ord.id}
                         type="button"
                         onClick={() => openOrderDetail(ord)}
-                        className="w-full px-5 py-3.5 flex items-center justify-between gap-4 hover:bg-zinc-50 text-left transition cursor-pointer"
+                        className="w-full px-5 py-3.5 flex items-center justify-between gap-4 hover:bg-[#FAF9F6] text-left transition cursor-pointer"
                       >
                         <div className="flex items-center gap-4 min-w-0">
-                          <span className="text-xs font-bold text-zinc-900 shrink-0">
+                          <span className="text-xs font-bold text-[#111111] shrink-0">
                             {ord.orderNumber}
                           </span>
                           <div className="min-w-0">
-                            <p className="text-xs font-semibold text-zinc-900 truncate">
+                            <p className="text-xs font-semibold text-[#111111] truncate">
                               {ord.customer.name}
                             </p>
                             <p className="text-[11px] text-zinc-500 truncate">
@@ -865,7 +896,7 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
                           >
                             {ord.status.replace(/_/g, ' ')}
                           </span>
-                          <span className="text-xs font-bold text-zinc-900 ml-2">
+                          <span className="text-xs font-bold text-[#111111] ml-2">
                             {formatINR(ord.totalAmountInr)}
                           </span>
                         </div>
@@ -881,7 +912,7 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
           {tab === 'orders' && !selectedOrder && (
             <div className="max-w-6xl mx-auto space-y-5">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <h1 className="text-xl font-extrabold text-zinc-900 flex items-center gap-2">
+                <h1 className="text-xl font-extrabold text-[#111111] flex items-center gap-2">
                   <ShoppingBag className="w-5 h-5" />
                   Orders
                 </h1>
@@ -889,14 +920,14 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
                   <button
                     type="button"
                     onClick={exportOrdersCsv}
-                    className="px-3 py-1.5 rounded-lg bg-white border border-zinc-200 text-xs font-semibold text-zinc-700 hover:bg-zinc-50 cursor-pointer"
+                    className="px-3 py-1.5 rounded-lg bg-white border border-[#E6E2D8] text-xs font-semibold text-zinc-700 hover:bg-[#FAF9F6] cursor-pointer"
                   >
                     Export
                   </button>
                   <button
                     type="button"
                     onClick={() => void loadAll()}
-                    className="px-3 py-1.5 rounded-lg bg-[#18181B] text-white text-xs font-semibold hover:bg-zinc-800 inline-flex items-center gap-1.5 cursor-pointer"
+                    className="px-3 py-1.5 rounded-lg bg-[#111111] text-white text-xs font-semibold hover:bg-zinc-800 inline-flex items-center gap-1.5 cursor-pointer"
                   >
                     <RefreshCw className="w-3.5 h-3.5" />
                     Refresh
@@ -905,14 +936,14 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
               </div>
 
               {/* 5-card Order Summary Strip matching Image 2 */}
-              <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 bg-white rounded-xl border border-zinc-200 p-4">
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 bg-white rounded-xl border border-[#E6E2D8] p-4">
                 <div>
                   <p className="text-[11px] text-zinc-500">Orders</p>
-                  <p className="text-lg font-extrabold text-zinc-900">{orders.length}</p>
+                  <p className="text-lg font-extrabold text-[#111111]">{orders.length}</p>
                 </div>
                 <div>
                   <p className="text-[11px] text-zinc-500">Items ordered</p>
-                  <p className="text-lg font-extrabold text-zinc-900">
+                  <p className="text-lg font-extrabold text-[#111111]">
                     {orders.reduce((s, o) => s + o.itemsCount, 0)}
                   </p>
                 </div>
@@ -930,15 +961,15 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
                 </div>
                 <div>
                   <p className="text-[11px] text-zinc-500">Orders delivered</p>
-                  <p className="text-lg font-extrabold text-zinc-900">
+                  <p className="text-lg font-extrabold text-[#111111]">
                     {overview?.metrics.deliveredOrdersCount ?? 0}
                   </p>
                 </div>
               </div>
 
               {/* Filter Tabs & Search + Table */}
-              <div className="bg-white rounded-xl border border-zinc-200 overflow-hidden shadow-2xs">
-                <div className="px-4 py-3 border-b border-zinc-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="bg-white rounded-xl border border-[#E6E2D8] overflow-hidden shadow-2xs">
+                <div className="px-4 py-3 border-b border-[#EFECE4] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div className="flex flex-wrap gap-1.5">
                     {(
                       [
@@ -955,8 +986,8 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
                         onClick={() => setOrderFilter(key)}
                         className={`px-3 py-1 rounded-lg text-xs font-semibold cursor-pointer ${
                           orderFilter === key
-                            ? 'bg-zinc-900 text-white'
-                            : 'text-zinc-600 hover:bg-zinc-100'
+                            ? 'bg-[#111111] text-[#EAD28B]'
+                            : 'text-zinc-600 hover:bg-[#FAF6EB]'
                         }`}
                       >
                         {label}
@@ -971,7 +1002,7 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
                       value={orderSearch}
                       onChange={(e) => setOrderSearch(e.target.value)}
                       placeholder="Search order #, customer, item..."
-                      className="w-full h-8 pl-8 pr-3 rounded-lg border border-zinc-200 text-xs focus:outline-none focus:border-zinc-400"
+                      className="w-full h-8 pl-8 pr-3 rounded-lg border border-[#E6E2D8] text-xs focus:outline-none focus:border-zinc-400"
                     />
                   </div>
                 </div>
@@ -979,7 +1010,7 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
                 <div className="overflow-x-auto">
                   <table className="w-full text-left border-collapse">
                     <thead>
-                      <tr className="bg-zinc-50 border-b border-zinc-200 text-[11px] font-semibold text-zinc-500">
+                      <tr className="bg-[#FAF9F6] border-b border-[#E6E2D8] text-[11px] font-semibold text-zinc-500">
                         <th className="py-2.5 px-4">Order</th>
                         <th className="py-2.5 px-3">Date</th>
                         <th className="py-2.5 px-3">Customer</th>
@@ -991,7 +1022,7 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
                         <th className="py-2.5 px-4">Delivery</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-zinc-100 text-xs">
+                    <tbody className="divide-y divide-[#EFECE4] text-xs">
                       {filteredOrders.length === 0 ? (
                         <tr>
                           <td colSpan={9} className="py-10 text-center text-zinc-500">
@@ -1007,9 +1038,9 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
                             <tr
                               key={o.id}
                               onClick={() => openOrderDetail(o)}
-                              className="hover:bg-zinc-50/90 cursor-pointer transition"
+                              className="hover:bg-[#FAF9F6] cursor-pointer transition"
                             >
-                              <td className="py-3 px-4 font-bold text-zinc-900">
+                              <td className="py-3 px-4 font-bold text-[#111111]">
                                 {o.orderNumber}
                               </td>
                               <td className="py-3 px-3 text-zinc-500 whitespace-nowrap">
@@ -1018,7 +1049,7 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
                               <td className="py-3 px-3 font-medium text-zinc-800">
                                 {o.customer.name}
                               </td>
-                              <td className="py-3 px-3 font-bold text-zinc-900">
+                              <td className="py-3 px-3 font-bold text-[#111111]">
                                 {formatINR(o.totalAmountInr)}
                               </td>
                               <td className="py-3 px-3 whitespace-nowrap">
@@ -1076,13 +1107,13 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
                   <button
                     type="button"
                     onClick={() => setSelectedOrder(null)}
-                    className="p-2 rounded-lg bg-white border border-zinc-200 hover:bg-zinc-50 cursor-pointer"
+                    className="p-2 rounded-lg bg-white border border-[#E6E2D8] hover:bg-[#FAF9F6] cursor-pointer"
                   >
                     <ArrowLeft className="w-4 h-4" />
                   </button>
                   <div>
                     <div className="flex items-center gap-2">
-                      <h1 className="text-xl font-extrabold text-zinc-900">
+                      <h1 className="text-xl font-extrabold text-[#111111]">
                         {selectedOrder.orderNumber}
                       </h1>
                       <span
@@ -1110,15 +1141,15 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
                 {/* Ordered Items & Printable STL/3MF Files */}
                 <div className="lg:col-span-8 space-y-4">
-                  <div className="bg-white rounded-xl border border-zinc-200 overflow-hidden shadow-2xs">
-                    <div className="px-5 py-3.5 border-b border-zinc-100 flex items-center justify-between">
-                      <h2 className="text-sm font-bold text-zinc-900 flex items-center gap-2">
+                  <div className="bg-white rounded-xl border border-[#E6E2D8] overflow-hidden shadow-2xs">
+                    <div className="px-5 py-3.5 border-b border-[#EFECE4] flex items-center justify-between">
+                      <h2 className="text-sm font-bold text-[#111111] flex items-center gap-2">
                         <Printer className="w-4 h-4 text-[#9E7722]" />
                         Ordered 3D Prints &amp; Printable Files ({selectedOrder.items.length})
                       </h2>
                     </div>
 
-                    <div className="divide-y divide-zinc-100">
+                    <div className="divide-y divide-[#EFECE4]">
                       {selectedOrder.items.map((item) => (
                         <div key={item.id} className="p-5 space-y-3">
                           <div className="flex items-start gap-4">
@@ -1133,12 +1164,12 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
                                 e.currentTarget.dataset.fallbackApplied = '1';
                                 e.currentTarget.src = '/images/hero-showcase.jpg';
                               }}
-                              className="w-16 h-16 rounded-lg object-cover border border-zinc-200 bg-zinc-50 shrink-0"
+                              className="w-16 h-16 rounded-lg object-cover border border-[#E6E2D8] bg-[#FAF9F6] shrink-0"
                             />
                             <div className="flex-1 min-w-0">
                               <div className="flex items-start justify-between gap-2">
                                 <div>
-                                  <h3 className="text-sm font-bold text-zinc-900">{item.name}</h3>
+                                  <h3 className="text-sm font-bold text-[#111111]">{item.name}</h3>
                                   <p className="text-xs text-zinc-500 mt-0.5">
                                     Size: <strong>{item.size}</strong> • Color:{' '}
                                     <strong>{item.color}</strong> • Material:{' '}
@@ -1151,10 +1182,10 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
                                   )}
                                 </div>
                                 <div className="text-right shrink-0 space-y-1.5">
-                                  <p className="text-xs font-bold text-zinc-900">
+                                  <p className="text-xs font-bold text-[#111111]">
                                     {formatINR(item.unitPriceInr)} × {item.quantity}
                                   </p>
-                                  <p className="text-xs font-extrabold text-zinc-900 mt-0.5">
+                                  <p className="text-xs font-extrabold text-[#111111] mt-0.5">
                                     {formatINR(item.unitPriceInr * item.quantity)}
                                   </p>
                                   <div className="flex items-center justify-end gap-1">
@@ -1170,7 +1201,7 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
                                         }))
                                       }
                                       aria-label={`Unit price for ${item.name}`}
-                                      className="w-20 h-7 px-2 rounded border border-zinc-200 text-xs text-right font-semibold"
+                                      className="w-20 h-7 px-2 rounded border border-[#E6E2D8] text-xs text-right font-semibold"
                                     />
                                   </div>
                                 </div>
@@ -1187,7 +1218,7 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
                                     }))
                                   }
                                   placeholder="Edit item note / custom print instructions..."
-                                  className="w-full h-8 px-2.5 rounded border border-zinc-200 text-xs text-zinc-700"
+                                  className="w-full h-8 px-2.5 rounded border border-[#E6E2D8] text-xs text-zinc-700"
                                 />
                               </div>
 
@@ -1220,7 +1251,7 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
                                     type="button"
                                     disabled={busyKey === `dl-${item.id}`}
                                     onClick={() => void handleDownloadOrderStl(item)}
-                                    className="px-3.5 py-2 rounded-lg bg-[#18181B] text-[#EAD28B] text-xs font-bold hover:bg-zinc-800 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                                    className="px-3.5 py-2 rounded-lg bg-[#111111] text-[#EAD28B] text-xs font-bold hover:bg-zinc-800 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                                   >
                                     <Download className="w-3.5 h-3.5" />
                                     {busyKey === `dl-${item.id}`
@@ -1246,7 +1277,7 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
                                 )}
 
                                 {item.productId && (
-                                  <label className="px-3 py-2 rounded-lg bg-white border border-zinc-200 text-xs font-semibold text-zinc-700 hover:bg-zinc-50 inline-flex items-center gap-1.5 cursor-pointer">
+                                  <label className="px-3 py-2 rounded-lg bg-white border border-[#E6E2D8] text-xs font-semibold text-zinc-700 hover:bg-[#FAF9F6] inline-flex items-center gap-1.5 cursor-pointer">
                                     <Upload className="w-3.5 h-3.5" />
                                     {busyKey === `upload-${item.productId}`
                                       ? 'Uploading...'
@@ -1277,9 +1308,9 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
                   {/* Fulfillment, Pricing & Printer Queue Status Update */}
                   <form
                     onSubmit={handleUpdateOrder}
-                    className="bg-white rounded-xl border border-zinc-200 p-5 space-y-4 shadow-2xs"
+                    className="bg-white rounded-xl border border-[#E6E2D8] p-5 space-y-4 shadow-2xs"
                   >
-                    <h2 className="text-sm font-bold text-zinc-900">
+                    <h2 className="text-sm font-bold text-[#111111]">
                       Edit &amp; Update Order, Pricing &amp; Shipping Status
                     </h2>
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -1290,7 +1321,7 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
                         <select
                           value={nextStatus}
                           onChange={(e) => setNextStatus(e.target.value)}
-                          className="w-full h-9 px-2.5 rounded-lg border border-zinc-200 text-xs bg-white"
+                          className="w-full h-9 px-2.5 rounded-lg border border-[#E6E2D8] text-xs bg-white"
                         >
                           <option value="ORDER_PLACED">Order Placed</option>
                           <option value="PRINTING">3D Printing in Progress</option>
@@ -1311,7 +1342,7 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
                               e.target.value as 'PENDING' | 'PAID' | 'FAILED' | 'REFUNDED'
                             )
                           }
-                          className="w-full h-9 px-2.5 rounded-lg border border-zinc-200 text-xs bg-white"
+                          className="w-full h-9 px-2.5 rounded-lg border border-[#E6E2D8] text-xs bg-white"
                         >
                           <option value="PENDING">Pending</option>
                           <option value="PAID">Paid</option>
@@ -1328,7 +1359,7 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
                           min={0}
                           value={editOrderDiscount}
                           onChange={(e) => setEditOrderDiscount(e.target.value)}
-                          className="w-full h-9 px-3 rounded-lg border border-zinc-200 text-xs"
+                          className="w-full h-9 px-3 rounded-lg border border-[#E6E2D8] text-xs"
                         />
                       </div>
                       <div>
@@ -1340,7 +1371,7 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
                           min={0}
                           value={editOrderDeliveryFee}
                           onChange={(e) => setEditOrderDeliveryFee(e.target.value)}
-                          className="w-full h-9 px-3 rounded-lg border border-zinc-200 text-xs"
+                          className="w-full h-9 px-3 rounded-lg border border-[#E6E2D8] text-xs"
                         />
                       </div>
                       <div>
@@ -1352,7 +1383,7 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
                           value={courierName}
                           onChange={(e) => setCourierName(e.target.value)}
                           placeholder="Delhivery / BlueDart"
-                          className="w-full h-9 px-3 rounded-lg border border-zinc-200 text-xs"
+                          className="w-full h-9 px-3 rounded-lg border border-[#E6E2D8] text-xs"
                         />
                       </div>
                       <div>
@@ -1364,7 +1395,7 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
                           value={trackingNumber}
                           onChange={(e) => setTrackingNumber(e.target.value)}
                           placeholder="AWB / Tracking ID"
-                          className="w-full h-9 px-3 rounded-lg border border-zinc-200 text-xs"
+                          className="w-full h-9 px-3 rounded-lg border border-[#E6E2D8] text-xs"
                         />
                       </div>
                     </div>
@@ -1377,13 +1408,13 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
                         value={statusNote}
                         onChange={(e) => setStatusNote(e.target.value)}
                         placeholder="Sent STL to Bambu Lab P1S printer..."
-                        className="w-full h-9 px-3 rounded-lg border border-zinc-200 text-xs"
+                        className="w-full h-9 px-3 rounded-lg border border-[#E6E2D8] text-xs"
                       />
                     </div>
                     <button
                       type="submit"
                       disabled={busyKey === `order-${selectedOrder.id}`}
-                      className="px-4 py-2 rounded-lg bg-[#18181B] text-white text-xs font-bold hover:bg-zinc-800 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                      className="px-4 py-2 rounded-lg bg-[#111111] text-white text-xs font-bold hover:bg-zinc-800 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                     >
                       <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
                       Save Order Updates &amp; Notify Customer
@@ -1393,11 +1424,11 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
 
                 {/* Customer & Shipping Sidebar */}
                 <div className="lg:col-span-4 space-y-4">
-                  <div className="bg-white rounded-xl border border-zinc-200 p-5 space-y-2 shadow-2xs">
+                  <div className="bg-white rounded-xl border border-[#E6E2D8] p-5 space-y-2 shadow-2xs">
                     <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-500">
                       Customer
                     </h3>
-                    <p className="text-sm font-bold text-zinc-900">
+                    <p className="text-sm font-bold text-[#111111]">
                       {selectedOrder.customer.name}
                     </p>
                     {selectedOrder.customer.phone && (
@@ -1408,11 +1439,11 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
                     )}
                   </div>
 
-                  <div className="bg-white rounded-xl border border-zinc-200 p-5 space-y-1.5 shadow-2xs text-xs text-zinc-600">
+                  <div className="bg-white rounded-xl border border-[#E6E2D8] p-5 space-y-1.5 shadow-2xs text-xs text-zinc-600">
                     <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-500 mb-2">
                       Shipping Address
                     </h3>
-                    <p className="font-semibold text-zinc-900">
+                    <p className="font-semibold text-[#111111]">
                       {selectedOrder.shippingAddress.fullName}
                     </p>
                     <p>{selectedOrder.shippingAddress.street}</p>
@@ -1428,7 +1459,7 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
                     </p>
                   </div>
 
-                  <div className="bg-white rounded-xl border border-zinc-200 p-5 space-y-2 shadow-2xs text-xs">
+                  <div className="bg-white rounded-xl border border-[#E6E2D8] p-5 space-y-2 shadow-2xs text-xs">
                     <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-500">
                       Payment Summary
                     </h3>
@@ -1448,7 +1479,7 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
                           : formatINR(selectedOrder.deliveryFeeInr)}
                       </span>
                     </div>
-                    <div className="pt-2 border-t border-zinc-100 flex justify-between font-extrabold text-zinc-900 text-sm">
+                    <div className="pt-2 border-t border-[#EFECE4] flex justify-between font-extrabold text-[#111111] text-sm">
                       <span>Total</span>
                       <span>{formatINR(selectedOrder.totalAmountInr)}</span>
                     </div>
@@ -1463,7 +1494,7 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
             <div className="max-w-6xl mx-auto space-y-4">
               <div className="flex items-center justify-between">
                 <div>
-                  <h1 className="text-xl font-extrabold text-zinc-900">
+                  <h1 className="text-xl font-extrabold text-[#111111]">
                     Custom STL / 3MF Print Orders
                   </h1>
                   <p className="text-xs text-zinc-500">
@@ -1472,11 +1503,11 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
                 </div>
               </div>
 
-              <div className="bg-white rounded-xl border border-zinc-200 overflow-hidden shadow-2xs">
+              <div className="bg-white rounded-xl border border-[#E6E2D8] overflow-hidden shadow-2xs">
                 <div className="overflow-x-auto">
                   <table className="w-full text-left border-collapse text-xs">
                     <thead>
-                      <tr className="bg-zinc-50 border-b border-zinc-200 text-[11px] text-zinc-500">
+                      <tr className="bg-[#FAF9F6] border-b border-[#E6E2D8] text-[11px] text-zinc-500">
                         <th className="py-2.5 px-4">Quote #</th>
                         <th className="py-2.5 px-3">Customer</th>
                         <th className="py-2.5 px-3">3D File</th>
@@ -1486,7 +1517,7 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
                         <th className="py-2.5 px-4">Download</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-zinc-100">
+                    <tbody className="divide-y divide-[#EFECE4]">
                       {quotes.length === 0 ? (
                         <tr>
                           <td colSpan={7} className="py-10 text-center text-zinc-500">
@@ -1495,8 +1526,8 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
                         </tr>
                       ) : (
                         quotes.map((q) => (
-                          <tr key={q.id} className="hover:bg-zinc-50">
-                            <td className="py-3 px-4 font-bold text-zinc-900">{q.quoteNumber}</td>
+                          <tr key={q.id} className="hover:bg-[#FAF9F6]">
+                            <td className="py-3 px-4 font-bold text-[#111111]">{q.quoteNumber}</td>
                             <td className="py-3 px-3">
                               <p className="font-semibold">{q.customerName}</p>
                               <p className="text-[11px] text-zinc-500">{q.customerPhone ?? ''}</p>
@@ -1519,7 +1550,7 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
                                       void loadAll();
                                     });
                                 }}
-                                className="h-8 px-2 rounded border border-zinc-200 bg-white text-xs"
+                                className="h-8 px-2 rounded border border-[#E6E2D8] bg-white text-xs"
                               >
                                 <option value="SUBMITTED">SUBMITTED</option>
                                 <option value="QUOTED">QUOTED</option>
@@ -1535,7 +1566,7 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
                                   onClick={() =>
                                     void downloadAdminFile(q.downloadPath!, q.fileName)
                                   }
-                                  className="px-3 py-1.5 rounded-lg bg-[#18181B] text-[#EAD28B] font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                                  className="px-3 py-1.5 rounded-lg bg-[#111111] text-[#EAD28B] font-bold inline-flex items-center gap-1.5 cursor-pointer"
                                 >
                                   <Download className="w-3.5 h-3.5" />
                                   Download STL
@@ -1559,7 +1590,7 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
             <div className="max-w-6xl mx-auto space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
-                  <h1 className="text-xl font-extrabold text-zinc-900">
+                  <h1 className="text-xl font-extrabold text-[#111111]">
                     Synced Products &amp; STL Files
                   </h1>
                   <p className="text-xs text-zinc-500">
@@ -1574,7 +1605,7 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
                       value={productSearch}
                       onChange={(e) => setProductSearch(e.target.value)}
                       placeholder="Filter synced products..."
-                      className="h-8.5 pl-8 pr-3 rounded-lg bg-white border border-zinc-200 text-xs w-52 sm:w-64"
+                      className="h-8.5 pl-8 pr-3 rounded-lg bg-white border border-[#E6E2D8] text-xs w-52 sm:w-64"
                     />
                   </div>
                   <button
@@ -1582,8 +1613,8 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
                     onClick={() => setProductTab('active')}
                     className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer ${
                       productTab === 'active'
-                        ? 'bg-[#18181B] text-[#EAD28B]'
-                        : 'bg-white border border-zinc-200 text-zinc-600'
+                        ? 'bg-[#111111] text-[#EAD28B]'
+                        : 'bg-white border border-[#E6E2D8] text-zinc-600'
                     }`}
                   >
                     Live ({activeProducts.length})
@@ -1593,8 +1624,8 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
                     onClick={() => setProductTab('removed')}
                     className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer ${
                       productTab === 'removed'
-                        ? 'bg-[#18181B] text-[#EAD28B]'
-                        : 'bg-white border border-zinc-200 text-zinc-600'
+                        ? 'bg-[#111111] text-[#EAD28B]'
+                        : 'bg-white border border-[#E6E2D8] text-zinc-600'
                     }`}
                   >
                     Archived ({removedProducts.length})
@@ -1602,7 +1633,7 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
                 </div>
               </div>
 
-              <div className="bg-white rounded-xl border border-zinc-200 divide-y divide-zinc-100 shadow-2xs overflow-hidden">
+              <div className="bg-white rounded-xl border border-[#E6E2D8] divide-y divide-[#EFECE4] shadow-2xs overflow-hidden">
                 {productsLoading && products.length === 0 ? (
                   <div className="p-8 text-center text-xs text-zinc-500 flex items-center justify-center gap-2">
                     <RefreshCw className="w-4 h-4 animate-spin text-[#9E7722]" />
@@ -1614,7 +1645,7 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
                     <button
                       type="button"
                       onClick={() => void loadAll()}
-                      className="px-4 py-1.5 rounded-lg bg-[#18181B] text-[#EAD28B] text-xs font-bold cursor-pointer"
+                      className="px-4 py-1.5 rounded-lg bg-[#111111] text-[#EAD28B] text-xs font-bold cursor-pointer"
                     >
                       Retry Loading Products
                     </button>
@@ -1651,13 +1682,13 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
                               imgEl.src = '/images/hero-showcase.jpg';
                             }
                           }}
-                          className="w-14 h-14 rounded-lg object-cover border border-zinc-200 bg-zinc-50 shrink-0"
+                          className="w-14 h-14 rounded-lg object-cover border border-[#E6E2D8] bg-[#FAF9F6] shrink-0"
                         />
                         <div className="min-w-0 space-y-1">
                           <div className="flex flex-wrap items-center gap-2">
                             <Link
                               to={`/product/${item.slug}`}
-                              className="text-sm font-bold text-zinc-900 hover:text-[#9E7722] truncate"
+                              className="text-sm font-bold text-[#111111] hover:text-[#9E7722] truncate"
                             >
                               {item.name}
                             </Link>
@@ -1712,7 +1743,7 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
                           type="button"
                           disabled={busyKey === `edit-open-${item.id}`}
                           onClick={() => void openProductEditor(item)}
-                          className="px-3 py-1.5 rounded-lg bg-[#18181B] text-[#EAD28B] text-xs font-bold hover:bg-zinc-800 inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                          className="px-3 py-1.5 rounded-lg bg-[#111111] text-[#EAD28B] text-xs font-bold hover:bg-zinc-800 inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
                         >
                           <Pencil className="w-3.5 h-3.5" />
                           Edit Price / Stock
@@ -1731,7 +1762,7 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
                           {available ? 'Mark Unavailable' : 'Mark Available'}
                         </button>
 
-                        <label className="px-3 py-1.5 rounded-lg bg-zinc-50 border border-zinc-200 text-xs font-semibold text-zinc-700 hover:bg-zinc-100 inline-flex items-center gap-1.5 cursor-pointer">
+                        <label className="px-3 py-1.5 rounded-lg bg-[#FAF9F6] border border-[#E6E2D8] text-xs font-semibold text-zinc-700 hover:bg-[#FAF6EB] inline-flex items-center gap-1.5 cursor-pointer">
                           <Upload className="w-3.5 h-3.5" />
                           {busyKey === `upload-${item.id}`
                             ? 'Uploading...'
@@ -1754,7 +1785,7 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
                             href={item.makerworldUrl}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="px-3 py-1.5 rounded-lg border border-zinc-200 text-xs font-semibold text-zinc-700 hover:bg-zinc-50 inline-flex items-center gap-1"
+                            className="px-3 py-1.5 rounded-lg border border-[#E6E2D8] text-xs font-semibold text-zinc-700 hover:bg-[#FAF9F6] inline-flex items-center gap-1"
                           >
                             Source
                             <ExternalLink className="w-3 h-3" />
@@ -1800,10 +1831,10 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
               {/* Product Edit Modal */}
               {editingProduct && (
                 <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4 overflow-y-auto">
-                  <div className="bg-white rounded-2xl border border-zinc-200 w-full max-w-2xl max-h-[90vh] overflow-y-auto shadow-2xl">
-                    <div className="px-6 py-4 border-b border-zinc-100 flex items-center justify-between sticky top-0 bg-white z-10">
+                  <div className="bg-white rounded-2xl border border-[#E6E2D8] w-full max-w-2xl max-h-[90vh] overflow-y-auto shadow-2xl">
+                    <div className="px-6 py-4 border-b border-[#EFECE4] flex items-center justify-between sticky top-0 bg-white z-10">
                       <div>
-                        <h2 className="text-base font-extrabold text-zinc-900">
+                        <h2 className="text-base font-extrabold text-[#111111]">
                           Edit Product Pricing, Discount &amp; Availability
                         </h2>
                         <p className="text-xs text-zinc-500">{editingProduct.categoryName}</p>
@@ -1812,7 +1843,7 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
                         type="button"
                         onClick={() => setEditingProduct(null)}
                         aria-label="Close modal"
-                        className="p-1.5 rounded-lg hover:bg-zinc-100 cursor-pointer"
+                        className="p-1.5 rounded-lg hover:bg-[#FAF6EB] cursor-pointer"
                       >
                         <X className="w-4 h-4" />
                       </button>
@@ -1827,7 +1858,7 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
                           type="text"
                           value={editProductName}
                           onChange={(e) => setEditProductName(e.target.value)}
-                          className="w-full h-9 px-3 rounded-lg border border-zinc-200 text-sm"
+                          className="w-full h-9 px-3 rounded-lg border border-[#E6E2D8] text-sm"
                         />
                       </div>
 
@@ -1853,7 +1884,7 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
                                 );
                               }
                             }}
-                            className="w-full h-9 px-3 rounded-lg border border-zinc-200 text-sm font-bold"
+                            className="w-full h-9 px-3 rounded-lg border border-[#E6E2D8] text-sm font-bold"
                           />
                         </div>
                         <div>
@@ -1878,7 +1909,7 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
                                 );
                               }
                             }}
-                            className="w-full h-9 px-3 rounded-lg border border-zinc-200 text-sm"
+                            className="w-full h-9 px-3 rounded-lg border border-[#E6E2D8] text-sm"
                           />
                         </div>
                         <div>
@@ -1898,7 +1929,7 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
                                 setEditProductDiscount(String(Math.round(((mNum - pNum) / mNum) * 100)));
                               }
                             }}
-                            className="w-full h-9 px-3 rounded-lg border border-zinc-200 text-sm"
+                            className="w-full h-9 px-3 rounded-lg border border-[#E6E2D8] text-sm"
                           />
                         </div>
                         <div>
@@ -1911,12 +1942,12 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
                             max={5000}
                             value={editProductWeight}
                             onChange={(e) => setEditProductWeight(e.target.value)}
-                            className="w-full h-9 px-3 rounded-lg border border-zinc-200 text-sm"
+                            className="w-full h-9 px-3 rounded-lg border border-[#E6E2D8] text-sm"
                           />
                         </div>
                       </div>
 
-                      <div className="flex flex-wrap items-center justify-between gap-3 bg-zinc-50 border border-zinc-200 rounded-xl p-3.5">
+                      <div className="flex flex-wrap items-center justify-between gap-3 bg-[#FAF9F6] border border-[#E6E2D8] rounded-xl p-3.5">
                         <label className="inline-flex items-center gap-2 text-xs font-bold text-zinc-800 cursor-pointer">
                           <input
                             type="checkbox"
@@ -1930,7 +1961,7 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
                           type="button"
                           disabled={busyKey === `save-prod-${editingProduct.id}`}
                           onClick={(e) => void handleSaveProductEdit(e, true)}
-                          className="px-3 py-1.5 rounded-lg border border-zinc-300 bg-white text-xs font-semibold text-zinc-700 hover:bg-zinc-100 cursor-pointer"
+                          className="px-3 py-1.5 rounded-lg border border-zinc-300 bg-white text-xs font-semibold text-zinc-700 hover:bg-[#FAF6EB] cursor-pointer"
                         >
                           Reset to Auto ₹5/gm
                         </button>
@@ -1941,13 +1972,13 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
                           <p className="text-xs font-bold text-zinc-800">
                             Weight / 3D Size Variant Prices &amp; Availability
                           </p>
-                          <div className="border border-zinc-200 rounded-xl divide-y divide-zinc-100">
+                          <div className="border border-[#E6E2D8] rounded-xl divide-y divide-[#EFECE4]">
                             {editProductVariants.map((variant, idx) => (
                               <div
                                 key={variant.sizeLabel}
                                 className="px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs"
                               >
-                                <span className="font-bold text-zinc-900 min-w-[70px]">
+                                <span className="font-bold text-[#111111] min-w-[70px]">
                                   {variant.sizeLabel}
                                 </span>
                                 <div className="flex items-center gap-3">
@@ -1965,7 +1996,7 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
                                           )
                                         );
                                       }}
-                                      className="w-24 h-8 px-2 rounded border border-zinc-200 font-semibold"
+                                      className="w-24 h-8 px-2 rounded border border-[#E6E2D8] font-semibold"
                                     />
                                   </div>
                                   <label className="inline-flex items-center gap-1.5 cursor-pointer">
@@ -1993,7 +2024,7 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
                         </div>
                       )}
 
-                      <div className="border border-zinc-200 rounded-xl p-3.5 space-y-2">
+                      <div className="border border-[#E6E2D8] rounded-xl p-3.5 space-y-2">
                         <div className="flex items-center justify-between">
                           <span className="text-xs font-bold text-zinc-800 inline-flex items-center gap-1.5">
                             <Star className="w-3.5 h-3.5 fill-[#C69A3B] text-[#C69A3B]" />
@@ -2008,7 +2039,7 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
                             {editingProduct.reviews.map((rev) => (
                               <div
                                 key={rev.id}
-                                className="flex items-start justify-between gap-2 text-[11px] bg-zinc-50 rounded-lg p-2"
+                                className="flex items-start justify-between gap-2 text-[11px] bg-[#FAF9F6] rounded-lg p-2"
                               >
                                 <div className="min-w-0">
                                   <p className="font-bold text-zinc-800">
@@ -2030,18 +2061,18 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
                         )}
                       </div>
 
-                      <div className="flex items-center justify-end gap-2 pt-2 border-t border-zinc-100">
+                      <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#EFECE4]">
                         <button
                           type="button"
                           onClick={() => setEditingProduct(null)}
-                          className="px-4 py-2 rounded-lg border border-zinc-200 text-xs font-bold text-zinc-700 hover:bg-zinc-50 cursor-pointer"
+                          className="px-4 py-2 rounded-lg border border-[#E6E2D8] text-xs font-bold text-zinc-700 hover:bg-[#FAF9F6] cursor-pointer"
                         >
                           Cancel
                         </button>
                         <button
                           type="submit"
                           disabled={busyKey === `save-prod-${editingProduct.id}`}
-                          className="px-5 py-2 rounded-lg bg-[#18181B] text-[#EAD28B] text-xs font-bold hover:bg-zinc-800 cursor-pointer disabled:opacity-50"
+                          className="px-5 py-2 rounded-lg bg-[#111111] text-[#EAD28B] text-xs font-bold hover:bg-zinc-800 cursor-pointer disabled:opacity-50"
                         >
                           Save Product Changes
                         </button>
@@ -2056,12 +2087,12 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
           {/* CUSTOMERS TAB */}
           {tab === 'customers' && (
             <div className="max-w-6xl mx-auto space-y-4">
-              <h1 className="text-xl font-extrabold text-zinc-900">Customers ({customers.length})</h1>
-              <div className="bg-white rounded-xl border border-zinc-200 overflow-hidden shadow-2xs">
+              <h1 className="text-xl font-extrabold text-[#111111]">Customers ({customers.length})</h1>
+              <div className="bg-white rounded-xl border border-[#E6E2D8] overflow-hidden shadow-2xs">
                 <div className="overflow-x-auto">
                   <table className="w-full text-left border-collapse text-xs">
                     <thead>
-                      <tr className="bg-zinc-50 border-b border-zinc-200 text-[11px] text-zinc-500">
+                      <tr className="bg-[#FAF9F6] border-b border-[#E6E2D8] text-[11px] text-zinc-500">
                         <th className="py-2.5 px-4">Customer</th>
                         <th className="py-2.5 px-3">Phone</th>
                         <th className="py-2.5 px-3">Email</th>
@@ -2070,10 +2101,10 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
                         <th className="py-2.5 px-4">Amount Spent</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-zinc-100">
+                    <tbody className="divide-y divide-[#EFECE4]">
                       {customers.map((c) => (
-                        <tr key={c.id} className="hover:bg-zinc-50">
-                          <td className="py-3 px-4 font-bold text-zinc-900">{c.fullName}</td>
+                        <tr key={c.id} className="hover:bg-[#FAF9F6]">
+                          <td className="py-3 px-4 font-bold text-[#111111]">{c.fullName}</td>
                           <td className="py-3 px-3 text-zinc-600">{c.phone ?? '—'}</td>
                           <td className="py-3 px-3 text-zinc-600">{c.email ?? '—'}</td>
                           <td className="py-3 px-3">{c.tier}</td>
@@ -2093,7 +2124,7 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
             <div className="max-w-6xl mx-auto space-y-6">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
-                  <h1 className="text-xl font-extrabold text-zinc-900">
+                  <h1 className="text-xl font-extrabold text-[#111111]">
                     Bambu Lab MakerWorld Store Sync
                   </h1>
                   <p className="text-xs text-zinc-500 mt-0.5">
@@ -2124,7 +2155,7 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
                       })
                       .finally(() => setBusyKey(null));
                   }}
-                  className="px-4 h-9 rounded-lg bg-[#C69A3B] text-[#111111] text-xs font-extrabold hover:opacity-90 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shrink-0"
+                  className="px-4 h-9 rounded-lg gold-shimmer-btn text-xs font-extrabold hover:opacity-90 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shrink-0"
                 >
                   <RefreshCw
                     className={`w-3.5 h-3.5 ${
@@ -2142,13 +2173,13 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
                 {syncSources.map((src) => (
                   <div
                     key={src.id}
-                    className="bg-white rounded-xl border border-zinc-200 p-5 space-y-3 shadow-2xs"
+                    className="bg-white rounded-xl border border-[#E6E2D8] p-5 space-y-3 shadow-2xs"
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div>
                         <div className="flex items-center gap-2">
                           <Box className="w-4 h-4 text-[#9E7722]" />
-                          <h2 className="text-sm font-bold text-zinc-900">{src.name}</h2>
+                          <h2 className="text-sm font-bold text-[#111111]">{src.name}</h2>
                         </div>
                         <p className="text-[11px] text-zinc-500 mt-1">{src.configHint}</p>
                       </div>
@@ -2171,13 +2202,13 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
                           setSyncQueryBySource((prev) => ({ ...prev, [src.id]: e.target.value }))
                         }
                         placeholder="Keyword (e.g., vase, lamp, dragon)"
-                        className="flex-1 h-9 px-3 rounded-lg border border-zinc-200 text-xs"
+                        className="flex-1 h-9 px-3 rounded-lg border border-[#E6E2D8] text-xs"
                       />
                       <button
                         type="button"
                         disabled={busyKey === `sync-${src.id}`}
                         onClick={() => void handleRunSync(src)}
-                        className="px-3.5 h-9 rounded-lg bg-[#18181B] text-[#EAD28B] text-xs font-bold hover:bg-zinc-800 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                        className="px-3.5 h-9 rounded-lg bg-[#111111] text-[#EAD28B] text-xs font-bold hover:bg-zinc-800 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                       >
                         <RefreshCw
                           className={`w-3.5 h-3.5 ${
@@ -2190,7 +2221,7 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
                         <button
                           type="button"
                           onClick={() => void adminService.removeSyncSource(src.id).then(loadAll)}
-                          className="p-2 rounded-lg border border-zinc-200 text-zinc-500 hover:text-red-600 cursor-pointer"
+                          className="p-2 rounded-lg border border-[#E6E2D8] text-zinc-500 hover:text-red-600 cursor-pointer"
                           title="Remove source"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
@@ -2210,9 +2241,9 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
               {/* Connect More Websites Form */}
               <form
                 onSubmit={handleAddWebsiteSource}
-                className="bg-white rounded-xl border border-zinc-200 p-5 space-y-3 shadow-2xs"
+                className="bg-white rounded-xl border border-[#E6E2D8] p-5 space-y-3 shadow-2xs"
               >
-                <h2 className="text-sm font-bold text-zinc-900 flex items-center gap-2">
+                <h2 className="text-sm font-bold text-[#111111] flex items-center gap-2">
                   <Plus className="w-4 h-4 text-[#9E7722]" />
                   Connect Another 3D Print Website (JSON Catalog Feed)
                 </h2>
@@ -2223,7 +2254,7 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
                     value={newSiteName}
                     onChange={(e) => setNewSiteName(e.target.value)}
                     placeholder="Website name (e.g. Printables Feed)"
-                    className="h-9 px-3 rounded-lg border border-zinc-200 text-xs"
+                    className="h-9 px-3 rounded-lg border border-[#E6E2D8] text-xs"
                   />
                   <input
                     type="url"
@@ -2231,7 +2262,7 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
                     value={newSiteUrl}
                     onChange={(e) => setNewSiteUrl(e.target.value)}
                     placeholder="https://example.com/api/models.json"
-                    className="h-9 px-3 rounded-lg border border-zinc-200 text-xs"
+                    className="h-9 px-3 rounded-lg border border-[#E6E2D8] text-xs"
                   />
                   <div className="flex gap-2">
                     <input
@@ -2239,12 +2270,12 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
                       value={newSiteQuery}
                       onChange={(e) => setNewSiteQuery(e.target.value)}
                       placeholder="Default search keyword"
-                      className="flex-1 h-9 px-3 rounded-lg border border-zinc-200 text-xs"
+                      className="flex-1 h-9 px-3 rounded-lg border border-[#E6E2D8] text-xs"
                     />
                     <button
                       type="submit"
                       disabled={busyKey === 'add-source'}
-                      className="px-4 h-9 rounded-lg bg-[#18181B] text-white text-xs font-bold hover:bg-zinc-800 cursor-pointer"
+                      className="px-4 h-9 rounded-lg bg-[#111111] text-white text-xs font-bold hover:bg-zinc-800 cursor-pointer"
                     >
                       Add Site
                     </button>
@@ -2253,15 +2284,15 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
               </form>
 
               {/* Sync History Table */}
-              <div className="bg-white rounded-xl border border-zinc-200 overflow-hidden shadow-2xs">
-                <div className="px-5 py-3.5 border-b border-zinc-100 flex items-center gap-2">
+              <div className="bg-white rounded-xl border border-[#E6E2D8] overflow-hidden shadow-2xs">
+                <div className="px-5 py-3.5 border-b border-[#EFECE4] flex items-center gap-2">
                   <Layers className="w-4 h-4 text-zinc-500" />
-                  <h2 className="text-sm font-bold text-zinc-900">Recent Sync Logs</h2>
+                  <h2 className="text-sm font-bold text-[#111111]">Recent Sync Logs</h2>
                 </div>
                 <div className="overflow-x-auto">
                   <table className="w-full text-left border-collapse text-xs">
                     <thead>
-                      <tr className="bg-zinc-50 border-b border-zinc-200 text-[11px] text-zinc-500">
+                      <tr className="bg-[#FAF9F6] border-b border-[#E6E2D8] text-[11px] text-zinc-500">
                         <th className="py-2 px-4">Provider</th>
                         <th className="py-2 px-3">Status</th>
                         <th className="py-2 px-3">Fetched</th>
@@ -2270,7 +2301,7 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
                         <th className="py-2 px-4">Started</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-zinc-100">
+                    <tbody className="divide-y divide-[#EFECE4]">
                       {syncLogs.length === 0 ? (
                         <tr>
                           <td colSpan={6} className="py-8 text-center text-zinc-500">

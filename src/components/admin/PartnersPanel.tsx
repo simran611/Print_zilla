@@ -191,7 +191,7 @@ export const PartnersPanel: React.FC<Props> = ({ onToast }) => {
     <div className="max-w-6xl mx-auto space-y-5">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl font-extrabold text-zinc-900 flex items-center gap-2">
+          <h1 className="text-xl font-extrabold text-[#111111] flex items-center gap-2">
             <Link2 className="w-5 h-5 text-[#9E7722]" />
             Partner Links &amp; Earnings
           </h1>
@@ -204,7 +204,7 @@ export const PartnersPanel: React.FC<Props> = ({ onToast }) => {
           <button
             type="button"
             onClick={() => setShowCreate((prev) => !prev)}
-            className="px-3.5 h-9 rounded-lg bg-[#C69A3B] text-[#111111] text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
+            className="px-3.5 h-9 rounded-lg gold-shimmer-btn text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" />
             New Partner Link
@@ -212,7 +212,7 @@ export const PartnersPanel: React.FC<Props> = ({ onToast }) => {
           <button
             type="button"
             onClick={() => void loadPartners()}
-            className="px-3 h-9 rounded-lg bg-white border border-zinc-200 text-xs font-semibold text-zinc-700 hover:bg-zinc-50 inline-flex items-center gap-1.5 cursor-pointer"
+            className="px-3 h-9 rounded-lg bg-white border border-[#E6E2D8] text-xs font-semibold text-zinc-700 hover:bg-[#FAF9F6] inline-flex items-center gap-1.5 cursor-pointer"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
             Refresh
@@ -222,32 +222,32 @@ export const PartnersPanel: React.FC<Props> = ({ onToast }) => {
 
       {/* KPI Strip */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-        <div className="bg-white rounded-xl border border-zinc-200 p-4 shadow-2xs">
+        <div className="bg-white rounded-xl border border-[#E6E2D8] p-4 shadow-2xs">
           <p className="text-xs text-zinc-500 font-medium">Partner Revenue</p>
-          <p className="text-2xl font-extrabold text-zinc-900 mt-1">
+          <p className="text-2xl font-extrabold text-[#111111] mt-1">
             {formatINR(data?.summary.totalSalesInr ?? 0)}
           </p>
           <p className="text-[11px] text-zinc-400 mt-1">
             {data?.summary.totalConversions ?? 0} attributed orders • {data?.summary.totalClicks ?? 0} clicks
           </p>
         </div>
-        <div className="bg-white rounded-xl border border-zinc-200 p-4 shadow-2xs">
+        <div className="bg-white rounded-xl border border-[#E6E2D8] p-4 shadow-2xs">
           <p className="text-xs text-zinc-500 font-medium">Total Commission Earned</p>
-          <p className="text-2xl font-extrabold text-zinc-900 mt-1">
+          <p className="text-2xl font-extrabold text-[#111111] mt-1">
             {formatINR(data?.summary.totalCommissionEarnedInr ?? 0)}
           </p>
           <p className="text-[11px] text-zinc-400 mt-1">
             Across {data?.summary.activePartners ?? 0} active partner links
           </p>
         </div>
-        <div className="bg-white rounded-xl border border-zinc-200 p-4 shadow-2xs">
+        <div className="bg-white rounded-xl border border-[#E6E2D8] p-4 shadow-2xs">
           <p className="text-xs text-zinc-500 font-medium">Settled / Paid Out</p>
           <p className="text-2xl font-extrabold text-emerald-700 mt-1">
             {formatINR(data?.summary.totalPaidOutInr ?? 0)}
           </p>
           <p className="text-[11px] text-zinc-400 mt-1">Transferred to creators &amp; affiliates</p>
         </div>
-        <div className="bg-white rounded-xl border border-zinc-200 p-4 shadow-2xs">
+        <div className="bg-white rounded-xl border border-[#E6E2D8] p-4 shadow-2xs">
           <p className="text-xs text-zinc-500 font-medium">Pending Payout Due</p>
           <p className="text-2xl font-extrabold text-amber-700 mt-1">
             {formatINR(data?.summary.pendingPayoutInr ?? 0)}
@@ -259,9 +259,9 @@ export const PartnersPanel: React.FC<Props> = ({ onToast }) => {
       {showCreate && (
         <form
           onSubmit={handleCreatePartner}
-          className="bg-white rounded-xl border border-zinc-200 p-5 space-y-3 shadow-2xs"
+          className="bg-white rounded-xl border border-[#E6E2D8] p-5 space-y-3 shadow-2xs"
         >
-          <h2 className="text-sm font-bold text-zinc-900">Create Creator / Partner Referral Link</h2>
+          <h2 className="text-sm font-bold text-[#111111]">Create Creator / Partner Referral Link</h2>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <input
               type="text"
@@ -269,7 +269,7 @@ export const PartnersPanel: React.FC<Props> = ({ onToast }) => {
               value={partnerName}
               onChange={(e) => setPartnerName(e.target.value)}
               placeholder="Partner / Creator Name"
-              className="h-9 px-3 rounded-lg border border-zinc-200 text-xs"
+              className="h-9 px-3 rounded-lg border border-[#E6E2D8] text-xs"
             />
             <input
               type="text"
@@ -277,28 +277,28 @@ export const PartnersPanel: React.FC<Props> = ({ onToast }) => {
               value={code}
               onChange={(e) => setCode(e.target.value.toUpperCase())}
               placeholder="Referral Code (e.g. MAKER10)"
-              className="h-9 px-3 rounded-lg border border-zinc-200 text-xs font-mono uppercase"
+              className="h-9 px-3 rounded-lg border border-[#E6E2D8] text-xs font-mono uppercase"
             />
             <input
               type="text"
               value={targetPath}
               onChange={(e) => setTargetPath(e.target.value)}
               placeholder="Landing Path (default /shop)"
-              className="h-9 px-3 rounded-lg border border-zinc-200 text-xs"
+              className="h-9 px-3 rounded-lg border border-[#E6E2D8] text-xs"
             />
             <input
               type="email"
               value={partnerEmail}
               onChange={(e) => setPartnerEmail(e.target.value)}
               placeholder="Partner Email (optional)"
-              className="h-9 px-3 rounded-lg border border-zinc-200 text-xs"
+              className="h-9 px-3 rounded-lg border border-[#E6E2D8] text-xs"
             />
             <input
               type="text"
               value={partnerPhone}
               onChange={(e) => setPartnerPhone(e.target.value)}
               placeholder="Partner Phone / UPI (optional)"
-              className="h-9 px-3 rounded-lg border border-zinc-200 text-xs"
+              className="h-9 px-3 rounded-lg border border-[#E6E2D8] text-xs"
             />
             <div className="grid grid-cols-2 gap-2">
               <div className="relative">
@@ -310,7 +310,7 @@ export const PartnersPanel: React.FC<Props> = ({ onToast }) => {
                   value={commissionPercent}
                   onChange={(e) => setCommissionPercent(e.target.value)}
                   placeholder="Comm %"
-                  className="w-full h-9 px-3 rounded-lg border border-zinc-200 text-xs"
+                  className="w-full h-9 px-3 rounded-lg border border-[#E6E2D8] text-xs"
                 />
                 <span className="absolute right-2 top-2.5 text-[10px] text-zinc-400">Comm%</span>
               </div>
@@ -322,7 +322,7 @@ export const PartnersPanel: React.FC<Props> = ({ onToast }) => {
                   value={customerDiscountPercent}
                   onChange={(e) => setCustomerDiscountPercent(e.target.value)}
                   placeholder="Buyer %"
-                  className="w-full h-9 px-3 rounded-lg border border-zinc-200 text-xs"
+                  className="w-full h-9 px-3 rounded-lg border border-[#E6E2D8] text-xs"
                 />
                 <span className="absolute right-2 top-2.5 text-[10px] text-zinc-400">Perk%</span>
               </div>
@@ -332,7 +332,7 @@ export const PartnersPanel: React.FC<Props> = ({ onToast }) => {
             <button
               type="submit"
               disabled={busyKey === 'create-partner'}
-              className="px-5 h-9 rounded-lg bg-[#18181B] text-[#EAD28B] text-xs font-bold cursor-pointer"
+              className="px-5 h-9 rounded-lg bg-[#111111] text-[#EAD28B] text-xs font-bold cursor-pointer"
             >
               Generate Tracking Link
             </button>
@@ -343,27 +343,27 @@ export const PartnersPanel: React.FC<Props> = ({ onToast }) => {
       {/* Partner Links List */}
       <div className="space-y-3">
         {(data?.items ?? []).length === 0 ? (
-          <div className="bg-white rounded-xl border border-zinc-200 p-10 text-center text-xs text-zinc-500">
+          <div className="bg-white rounded-xl border border-[#E6E2D8] p-10 text-center text-xs text-zinc-500">
             No partner links created yet. Click &quot;New Partner Link&quot; above to onboard a creator or affiliate.
           </div>
         ) : (
           (data?.items ?? []).map((p) => (
             <div
               key={p.id}
-              className="bg-white rounded-xl border border-zinc-200 p-5 space-y-4 shadow-2xs"
+              className="bg-white rounded-xl border border-[#E6E2D8] p-5 space-y-4 shadow-2xs"
             >
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="space-y-1">
                   <div className="flex flex-wrap items-center gap-2">
-                    <h3 className="text-sm font-extrabold text-zinc-900">{p.partnerName}</h3>
-                    <span className="px-2 py-0.5 rounded bg-zinc-100 font-mono text-[11px] font-bold text-zinc-900">
+                    <h3 className="text-sm font-extrabold text-[#111111]">{p.partnerName}</h3>
+                    <span className="px-2 py-0.5 rounded bg-zinc-100 font-mono text-[11px] font-bold text-[#111111]">
                       {p.code}
                     </span>
                     <span
                       className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
                         p.isActive
                           ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                          : 'bg-zinc-100 text-zinc-500 border-zinc-200'
+                          : 'bg-zinc-100 text-zinc-500 border-[#E6E2D8]'
                       }`}
                     >
                       {p.isActive ? 'Active' : 'Paused'}
@@ -371,7 +371,7 @@ export const PartnersPanel: React.FC<Props> = ({ onToast }) => {
                   </div>
                   <p className="text-xs text-zinc-500">
                     {p.commissionPercent}% commission • Target{' '}
-                    <code className="bg-zinc-50 px-1 rounded">
+                    <code className="bg-[#FAF9F6] px-1 rounded">
                       {p.targetPath}?ref={p.code}
                     </code>
                     {p.partnerEmail ? ` • ${p.partnerEmail}` : ''}
@@ -383,7 +383,7 @@ export const PartnersPanel: React.FC<Props> = ({ onToast }) => {
                   <button
                     type="button"
                     onClick={() => void handleCopyUrl(p.id, p.targetPath, p.code)}
-                    className="px-3 py-1.5 rounded-lg bg-white border border-zinc-200 text-xs font-bold text-zinc-800 hover:bg-zinc-50 inline-flex items-center gap-1.5 cursor-pointer"
+                    className="px-3 py-1.5 rounded-lg bg-white border border-[#E6E2D8] text-xs font-bold text-zinc-800 hover:bg-[#FAF9F6] inline-flex items-center gap-1.5 cursor-pointer"
                   >
                     {copiedId === p.id ? (
                       <Check className="w-3.5 h-3.5 text-emerald-600" />
@@ -396,7 +396,7 @@ export const PartnersPanel: React.FC<Props> = ({ onToast }) => {
                     type="button"
                     disabled={busyKey === `toggle-${p.id}`}
                     onClick={() => void handleToggleActive(p.id, p.isActive)}
-                    className="px-3 py-1.5 rounded-lg border border-zinc-200 text-xs font-semibold text-zinc-700 hover:bg-zinc-50 cursor-pointer"
+                    className="px-3 py-1.5 rounded-lg border border-[#E6E2D8] text-xs font-semibold text-zinc-700 hover:bg-[#FAF9F6] cursor-pointer"
                   >
                     {p.isActive ? 'Pause' : 'Activate'}
                   </button>
@@ -404,7 +404,7 @@ export const PartnersPanel: React.FC<Props> = ({ onToast }) => {
                     type="button"
                     disabled={busyKey === `del-${p.id}`}
                     onClick={() => void handleDeletePartner(p.id)}
-                    className="p-2 rounded-lg border border-zinc-200 text-zinc-500 hover:text-red-600 cursor-pointer"
+                    className="p-2 rounded-lg border border-[#E6E2D8] text-zinc-500 hover:text-red-600 cursor-pointer"
                     title="Delete partner"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
@@ -413,24 +413,24 @@ export const PartnersPanel: React.FC<Props> = ({ onToast }) => {
               </div>
 
               {/* Metrics Row */}
-              <div className="grid grid-cols-2 sm:grid-cols-6 gap-2.5 bg-zinc-50 border border-zinc-100 rounded-xl p-3 text-xs">
+              <div className="grid grid-cols-2 sm:grid-cols-6 gap-2.5 bg-[#FAF9F6] border border-[#EFECE4] rounded-xl p-3 text-xs">
                 <div>
                   <span className="text-[10px] text-zinc-500 block">Clicks</span>
-                  <strong className="text-zinc-900">{p.clicksCount}</strong>
+                  <strong className="text-[#111111]">{p.clicksCount}</strong>
                 </div>
                 <div>
                   <span className="text-[10px] text-zinc-500 block">Orders</span>
-                  <strong className="text-zinc-900">
+                  <strong className="text-[#111111]">
                     {p.conversionsCount} ({p.conversionRatePercent}%)
                   </strong>
                 </div>
                 <div>
                   <span className="text-[10px] text-zinc-500 block">Sales Generated</span>
-                  <strong className="text-zinc-900">{formatINR(p.totalSalesInr)}</strong>
+                  <strong className="text-[#111111]">{formatINR(p.totalSalesInr)}</strong>
                 </div>
                 <div>
                   <span className="text-[10px] text-zinc-500 block">Earned</span>
-                  <strong className="text-zinc-900">{formatINR(p.totalCommissionInr)}</strong>
+                  <strong className="text-[#111111]">{formatINR(p.totalCommissionInr)}</strong>
                 </div>
                 <div>
                   <span className="text-[10px] text-zinc-500 block">Paid Out</span>
@@ -458,7 +458,7 @@ export const PartnersPanel: React.FC<Props> = ({ onToast }) => {
                         },
                       }))
                     }
-                    className="flex-1 h-8 px-2.5 rounded-lg border border-zinc-200 text-xs"
+                    className="flex-1 h-8 px-2.5 rounded-lg border border-[#E6E2D8] text-xs"
                   />
                   <input
                     type="number"
@@ -474,13 +474,13 @@ export const PartnersPanel: React.FC<Props> = ({ onToast }) => {
                         },
                       }))
                     }
-                    className="w-24 h-8 px-2.5 rounded-lg border border-zinc-200 text-xs"
+                    className="w-24 h-8 px-2.5 rounded-lg border border-[#E6E2D8] text-xs"
                   />
                   <button
                     type="button"
                     disabled={busyKey === `conv-${p.id}`}
                     onClick={() => void handleRecordConversion(p.id)}
-                    className="px-3 h-8 rounded-lg border border-zinc-300 bg-white text-[11px] font-bold text-zinc-800 hover:bg-zinc-50 inline-flex items-center gap-1 cursor-pointer shrink-0"
+                    className="px-3 h-8 rounded-lg border border-zinc-300 bg-white text-[11px] font-bold text-zinc-800 hover:bg-[#FAF9F6] inline-flex items-center gap-1 cursor-pointer shrink-0"
                   >
                     <IndianRupee className="w-3 h-3" /> Log Sale
                   </button>
@@ -499,13 +499,13 @@ export const PartnersPanel: React.FC<Props> = ({ onToast }) => {
                     onChange={(e) =>
                       setPayoutInputs((prev) => ({ ...prev, [p.id]: e.target.value }))
                     }
-                    className="flex-1 h-8 px-2.5 rounded-lg border border-zinc-200 text-xs"
+                    className="flex-1 h-8 px-2.5 rounded-lg border border-[#E6E2D8] text-xs"
                   />
                   <button
                     type="button"
                     disabled={busyKey === `payout-${p.id}` || p.pendingPayoutInr <= 0}
                     onClick={() => void handleRecordPayout(p.id, p.pendingPayoutInr)}
-                    className="px-3 h-8 rounded-lg bg-[#18181B] text-[#EAD28B] text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-40 shrink-0"
+                    className="px-3 h-8 rounded-lg bg-[#111111] text-[#EAD28B] text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-40 shrink-0"
                   >
                     <Wallet className="w-3 h-3" /> Mark Payout Paid
                   </button>
