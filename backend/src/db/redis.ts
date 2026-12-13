@@ -1,12 +1,17 @@
 import { Redis } from 'ioredis';
 
 export function createRedisClient(redisUrl: string): Redis {
-  return new Redis(redisUrl, {
+  const usesTls = redisUrl.startsWith('rediss://');
+  const client = new Redis(redisUrl, {
     maxRetriesPerRequest: 1,
-    connectTimeout: 2000,
+    connectTimeout: 3000,
     lazyConnect: true,
     enableOfflineQueue: false,
+    ...(usesTls ? { tls: {} } : {}),
   });
+  // Prevent unhandled ioredis socket errors from crashing the API server when Redis is offline
+  client.on('error', () => {});
+  return client;
 }
 
 export async function checkRedisHealth(redis: Redis): Promise<{
