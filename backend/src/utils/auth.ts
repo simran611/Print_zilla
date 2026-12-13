@@ -162,38 +162,36 @@ export async function requireActiveSession(
     throw new AppError('Please log in to continue', 401, 'UNAUTHORIZED');
   }
   const payload = verifyJwtToken(token, jwtSecret);
-
-  const user = await prisma.user.findFirst({
-    where: { id: payload.userId, deletedAt: null },
-  });
-  if (!user) {
-    throw new AppError('Account not found or deleted', 401, 'UNAUTHORIZED');
-  }
-
-  if (user.permanentlyBanned) {
-    throw new AppError(
-      'This account has been permanently blocked due to repeated tampering.',
-      403,
-      'ACCOUNT_PERMANENTLY_BANNED'
-    );
-  }
   const now = new Date();
-  if (user.blockedUntil && user.blockedUntil > now) {
-    throw new AppError(
-      `Account is temporarily blocked until ${user.blockedUntil.toISOString()} due to suspicious modification attempt.`,
-      403,
-      'ACCOUNT_TEMPORARILY_BLOCKED',
-      { blockedUntil: user.blockedUntil.toISOString() }
-    );
-  }
-  if (!user.isActive) {
-    throw new AppError('Account is deactivated', 403, 'ACCOUNT_INACTIVE');
-  }
+  const ACTIVITY_UPDATE_INTERVAL_MS = 60 * 60 * 1000;
 
   if (payload.sessionId) {
     const session = await prisma.userSession.findUnique({
       where: { id: payload.sessionId },
+      include: { user: true },
     });
+    const user = session?.user;
+    if (!user || user.deletedAt) {
+      throw new AppError('Account not found or deleted', 401, 'UNAUTHORIZED');
+    }
+    if (user.permanentlyBanned) {
+      throw new AppError(
+        'This account has been permanently blocked due to repeated tampering.',
+        403,
+        'ACCOUNT_PERMANENTLY_BANNED'
+      );
+    }
+    if (user.blockedUntil && user.blockedUntil > now) {
+      throw new AppError(
+        `Account is temporarily blocked until ${user.blockedUntil.toISOString()} due to suspicious modification attempt.`,
+        403,
+        'ACCOUNT_TEMPORARILY_BLOCKED',
+        { blockedUntil: user.blockedUntil.toISOString() }
+      );
+    }
+    if (!user.isActive) {
+      throw new AppError('Account is deactivated', 403, 'ACCOUNT_INACTIVE');
+    }
     if (!session || session.revokedAt !== null || session.userId !== user.id) {
       throw new AppError('Device session has been logged out; please log in again.', 401, 'SESSION_REVOKED');
     }
@@ -209,19 +207,56 @@ export async function requireActiveSession(
         'SESSION_INACTIVE_EXPIRED'
       );
     }
-    await prisma.userSession.update({
-      where: { id: session.id },
-      data: {
-        lastActiveAt: now,
-        expiresAt: new Date(now.getTime() + SIX_MONTHS_MS),
-      },
-    });
+    if (now.getTime() - session.lastActiveAt.getTime() > ACTIVITY_UPDATE_INTERVAL_MS) {
+      await Promise.all([
+        prisma.userSession.update({
+          where: { id: session.id },
+          data: {
+            lastActiveAt: now,
+            expiresAt: new Date(now.getTime() + SIX_MONTHS_MS),
+          },
+        }),
+        prisma.user.update({
+          where: { id: user.id },
+          data: { lastActiveAt: now },
+        }),
+      ]);
+    }
+    return payload;
   }
 
-  await prisma.user.update({
-    where: { id: user.id },
-    data: { lastActiveAt: now },
+  const user = await prisma.user.findFirst({
+    where: { id: payload.userId, deletedAt: null },
   });
+  if (!user) {
+    throw new AppError('Account not found or deleted', 401, 'UNAUTHORIZED');
+  }
+
+  if (user.permanentlyBanned) {
+    throw new AppError(
+      'This account has been permanently blocked due to repeated tampering.',
+      403,
+      'ACCOUNT_PERMANENTLY_BANNED'
+    );
+  }
+  if (user.blockedUntil && user.blockedUntil > now) {
+    throw new AppError(
+      `Account is temporarily blocked until ${user.blockedUntil.toISOString()} due to suspicious modification attempt.`,
+      403,
+      'ACCOUNT_TEMPORARILY_BLOCKED',
+      { blockedUntil: user.blockedUntil.toISOString() }
+    );
+  }
+  if (!user.isActive) {
+    throw new AppError('Account is deactivated', 403, 'ACCOUNT_INACTIVE');
+  }
+
+  if (now.getTime() - user.lastActiveAt.getTime() > ACTIVITY_UPDATE_INTERVAL_MS) {
+    await prisma.user.update({
+      where: { id: user.id },
+      data: { lastActiveAt: now },
+    });
+  }
 
   return payload;
 }

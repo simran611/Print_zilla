@@ -221,15 +221,16 @@ export async function registerCartRoutes(
     });
 
     const body = addItemSchema.parse(request.body);
-    const cart = await getOrCreateActorCart(prisma, actor, true);
+    const [cart, product] = await Promise.all([
+      getOrCreateActorCart(prisma, actor, true),
+      prisma.product.findFirst({
+        where: { id: body.productId, publishStatus: 'PUBLISHED', deletedAt: null },
+        include: { variants: { where: { deletedAt: null } } },
+      }),
+    ]);
     if (!cart) {
       throw new AppError('Unable to initialize shopping cart', 500, 'CART_INIT_ERROR');
     }
-
-    const product = await prisma.product.findFirst({
-      where: { id: body.productId, publishStatus: 'PUBLISHED', deletedAt: null },
-      include: { variants: { where: { deletedAt: null } } },
-    });
     if (!product) {
       throw new AppError('Product not found or unavailable', 404, 'PRODUCT_NOT_FOUND');
     }

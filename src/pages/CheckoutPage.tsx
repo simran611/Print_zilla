@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ArrowLeft,
   Check,
@@ -92,6 +92,19 @@ export const CheckoutPage: React.FC = () => {
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethodType>('UPI');
   const [upiId, setUpiId] = useState('');
   const [placingOrder, setPlacingOrder] = useState(false);
+
+  useEffect(() => {
+    if (addresses.length > 0 && !selectedAddressId) {
+      const def = addresses.find((a) => a.isDefault)?.id ?? addresses[0].id;
+      setSelectedAddressId(def);
+      setShowNewAddressForm(false);
+    }
+  }, [addresses, selectedAddressId]);
+
+  useEffect(() => {
+    if (user.name) setFullName((prev) => prev || user.name);
+    if (user.phone) setPhone((prev) => prev || user.phone);
+  }, [user.name, user.phone]);
 
   if (isAuthenticated && cart.length === 0) {
     return (

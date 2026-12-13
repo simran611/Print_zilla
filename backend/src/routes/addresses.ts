@@ -49,34 +49,39 @@ export async function registerAddressRoutes(
     });
 
     const body = addressBodySchema.parse(request.body);
-    const existingCount = await prisma.address.count({
-      where: { userId: auth.userId, deletedAt: null },
-    });
-    const shouldBeDefault = body.isDefault || existingCount === 0;
-
-    const created = await prisma.$transaction(async (tx) => {
-      if (shouldBeDefault) {
-        await tx.address.updateMany({
-          where: { userId: auth.userId, deletedAt: null },
-          data: { isDefault: false },
-        });
-      }
-
-      return tx.address.create({
-        data: {
-          userId: auth.userId,
-          label: body.label,
-          fullName: body.fullName,
-          phone: normalizePhone(body.phone),
-          street: body.street,
-          landmark: body.landmark ?? null,
-          city: body.city,
-          state: body.state,
-          pinCode: body.pinCode,
-          isDefault: shouldBeDefault,
-        },
+    let shouldBeDefault = body.isDefault;
+    if (!shouldBeDefault) {
+      const existingAny = await prisma.address.findFirst({
+        where: { userId: auth.userId, deletedAt: null },
+        select: { id: true },
       });
-    });
+      shouldBeDefault = !existingAny;
+    }
+
+    const addressData = {
+      userId: auth.userId,
+      label: body.label,
+      fullName: body.fullName,
+      phone: normalizePhone(body.phone),
+      street: body.street,
+      landmark: body.landmark ?? null,
+      city: body.city,
+      state: body.state,
+      pinCode: body.pinCode,
+      isDefault: shouldBeDefault,
+    };
+
+    const created = shouldBeDefault
+      ? (
+          await prisma.$transaction([
+            prisma.address.updateMany({
+              where: { userId: auth.userId, isDefault: true, deletedAt: null },
+              data: { isDefault: false },
+            }),
+            prisma.address.create({ data: addressData }),
+          ])
+        )[1]
+      : await prisma.address.create({ data: addressData });
 
     return reply.status(201).send({ address: created });
   });

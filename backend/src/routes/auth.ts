@@ -3,7 +3,7 @@ import type { FastifyInstance } from 'fastify';
 import type { PrismaClient } from '@prisma/client';
 import { z } from 'zod';
 import { AppError } from '../middleware/errorHandler.js';
-import { dispatchUserNotification, type VapidConfig } from '../services/notificationService.js';
+import { type VapidConfig } from '../services/notificationService.js';
 import { recordTamperAttempt, rejectTamperedPayloadFields } from '../services/securityGuard.js';
 import { dispatchOtpSms, type SmsConfig } from '../services/smsService.js';
 import {
@@ -144,7 +144,7 @@ export async function registerAuthRoutes(
     vapid?: VapidConfig;
   }
 ) {
-  const { jwtSecret, smsProvider = 'console', smsConfig, vapid } = options;
+  const { jwtSecret, smsProvider = 'console', smsConfig } = options;
 
   app.post('/api/v1/auth/otp/request', async (request) => {
     const body = otpRequestSchema.parse(request.body);
@@ -152,19 +152,20 @@ export async function registerAuthRoutes(
     const otp = String(crypto.randomInt(100_000, 1_000_000));
     const expiresAt = new Date(Date.now() + 5 * 60 * 1000);
 
-    await prisma.phoneOtp.create({
-      data: {
-        phone,
-        otpHash: hashSha256(otp),
-        purpose: body.purpose,
-        expiresAt,
-      },
-    });
-
-    const existingUser = await prisma.user.findFirst({
-      where: { phone, deletedAt: null },
-      select: { id: true, fullName: true },
-    });
+    const [, existingUser] = await Promise.all([
+      prisma.phoneOtp.create({
+        data: {
+          phone,
+          otpHash: hashSha256(otp),
+          purpose: body.purpose,
+          expiresAt,
+        },
+      }),
+      prisma.user.findFirst({
+        where: { phone, deletedAt: null },
+        select: { id: true, fullName: true },
+      }),
+    ]);
 
     const effectiveSms: SmsConfig = smsConfig ?? {
       provider:
@@ -197,10 +198,21 @@ export async function registerAuthRoutes(
     const body = otpVerifySchema.parse(request.body);
     const phone = normalizePhone(body.phone);
 
-    const otpRecord = await prisma.phoneOtp.findFirst({
-      where: { phone, usedAt: null },
-      orderBy: { createdAt: 'desc' },
-    });
+    const [otpRecord, existingUser] = await Promise.all([
+      prisma.phoneOtp.findFirst({
+        where: { phone, usedAt: null },
+        orderBy: { createdAt: 'desc' },
+      }),
+      prisma.user.findFirst({
+        where: { phone, deletedAt: null },
+        include: {
+          addresses: {
+            where: { deletedAt: null },
+            orderBy: [{ isDefault: 'desc' }, { createdAt: 'desc' }],
+          },
+        },
+      }),
+    ]);
 
     if (!otpRecord || otpRecord.expiresAt < new Date()) {
       throw new AppError('OTP has expired or was not requested', 400, 'OTP_EXPIRED');
@@ -216,17 +228,9 @@ export async function registerAuthRoutes(
       throw new AppError('Invalid OTP code', 400, 'INVALID_OTP');
     }
 
-    await prisma.phoneOtp.update({
-      where: { id: otpRecord.id },
-      data: { usedAt: new Date() },
-    });
+    const now = new Date();
 
-    let user = await prisma.user.findFirst({
-      where: { phone, deletedAt: null },
-    });
-
-    const isNewUser = !user;
-    if (!user) {
+    if (!existingUser) {
       if (!body.fullName) {
         throw new AppError(
           'Full name is required to create your new Print Zilla account',
@@ -246,75 +250,116 @@ export async function registerAuthRoutes(
       }
 
       const rawPassword = body.password || crypto.randomBytes(24).toString('hex');
-      user = await prisma.$transaction(async (tx) => {
-        const created = await tx.user.create({
+      const userId = crypto.randomUUID();
+      const sessionId = crypto.randomUUID();
+      const deviceId = (body.deviceId?.trim() || crypto.randomUUID()).slice(0, 128);
+      const { SIX_MONTHS_MS, SIX_MONTHS_SECONDS, signJwtToken } = await import('../utils/auth.js');
+      const expiresAt = new Date(now.getTime() + SIX_MONTHS_MS);
+      const token = signJwtToken(
+        {
+          userId,
+          sessionId,
+          email: normalizedEmail ?? '',
+          role: 'CUSTOMER',
+        },
+        jwtSecret,
+        SIX_MONTHS_SECONDS
+      );
+
+      const [createdUser] = await Promise.all([
+        prisma.user.create({
           data: {
-            fullName: body.fullName!,
+            id: userId,
+            fullName: body.fullName,
             phone,
             phoneVerified: true,
             email: normalizedEmail,
             passwordHash: hashPassword(rawPassword),
             role: 'CUSTOMER',
-          },
-        });
-
-        if (body.address) {
-          await tx.address.create({
-            data: {
-              userId: created.id,
-              label: body.address.label,
-              fullName: body.address.fullName ?? body.fullName!,
-              phone: body.address.phone ? normalizePhone(body.address.phone) : phone,
-              street: body.address.street,
-              landmark: body.address.landmark ?? null,
-              city: body.address.city,
-              state: body.address.state,
-              pinCode: body.address.pinCode,
-              isDefault: true,
+            sessions: {
+              create: {
+                id: sessionId,
+                deviceId,
+                deviceName: body.deviceName?.slice(0, 160) ?? 'Web Browser',
+                tokenHash: hashSha256(token),
+                lastActiveAt: now,
+                expiresAt,
+              },
             },
-          });
-        }
+            ...(body.address
+              ? {
+                  addresses: {
+                    create: {
+                      label: body.address.label,
+                      fullName: body.address.fullName ?? body.fullName,
+                      phone: body.address.phone ? normalizePhone(body.address.phone) : phone,
+                      street: body.address.street,
+                      landmark: body.address.landmark ?? null,
+                      city: body.address.city,
+                      state: body.address.state,
+                      pinCode: body.address.pinCode,
+                      isDefault: true,
+                    },
+                  },
+                }
+              : {}),
+            notifications: {
+              create: {
+                title: 'Welcome to Print Zilla!',
+                body: 'Your account is active on this device for 6 months without re-login.',
+                type: 'ACCOUNT_WELCOME',
+                linkUrl: '/shop',
+              },
+            },
+          },
+          include: {
+            addresses: {
+              where: { deletedAt: null },
+              orderBy: [{ isDefault: 'desc' }, { createdAt: 'desc' }],
+            },
+          },
+        }),
+        prisma.phoneOtp.update({
+          where: { id: otpRecord.id },
+          data: { usedAt: now },
+        }),
+      ]);
 
-        return created;
+      return reply.status(201).send({
+        token,
+        sessionExpiresAt: expiresAt.toISOString(),
+        user: sanitizeUser(createdUser),
+        addresses: createdUser.addresses,
       });
-
-      await dispatchUserNotification({
-        prisma,
-        userId: user.id,
-        title: 'Welcome to Print Zilla!',
-        body: 'Your account is active on this device for 6 months without re-login.',
-        type: 'ACCOUNT_WELCOME',
-        linkUrl: '/shop',
-        vapid,
-      });
-    } else {
-      assertLoginAllowed(user);
-      if (!user.phoneVerified) {
-        user = await prisma.user.update({
-          where: { id: user.id },
-          data: { phoneVerified: true },
-        });
-      }
     }
 
-    const session = await issueDeviceSession({
-      prisma,
-      user,
-      jwtSecret,
-      deviceId: body.deviceId,
-      deviceName: body.deviceName,
-    });
+    assertLoginAllowed(existingUser);
 
-    const addresses = await prisma.address.findMany({
-      where: { userId: user.id, deletedAt: null },
-      orderBy: [{ isDefault: 'desc' }, { createdAt: 'desc' }],
-    });
+    const [, session] = await Promise.all([
+      prisma.phoneOtp.update({
+        where: { id: otpRecord.id },
+        data: { usedAt: now },
+      }),
+      issueDeviceSession({
+        prisma,
+        user: existingUser,
+        jwtSecret,
+        deviceId: body.deviceId,
+        deviceName: body.deviceName,
+      }),
+      !existingUser.phoneVerified
+        ? prisma.user.update({
+            where: { id: existingUser.id },
+            data: { phoneVerified: true },
+          })
+        : Promise.resolve(null),
+    ]);
 
-    return reply.status(isNewUser ? 201 : 200).send({
+    return reply.status(200).send({
       token: session.token,
       sessionExpiresAt: session.expiresAt.toISOString(),
-      user: sanitizeUser(user),
-      addresses,
+      user: sanitizeUser({ ...existingUser, phoneVerified: true }),
+      addresses: existingUser.addresses,
     });
   });
 
@@ -417,6 +462,12 @@ export async function registerAuthRoutes(
           { phone: normalizePhone(identifier) },
         ],
       },
+      include: {
+        addresses: {
+          where: { deletedAt: null },
+          orderBy: [{ isDefault: 'desc' }, { createdAt: 'desc' }],
+        },
+      },
     });
 
     if (!user || !verifyPassword(body.password, user.passwordHash)) {
@@ -433,16 +484,11 @@ export async function registerAuthRoutes(
       deviceName: body.deviceName,
     });
 
-    const addresses = await prisma.address.findMany({
-      where: { userId: user.id, deletedAt: null },
-      orderBy: [{ isDefault: 'desc' }, { createdAt: 'desc' }],
-    });
-
     return {
       token: session.token,
       sessionExpiresAt: session.expiresAt.toISOString(),
       user: sanitizeUser(user),
-      addresses,
+      addresses: user.addresses,
     };
   });
 

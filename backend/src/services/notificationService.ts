@@ -52,30 +52,32 @@ export async function dispatchUserNotification(params: {
   });
 
   let pushedAny = false;
-  for (const sub of subs) {
-    try {
-      await webPush.sendNotification(
-        {
-          endpoint: sub.endpoint,
-          keys: { p256dh: sub.p256dh, auth: sub.auth },
-        },
-        payload,
-        { TTL: 86_400 }
-      );
-      pushedAny = true;
-    } catch (err) {
-      const statusCode =
-        err && typeof err === 'object' && 'statusCode' in err
-          ? Number((err as { statusCode?: number }).statusCode)
-          : 0;
-      if (statusCode === 404 || statusCode === 410) {
-        await prisma.pushSubscription.update({
-          where: { id: sub.id },
-          data: { deletedAt: new Date() },
-        });
+  await Promise.allSettled(
+    subs.map(async (sub) => {
+      try {
+        await webPush.sendNotification(
+          {
+            endpoint: sub.endpoint,
+            keys: { p256dh: sub.p256dh, auth: sub.auth },
+          },
+          payload,
+          { TTL: 86_400 }
+        );
+        pushedAny = true;
+      } catch (err) {
+        const statusCode =
+          err && typeof err === 'object' && 'statusCode' in err
+            ? Number((err as { statusCode?: number }).statusCode)
+            : 0;
+        if (statusCode === 404 || statusCode === 410) {
+          await prisma.pushSubscription.update({
+            where: { id: sub.id },
+            data: { deletedAt: new Date() },
+          });
+        }
       }
-    }
-  }
+    })
+  );
 
   if (pushedAny) {
     await prisma.notification.update({

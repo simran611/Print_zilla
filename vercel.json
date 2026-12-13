@@ -3,6 +3,7 @@
   "framework": "vite",
   "buildCommand": "npm run vercel:build",
   "outputDirectory": "dist",
+  "regions": ["syd1"],
   "functions": {
     "api/index.mjs": {
       "includeFiles": "{node_modules/.prisma/**,backend/node_modules/.prisma/**,backend/prisma/schema.prisma}",

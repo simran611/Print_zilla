@@ -740,73 +740,211 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     return apiPost('/api/v1/auth/otp/request', { phone, purpose: 'LOGIN' });
   };
 
-  const flushPendingCartAdd = async () => {
-    const pending = pendingCartAddRef.current;
-    if (pending && getAuthToken()) {
-      pendingCartAddRef.current = null;
-      const ok = await executeAddToCart(pending.product, pending.options, {
-        silentToast: Boolean(pending.goToCheckout),
-      });
-      if (ok && pending.goToCheckout) {
-        navigate('/checkout');
+  const executeAddToCart = useCallback(
+    async (
+      product: Product,
+      options?: AddToCartOptions,
+      behavior?: { silentToast?: boolean }
+    ): Promise<boolean> => {
+      const customWeight =
+        typeof options?.customWeightGrams === 'number' &&
+        Number.isFinite(options.customWeightGrams) &&
+        options.customWeightGrams >= 5 &&
+        options.customWeightGrams <= 5000
+          ? Math.round(options.customWeightGrams)
+          : undefined;
+      const size = customWeight ? `${customWeight}g (Custom)` : options?.size ?? product.sizes[0] ?? 'Standard';
+      const color = options?.color ?? product.colors[0]?.name ?? 'Obsidian Black';
+      const qty = Math.max(1, options?.quantity ?? 1);
+      const note = options?.customNote?.trim() || undefined;
+      const matchingVariant = product.variantOptions?.find(
+        (v) => v.sizeLabel === (options?.size ?? product.sizes[0]) && v.colorName === color
+      );
+
+      try {
+        const res = await apiPost<BackendCartResponse>('/api/v1/cart/items', {
+          productId: product.id,
+          variantSku: matchingVariant?.sku,
+          sizeLabel: options?.size ?? product.sizes[0] ?? 'Standard',
+          colorName: color,
+          quantity: qty,
+          customWeightGrams: customWeight,
+          customNote: note,
+        });
+        clearLocalGuestCart();
+        applyCartPayload(res);
+        if (!behavior?.silentToast) {
+          pushToast({
+            title: 'Added to Cart',
+            description: `${product.name} (${size})`,
+            variant: 'gold',
+          });
+        }
+        return true;
+      } catch (err) {
+        pushToast({
+          title: 'Unable to add item',
+          description: err instanceof Error ? err.message : 'Please try again',
+          variant: 'error',
+        });
+        return false;
       }
-    }
-  };
+    },
+    [applyCartPayload, pushToast]
+  );
+
+  const finalizeAuthenticatedSession = useCallback(
+    async (authRes: {
+      token: string;
+      user: {
+        fullName: string;
+        email: string | null;
+        phone: string | null;
+        tier: string;
+        createdAt: string;
+      };
+      addresses: Address[];
+    }) => {
+      setAuthToken(authRes.token);
+      setUser({
+        name: authRes.user.fullName,
+        email: authRes.user.email ?? '',
+        phone: authRes.user.phone ?? '',
+        memberSince: new Date(authRes.user.createdAt).toLocaleDateString('en-IN', {
+          month: 'short',
+          year: 'numeric',
+        }),
+        tier: authRes.user.tier === 'Gold Atelier Member' ? 'Gold Atelier Member' : 'Standard',
+      });
+      setAddresses(authRes.addresses);
+
+      const localFallback = loadLocalGuestCart();
+      const pending = pendingCartAddRef.current;
+      pendingCartAddRef.current = null;
+
+      if (localFallback.items.length > 0) {
+        await Promise.all(
+          localFallback.items.map((item) => {
+            const matchingVariant = item.product.variantOptions?.find(
+              (v) => v.sizeLabel === item.selectedSize && v.colorName === item.selectedColor
+            );
+            return apiPost('/api/v1/cart/items', {
+              productId: item.productId,
+              variantSku: matchingVariant?.sku,
+              sizeLabel: item.selectedSize,
+              colorName: item.selectedColor,
+              quantity: item.quantity,
+              customWeightGrams: item.customWeightGrams,
+              customNote: item.customNote || undefined,
+            }).catch(() => {});
+          })
+        );
+        clearLocalGuestCart();
+      }
+
+      if (pending) {
+        const ok = await executeAddToCart(pending.product, pending.options, {
+          silentToast: Boolean(pending.goToCheckout),
+        });
+        setIsAuthenticated(true);
+        setAuthLoading(false);
+        if (ok && pending.goToCheckout) {
+          navigate('/checkout');
+        }
+      } else {
+        const cartRes = await apiPost<BackendCartResponse>('/api/v1/cart/merge').catch(() =>
+          apiGet<BackendCartResponse>('/api/v1/cart').catch(() => null)
+        );
+        if (cartRes) {
+          applyCartPayload(cartRes);
+        }
+        setIsAuthenticated(true);
+        setAuthLoading(false);
+      }
+
+      // Fetch order history & notifications in background without blocking checkout steps
+      void Promise.all([
+        apiGet<{ items: BackendOrderPayload[] }>('/api/v1/orders')
+          .then((ordRes) => setOrders(ordRes.items.map(mapBackendOrder)))
+          .catch(() => {}),
+        apiGet<{ items: UserNotification[] }>('/api/v1/notifications')
+          .then((notifRes) => setNotifications(notifRes.items))
+          .catch(() => {}),
+      ]);
+      void enablePushNotifications();
+    },
+    [applyCartPayload, enablePushNotifications, executeAddToCart, navigate]
+  );
 
   const verifyPhoneOtp: StoreContextValue['verifyPhoneOtp'] = async (params) => {
-    const res = await apiPost<{ token: string; user: { fullName: string } }>(
-      '/api/v1/auth/otp/verify',
-      {
-        ...params,
-        deviceId: getOrCreateDeviceId(),
-        deviceName: navigator.userAgent.slice(0, 120),
-      }
-    );
-    setAuthToken(res.token);
-    await hydrateAuthenticatedSession();
+    const res = await apiPost<{
+      token: string;
+      user: {
+        fullName: string;
+        email: string | null;
+        phone: string | null;
+        tier: string;
+        createdAt: string;
+      };
+      addresses: Address[];
+    }>('/api/v1/auth/otp/verify', {
+      ...params,
+      deviceId: getOrCreateDeviceId(),
+      deviceName: navigator.userAgent.slice(0, 120),
+    });
+    await finalizeAuthenticatedSession(res);
     pushToast({
       title: `Welcome, ${res.user.fullName}`,
       description: 'Logged in securely on this device for 6 months',
       variant: 'gold',
     });
-    await flushPendingCartAdd();
   };
 
   const loginWithPassword: StoreContextValue['loginWithPassword'] = async (params) => {
-    const res = await apiPost<{ token: string; user: { fullName: string } }>(
-      '/api/v1/auth/login',
-      {
-        ...params,
-        deviceId: getOrCreateDeviceId(),
-        deviceName: navigator.userAgent.slice(0, 120),
-      }
-    );
-    setAuthToken(res.token);
-    await hydrateAuthenticatedSession();
+    const res = await apiPost<{
+      token: string;
+      user: {
+        fullName: string;
+        email: string | null;
+        phone: string | null;
+        tier: string;
+        createdAt: string;
+      };
+      addresses: Address[];
+    }>('/api/v1/auth/login', {
+      ...params,
+      deviceId: getOrCreateDeviceId(),
+      deviceName: navigator.userAgent.slice(0, 120),
+    });
+    await finalizeAuthenticatedSession(res);
     pushToast({
       title: `Welcome back, ${res.user.fullName}`,
       variant: 'gold',
     });
-    await flushPendingCartAdd();
   };
 
   const registerWithPassword: StoreContextValue['registerWithPassword'] = async (params) => {
-    const res = await apiPost<{ token: string; user: { fullName: string } }>(
-      '/api/v1/auth/register',
-      {
-        ...params,
-        deviceId: getOrCreateDeviceId(),
-        deviceName: navigator.userAgent.slice(0, 120),
-      }
-    );
-    setAuthToken(res.token);
-    await hydrateAuthenticatedSession();
+    const res = await apiPost<{
+      token: string;
+      user: {
+        fullName: string;
+        email: string | null;
+        phone: string | null;
+        tier: string;
+        createdAt: string;
+      };
+      addresses: Address[];
+    }>('/api/v1/auth/register', {
+      ...params,
+      deviceId: getOrCreateDeviceId(),
+      deviceName: navigator.userAgent.slice(0, 120),
+    });
+    await finalizeAuthenticatedSession(res);
     pushToast({
       title: `Account created for ${res.user.fullName}`,
       description: 'Logged in securely on this device for 6 months',
       variant: 'gold',
     });
-    await flushPendingCartAdd();
   };
 
   const logout = async () => {
@@ -823,56 +961,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setNotifications([]);
     await hydrateGuestCart();
     pushToast({ title: 'Signed out successfully' });
-  };
-
-  const executeAddToCart = async (
-    product: Product,
-    options?: AddToCartOptions,
-    behavior?: { silentToast?: boolean }
-  ): Promise<boolean> => {
-    const customWeight =
-      typeof options?.customWeightGrams === 'number' &&
-      Number.isFinite(options.customWeightGrams) &&
-      options.customWeightGrams >= 5 &&
-      options.customWeightGrams <= 5000
-        ? Math.round(options.customWeightGrams)
-        : undefined;
-    const size = customWeight ? `${customWeight}g (Custom)` : options?.size ?? product.sizes[0] ?? 'Standard';
-    const color = options?.color ?? product.colors[0]?.name ?? 'Obsidian Black';
-    const qty = Math.max(1, options?.quantity ?? 1);
-    const note = options?.customNote?.trim() || undefined;
-    const matchingVariant = product.variantOptions?.find(
-      (v) => v.sizeLabel === (options?.size ?? product.sizes[0]) && v.colorName === color
-    );
-
-    try {
-      const res = await apiPost<BackendCartResponse>('/api/v1/cart/items', {
-        productId: product.id,
-        variantSku: matchingVariant?.sku,
-        sizeLabel: options?.size ?? product.sizes[0] ?? 'Standard',
-        colorName: color,
-        quantity: qty,
-        customWeightGrams: customWeight,
-        customNote: note,
-      });
-      clearLocalGuestCart();
-      applyCartPayload(res);
-      if (!behavior?.silentToast) {
-        pushToast({
-          title: 'Added to Cart',
-          description: `${product.name} (${size})`,
-          variant: 'gold',
-        });
-      }
-      return true;
-    } catch (err) {
-      pushToast({
-        title: 'Unable to add item',
-        description: err instanceof Error ? err.message : 'Please try again',
-        variant: 'error',
-      });
-      return false;
-    }
   };
 
   const addToCart: StoreContextValue['addToCart'] = (product, options) => {

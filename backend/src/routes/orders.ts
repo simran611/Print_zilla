@@ -253,15 +253,29 @@ export async function registerOrderRoutes(
 
     const body = placeOrderSchema.parse(request.body);
 
+    const [savedAddress, dbCart] = await Promise.all([
+      body.addressId
+        ? prisma.address.findFirst({
+            where: { id: body.addressId, deletedAt: null },
+          })
+        : Promise.resolve(null),
+      prisma.cart.findUnique({
+        where: { userId: auth.userId },
+        include: {
+          items: {
+            where: { savedForLater: false, deletedAt: null },
+            include: { variant: { select: { sku: true } } },
+          },
+        },
+      }),
+    ]);
+
     let addressSnapshot: Record<string, unknown> | null = null;
     if (body.addressId) {
-      const saved = await prisma.address.findFirst({
-        where: { id: body.addressId, deletedAt: null },
-      });
-      if (!saved) {
+      if (!savedAddress) {
         throw new AppError('Selected shipping address not found', 404, 'ADDRESS_NOT_FOUND');
       }
-      if (saved.userId !== auth.userId) {
+      if (savedAddress.userId !== auth.userId) {
         await recordTamperAttempt({
           prisma,
           userId: auth.userId,
@@ -271,15 +285,15 @@ export async function registerOrderRoutes(
         });
       }
       addressSnapshot = {
-        id: saved.id,
-        label: saved.label,
-        fullName: saved.fullName,
-        phone: saved.phone,
-        street: saved.street,
-        landmark: saved.landmark,
-        city: saved.city,
-        state: saved.state,
-        pinCode: saved.pinCode,
+        id: savedAddress.id,
+        label: savedAddress.label,
+        fullName: savedAddress.fullName,
+        phone: savedAddress.phone,
+        street: savedAddress.street,
+        landmark: savedAddress.landmark,
+        city: savedAddress.city,
+        state: savedAddress.state,
+        pinCode: savedAddress.pinCode,
       };
     } else if (body.shippingAddress) {
       addressSnapshot = body.shippingAddress;
@@ -295,15 +309,6 @@ export async function registerOrderRoutes(
 
     let requestedLines = body.items ?? [];
     if (requestedLines.length === 0) {
-      const dbCart = await prisma.cart.findUnique({
-        where: { userId: auth.userId },
-        include: {
-          items: {
-            where: { savedForLater: false, deletedAt: null },
-            include: { variant: true },
-          },
-        },
-      });
       if (!dbCart || dbCart.items.length === 0) {
         throw new AppError('Cannot place order with an empty cart', 400, 'EMPTY_CART');
       }
@@ -316,219 +321,237 @@ export async function registerOrderRoutes(
       }));
     }
 
-    const order = await prisma.$transaction(async (tx) => {
-      let subtotalMrpPaise = 0;
-      let subtotalSellingPaise = 0;
-
-      const orderItemsCreate: Array<{
-        productId: string;
-        variantId: string | null;
-        productNameSnapshot: string;
-        imageUrlSnapshot: string | null;
-        sizeSnapshot: string;
-        colorSnapshot: string;
-        materialSnapshot: string;
-        customWeightGrams: number | null;
-        customNote: string | null;
-        quantity: number;
-        unitMrpPaise: number;
-        unitPricePaise: number;
-        makerworldModelIdSnapshot: string | null;
-        makerworldUrlSnapshot: string | null;
-        makerworldProfileIdSnapshot: string | null;
-        printFileNameSnapshot: string | null;
-        printFileUrlSnapshot: string | null;
-      }> = [];
-
-      for (const line of requestedLines) {
-        const product = await tx.product.findFirst({
-          where: { id: line.productId, publishStatus: 'PUBLISHED', deletedAt: null },
-          include: {
-            variants: { where: { deletedAt: null } },
-            images: { where: { deletedAt: null }, orderBy: { sortOrder: 'asc' } },
-            makerworldRef: true,
-          },
-        });
-        if (!product) {
-          throw new AppError(
-            `Product ${line.productId} is unavailable for checkout`,
-            400,
-            'PRODUCT_UNAVAILABLE'
-          );
-        }
-        if (product.isAvailable === false) {
-          throw new AppError(
-            `"${product.name}" is currently not available`,
-            400,
-            'PRODUCT_OUT_OF_STOCK'
-          );
-        }
-
-        const variant =
-          (line.variantSku
-            ? product.variants.find((v) => v.sku === line.variantSku)
-            : undefined) ??
-          product.variants.find(
-            (v) =>
-              (!line.sizeLabel || v.sizeLabel === line.sizeLabel) &&
-              (!line.colorName || v.colorName === line.colorName)
-          ) ??
-          product.variants[0] ??
-          null;
-
-        if (
-          (variant && !variant.inStock) ||
-          (product.variants.length > 0 && product.variants.every((v) => !v.inStock))
-        ) {
-          throw new AppError(
-            `"${product.name}" is currently not available in stock`,
-            400,
-            'PRODUCT_OUT_OF_STOCK'
-          );
-        }
-
-        const customWeightG = line.customWeightGrams ?? null;
-        const unitPricePaise = customWeightG
-          ? calculateWeightBasedPricePaise(customWeightG)
-          : variant?.sellingPricePaise ??
-            (variant ? product.sellingPricePaise + variant.priceDeltaPaise : product.sellingPricePaise);
-        const unitMrpPaise = Math.max(unitPricePaise, product.mrpPaise);
-
-        subtotalSellingPaise += unitPricePaise * line.quantity;
-        subtotalMrpPaise += unitMrpPaise * line.quantity;
-
-        const primaryImg =
-          product.images.find((i) => i.cacheStatus === 'CACHED' && i.cdnUrl) ??
-          product.images[0];
-
-        orderItemsCreate.push({
-          productId: product.id,
-          variantId: variant?.id ?? null,
-          productNameSnapshot: product.name,
-          imageUrlSnapshot: primaryImg?.cdnUrl ?? primaryImg?.sourceUrl ?? null,
-          sizeSnapshot: customWeightG
-            ? `${customWeightG}g (Custom)`
-            : variant?.sizeLabel ?? line.sizeLabel ?? 'Standard',
-          colorSnapshot: variant?.colorName ?? line.colorName ?? 'Obsidian Black',
-          materialSnapshot: variant?.material ?? product.baseMaterial,
-          customWeightGrams: customWeightG,
-          customNote: line.customNote ?? null,
-          quantity: line.quantity,
-          unitMrpPaise,
-          unitPricePaise,
-          makerworldModelIdSnapshot: product.makerworldRef?.makerworldModelId ?? null,
-          makerworldUrlSnapshot: product.makerworldRef?.makerworldUrl ?? null,
-          makerworldProfileIdSnapshot:
-            variant?.sourceProfileId ?? product.makerworldRef?.selectedProfileId ?? null,
-          printFileNameSnapshot: product.printFileName ?? null,
-          printFileUrlSnapshot: product.printFileUrl ?? null,
-        });
-      }
-
-      const deliveryFeePaise =
-        subtotalSellingPaise >= FREE_DELIVERY_THRESHOLD_PAISE
-          ? 0
-          : STANDARD_DELIVERY_FEE_PAISE;
-      const totalAmountPaise = subtotalSellingPaise + deliveryFeePaise;
-      const discountPaise = Math.max(0, subtotalMrpPaise - subtotalSellingPaise);
-
-      const createdOrder = await tx.order.create({
-        data: {
-          orderNumber: generateOrderNumber(),
-          userId: auth.userId,
-          status: 'ORDER_PLACED',
-          paymentStatus: 'PENDING',
-          paymentMethod: body.paymentMethod,
-          subtotalMrpPaise,
-          discountPaise,
-          deliveryFeePaise,
-          totalAmountPaise,
-          shippingAddressSnapshot: addressSnapshot as object,
-          estimatedDeliveryDate: formatEstimatedDelivery(),
-          items: { create: orderItemsCreate },
-          payments: {
-            create: {
-              provider: body.paymentMethod === 'COD' ? 'cod' : 'razorpay',
-              amountPaise: totalAmountPaise,
-              currency: 'INR',
-              status: 'PENDING',
-            },
-          },
-          statusHistory: {
-            create: {
-              fromStatus: null,
-              toStatus: 'ORDER_PLACED',
-              changedByUserId: auth.userId,
-              note: `Order placed via ${body.paymentMethod}.`,
-            },
+    const uniqueProductIds = Array.from(new Set(requestedLines.map((l) => l.productId)));
+    const products = await prisma.product.findMany({
+      where: {
+        id: { in: uniqueProductIds },
+        publishStatus: 'PUBLISHED',
+        deletedAt: null,
+      },
+      include: {
+        variants: { where: { deletedAt: null } },
+        images: { where: { deletedAt: null }, orderBy: { sortOrder: 'asc' }, take: 4 },
+        makerworldRef: {
+          select: {
+            makerworldModelId: true,
+            makerworldUrl: true,
+            selectedProfileId: true,
           },
         },
-        include: {
-          items: true,
-          statusHistory: { orderBy: { createdAt: 'asc' } },
-        },
-      });
-
-      const cart = await tx.cart.findUnique({ where: { userId: auth.userId } });
-      if (cart) {
-        await tx.cartItem.updateMany({
-          where: { cartId: cart.id, savedForLater: false, deletedAt: null },
-          data: { deletedAt: new Date() },
-        });
-      }
-
-      return createdOrder;
+      },
     });
+    const productById = new Map(products.map((p) => [p.id, p]));
+
+    let subtotalMrpPaise = 0;
+    let subtotalSellingPaise = 0;
+
+    const orderItemsCreate: Array<{
+      productId: string;
+      variantId: string | null;
+      productNameSnapshot: string;
+      imageUrlSnapshot: string | null;
+      sizeSnapshot: string;
+      colorSnapshot: string;
+      materialSnapshot: string;
+      customWeightGrams: number | null;
+      customNote: string | null;
+      quantity: number;
+      unitMrpPaise: number;
+      unitPricePaise: number;
+      makerworldModelIdSnapshot: string | null;
+      makerworldUrlSnapshot: string | null;
+      makerworldProfileIdSnapshot: string | null;
+      printFileNameSnapshot: string | null;
+      printFileUrlSnapshot: string | null;
+    }> = [];
+
+    for (const line of requestedLines) {
+      const product = productById.get(line.productId);
+      if (!product) {
+        throw new AppError(
+          `Product ${line.productId} is unavailable for checkout`,
+          400,
+          'PRODUCT_UNAVAILABLE'
+        );
+      }
+      if (product.isAvailable === false) {
+        throw new AppError(
+          `"${product.name}" is currently not available`,
+          400,
+          'PRODUCT_OUT_OF_STOCK'
+        );
+      }
+
+      const variant =
+        (line.variantSku
+          ? product.variants.find((v) => v.sku === line.variantSku)
+          : undefined) ??
+        product.variants.find(
+          (v) =>
+            (!line.sizeLabel || v.sizeLabel === line.sizeLabel) &&
+            (!line.colorName || v.colorName === line.colorName)
+        ) ??
+        product.variants[0] ??
+        null;
+
+      if (
+        (variant && !variant.inStock) ||
+        (product.variants.length > 0 && product.variants.every((v) => !v.inStock))
+      ) {
+        throw new AppError(
+          `"${product.name}" is currently not available in stock`,
+          400,
+          'PRODUCT_OUT_OF_STOCK'
+        );
+      }
+
+      const customWeightG = line.customWeightGrams ?? null;
+      const unitPricePaise = customWeightG
+        ? calculateWeightBasedPricePaise(customWeightG)
+        : variant?.sellingPricePaise ??
+          (variant ? product.sellingPricePaise + variant.priceDeltaPaise : product.sellingPricePaise);
+      const unitMrpPaise = Math.max(unitPricePaise, product.mrpPaise);
+
+      subtotalSellingPaise += unitPricePaise * line.quantity;
+      subtotalMrpPaise += unitMrpPaise * line.quantity;
+
+      const primaryImg =
+        product.images.find((i) => i.cacheStatus === 'CACHED' && i.cdnUrl) ??
+        product.images[0];
+
+      orderItemsCreate.push({
+        productId: product.id,
+        variantId: variant?.id ?? null,
+        productNameSnapshot: product.name,
+        imageUrlSnapshot: primaryImg?.cdnUrl ?? primaryImg?.sourceUrl ?? null,
+        sizeSnapshot: customWeightG
+          ? `${customWeightG}g (Custom)`
+          : variant?.sizeLabel ?? line.sizeLabel ?? 'Standard',
+        colorSnapshot: variant?.colorName ?? line.colorName ?? 'Obsidian Black',
+        materialSnapshot: variant?.material ?? product.baseMaterial,
+        customWeightGrams: customWeightG,
+        customNote: line.customNote ?? null,
+        quantity: line.quantity,
+        unitMrpPaise,
+        unitPricePaise,
+        makerworldModelIdSnapshot: product.makerworldRef?.makerworldModelId ?? null,
+        makerworldUrlSnapshot: product.makerworldRef?.makerworldUrl ?? null,
+        makerworldProfileIdSnapshot:
+          variant?.sourceProfileId ?? product.makerworldRef?.selectedProfileId ?? null,
+        printFileNameSnapshot: product.printFileName ?? null,
+        printFileUrlSnapshot: product.printFileUrl ?? null,
+      });
+    }
+
+    const deliveryFeePaise =
+      subtotalSellingPaise >= FREE_DELIVERY_THRESHOLD_PAISE
+        ? 0
+        : STANDARD_DELIVERY_FEE_PAISE;
+    const totalAmountPaise = subtotalSellingPaise + deliveryFeePaise;
+    const discountPaise = Math.max(0, subtotalMrpPaise - subtotalSellingPaise);
+
+    const orderCreateOp = prisma.order.create({
+      data: {
+        orderNumber: generateOrderNumber(),
+        userId: auth.userId,
+        status: 'ORDER_PLACED',
+        paymentStatus: 'PENDING',
+        paymentMethod: body.paymentMethod,
+        subtotalMrpPaise,
+        discountPaise,
+        deliveryFeePaise,
+        totalAmountPaise,
+        shippingAddressSnapshot: addressSnapshot as object,
+        estimatedDeliveryDate: formatEstimatedDelivery(),
+        items: { create: orderItemsCreate },
+        payments: {
+          create: {
+            provider: body.paymentMethod === 'COD' ? 'cod' : 'razorpay',
+            amountPaise: totalAmountPaise,
+            currency: 'INR',
+            status: 'PENDING',
+          },
+        },
+        statusHistory: {
+          create: {
+            fromStatus: null,
+            toStatus: 'ORDER_PLACED',
+            changedByUserId: auth.userId,
+            note: `Order placed via ${body.paymentMethod}.`,
+          },
+        },
+      },
+      include: {
+        items: true,
+        statusHistory: { orderBy: { createdAt: 'asc' } },
+      },
+    });
+
+    const [order] = dbCart
+      ? await prisma.$transaction([
+          orderCreateOp,
+          prisma.cartItem.updateMany({
+            where: { cartId: dbCart.id, savedForLater: false, deletedAt: null },
+            data: { deletedAt: new Date() },
+          }),
+        ])
+      : [await orderCreateOp];
+
+    const postOrderTasks: Promise<unknown>[] = [
+      dispatchUserNotification({
+        prisma,
+        userId: auth.userId,
+        title: `Order ${order.orderNumber} Confirmed`,
+        body: `We've received your order (₹${Math.round(order.totalAmountPaise / 100)}). Print queue preparation starts soon!`,
+        type: 'ORDER_UPDATE',
+        linkUrl: `/track-order`,
+        vapid,
+      }).catch(() => {}),
+    ];
 
     if (body.referralCode) {
       const normalizedRef = body.referralCode
         .toUpperCase()
         .replace(/[^A-Z0-9_-]/g, '-')
         .replace(/-+/g, '-');
-      try {
-        const partner = await prisma.partnerLink?.findFirst?.({
-          where: { code: normalizedRef, isActive: true },
-        });
-        if (partner) {
-          const commissionPaise = Math.round(
-            (order.totalAmountPaise * Number(partner.commissionPercent)) / 100
-          );
-          await prisma.$transaction([
-            prisma.partnerConversion.create({
-              data: {
-                partnerLinkId: partner.id,
-                orderId: order.id,
-                orderNumber: order.orderNumber,
-                orderAmountPaise: order.totalAmountPaise,
-                commissionPaise,
-                status: 'APPROVED',
-                note: 'Attributed via checkout referral code',
-              },
-            }),
-            prisma.partnerLink.update({
-              where: { id: partner.id },
-              data: {
-                conversionsCount: { increment: 1 },
-                totalSalesPaise: { increment: order.totalAmountPaise },
-                totalCommissionPaise: { increment: commissionPaise },
-              },
-            }),
-          ]);
-        }
-      } catch {
-        // Referral attribution must never block customer order completion
-      }
+      postOrderTasks.push(
+        (async () => {
+          const partner = await prisma.partnerLink?.findFirst?.({
+            where: { code: normalizedRef, isActive: true },
+          });
+          if (partner) {
+            const commissionPaise = Math.round(
+              (order.totalAmountPaise * Number(partner.commissionPercent)) / 100
+            );
+            await prisma.$transaction([
+              prisma.partnerConversion.create({
+                data: {
+                  partnerLinkId: partner.id,
+                  orderId: order.id,
+                  orderNumber: order.orderNumber,
+                  orderAmountPaise: order.totalAmountPaise,
+                  commissionPaise,
+                  status: 'APPROVED',
+                  note: 'Attributed via checkout referral code',
+                },
+              }),
+              prisma.partnerLink.update({
+                where: { id: partner.id },
+                data: {
+                  conversionsCount: { increment: 1 },
+                  totalSalesPaise: { increment: order.totalAmountPaise },
+                  totalCommissionPaise: { increment: commissionPaise },
+                },
+              }),
+            ]);
+          }
+        })().catch(() => {
+          // Referral attribution must never block customer order completion
+        })
+      );
     }
 
-    await dispatchUserNotification({
-      prisma,
-      userId: auth.userId,
-      title: `Order ${order.orderNumber} Confirmed`,
-      body: `We've received your order (₹${Math.round(order.totalAmountPaise / 100)}). Print queue preparation starts soon!`,
-      type: 'ORDER_UPDATE',
-      linkUrl: `/track-order`,
-      vapid,
-    });
+    await Promise.all(postOrderTasks);
 
     return reply.status(201).send({ order: serializeOrder(order) });
   });
@@ -578,27 +601,32 @@ export async function registerOrderRoutes(
       }
     }
 
-    const updated = await prisma.$transaction(async (tx) => {
-      if (order.payments[0]) {
-        await tx.payment.update({
-          where: { id: order.payments[0].id },
-          data: {
-            provider: body.provider,
-            providerOrderId: body.providerOrderId ?? order.payments[0].providerOrderId,
-            providerPaymentId: body.providerPaymentId ?? `pay_${crypto.randomBytes(6).toString('hex')}`,
-            status: 'PAID',
-          },
-        });
-      }
-      return tx.order.update({
-        where: { id: order.id },
-        data: { paymentStatus: 'PAID' },
-        include: {
-          items: true,
-          statusHistory: { orderBy: { createdAt: 'asc' } },
-        },
-      });
+    const orderUpdateOp = prisma.order.update({
+      where: { id: order.id },
+      data: { paymentStatus: 'PAID' },
+      include: {
+        items: true,
+        statusHistory: { orderBy: { createdAt: 'asc' } },
+      },
     });
+
+    const updated = order.payments[0]
+      ? (
+          await prisma.$transaction([
+            orderUpdateOp,
+            prisma.payment.update({
+              where: { id: order.payments[0].id },
+              data: {
+                provider: body.provider,
+                providerOrderId: body.providerOrderId ?? order.payments[0].providerOrderId,
+                providerPaymentId:
+                  body.providerPaymentId ?? `pay_${crypto.randomBytes(6).toString('hex')}`,
+                status: 'PAID',
+              },
+            }),
+          ])
+        )[0]
+      : await orderUpdateOp;
 
     return { order: serializeOrder(updated) };
   });
