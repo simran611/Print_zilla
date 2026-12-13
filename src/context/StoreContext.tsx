@@ -1,6 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
-  ApiError,
   apiDelete,
   apiGet,
   apiPatch,
@@ -52,21 +52,21 @@ interface OptionalSignupAddress {
   pinCode: string;
 }
 
+export interface AddToCartOptions {
+  size?: string;
+  color?: string;
+  customWeightGrams?: number;
+  customNote?: string;
+  quantity?: number;
+}
+
 interface StoreContextValue {
   // Cart
   cart: CartItem[];
   savedForLater: SavedForLaterItem[];
   cartSummary: CartSummary;
-  addToCart: (
-    product: Product,
-    options?: {
-      size?: string;
-      color?: string;
-      customWeightGrams?: number;
-      customNote?: string;
-      quantity?: number;
-    }
-  ) => boolean;
+  addToCart: (product: Product, options?: AddToCartOptions) => boolean;
+  buyNow: (product: Product, options?: AddToCartOptions) => Promise<boolean>;
   updateCartQuantity: (itemId: string, quantity: number) => void;
   removeFromCart: (itemId: string) => void;
   saveItemForLater: (itemId: string) => void;
@@ -536,9 +536,12 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setToasts((prev) => prev.filter((t) => t.id !== id));
   };
 
+  const navigate = useNavigate();
+
   const pendingCartAddRef = useRef<{
     product: Product;
-    options?: Parameters<StoreContextValue['addToCart']>[1];
+    options?: AddToCartOptions;
+    goToCheckout?: boolean;
   } | null>(null);
 
   const openAuthModal = (reason?: string) => {
@@ -736,11 +739,16 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     return apiPost('/api/v1/auth/otp/request', { phone, purpose: 'LOGIN' });
   };
 
-  const flushPendingCartAdd = () => {
+  const flushPendingCartAdd = async () => {
     const pending = pendingCartAddRef.current;
     if (pending && getAuthToken()) {
       pendingCartAddRef.current = null;
-      executeAddToCart(pending.product, pending.options);
+      const ok = await executeAddToCart(pending.product, pending.options, {
+        silentToast: Boolean(pending.goToCheckout),
+      });
+      if (ok && pending.goToCheckout) {
+        navigate('/checkout');
+      }
     }
   };
 
@@ -760,7 +768,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       description: 'Logged in securely on this device for 6 months',
       variant: 'gold',
     });
-    flushPendingCartAdd();
+    await flushPendingCartAdd();
   };
 
   const loginWithPassword: StoreContextValue['loginWithPassword'] = async (params) => {
@@ -778,7 +786,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       title: `Welcome back, ${res.user.fullName}`,
       variant: 'gold',
     });
-    flushPendingCartAdd();
+    await flushPendingCartAdd();
   };
 
   const registerWithPassword: StoreContextValue['registerWithPassword'] = async (params) => {
@@ -797,7 +805,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       description: 'Logged in securely on this device for 6 months',
       variant: 'gold',
     });
-    flushPendingCartAdd();
+    await flushPendingCartAdd();
   };
 
   const logout = async () => {
@@ -816,7 +824,11 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     pushToast({ title: 'Signed out successfully' });
   };
 
-  const executeAddToCart: StoreContextValue['addToCart'] = (product, options) => {
+  const executeAddToCart = async (
+    product: Product,
+    options?: AddToCartOptions,
+    behavior?: { silentToast?: boolean }
+  ): Promise<boolean> => {
     const customWeight =
       typeof options?.customWeightGrams === 'number' &&
       Number.isFinite(options.customWeightGrams) &&
@@ -831,86 +843,58 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const matchingVariant = product.variantOptions?.find(
       (v) => v.sizeLabel === (options?.size ?? product.sizes[0]) && v.colorName === color
     );
-    const effectiveProduct = customWeight
-      ? {
-          ...product,
-          price: customWeight * (product.pricePerGramInr ?? 5),
-        }
-      : product;
 
-    void apiPost<BackendCartResponse>('/api/v1/cart/items', {
-      productId: product.id,
-      variantSku: matchingVariant?.sku,
-      sizeLabel: options?.size ?? product.sizes[0] ?? 'Standard',
-      colorName: color,
-      quantity: qty,
-      customWeightGrams: customWeight,
-      customNote: note,
-    })
-      .then((res) => {
-        clearLocalGuestCart();
-        applyCartPayload(res);
+    try {
+      const res = await apiPost<BackendCartResponse>('/api/v1/cart/items', {
+        productId: product.id,
+        variantSku: matchingVariant?.sku,
+        sizeLabel: options?.size ?? product.sizes[0] ?? 'Standard',
+        colorName: color,
+        quantity: qty,
+        customWeightGrams: customWeight,
+        customNote: note,
+      });
+      clearLocalGuestCart();
+      applyCartPayload(res);
+      if (!behavior?.silentToast) {
         pushToast({
           title: 'Added to Cart',
           description: `${product.name} (${size})`,
           variant: 'gold',
         });
-      })
-      .catch((err) => {
-        if (!isAuthenticated && err instanceof ApiError && err.status === 401) {
-          const existingIdx = cart.findIndex(
-            (item) =>
-              item.productId === product.id &&
-              item.selectedSize === size &&
-              item.selectedColor === color &&
-              item.customWeightGrams === customWeight &&
-              (item.customNote ?? undefined) === note
-          );
-          const nextCart =
-            existingIdx >= 0
-              ? cart.map((item, idx) =>
-                  idx === existingIdx
-                    ? { ...item, quantity: Math.min(20, item.quantity + qty) }
-                    : item
-                )
-              : [
-                  ...cart,
-                  {
-                    id: `local-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-                    productId: product.id,
-                    product: effectiveProduct,
-                    selectedSize: size,
-                    selectedColor: color,
-                    customWeightGrams: customWeight,
-                    customNote: note,
-                    quantity: qty,
-                  },
-                ];
-          applyLocalGuestCart(nextCart, savedForLater);
-          pushToast({
-            title: 'Added to Cart',
-            description: `${product.name} (${size})`,
-            variant: 'gold',
-          });
-          return;
-        }
-        pushToast({
-          title: 'Unable to add item',
-          description: err instanceof Error ? err.message : 'Please try again',
-          variant: 'error',
-        });
+      }
+      return true;
+    } catch (err) {
+      pushToast({
+        title: 'Unable to add item',
+        description: err instanceof Error ? err.message : 'Please try again',
+        variant: 'error',
       });
-
-    return true;
+      return false;
+    }
   };
 
   const addToCart: StoreContextValue['addToCart'] = (product, options) => {
     if (!isAuthenticated) {
-      pendingCartAddRef.current = { product, options };
+      pendingCartAddRef.current = { product, options, goToCheckout: false };
       openAuthModal('Please log in or sign up to add items to your cart.');
       return false;
     }
-    return executeAddToCart(product, options);
+    void executeAddToCart(product, options);
+    return true;
+  };
+
+  const buyNow: StoreContextValue['buyNow'] = async (product, options) => {
+    if (!isAuthenticated) {
+      pendingCartAddRef.current = { product, options, goToCheckout: true };
+      openAuthModal('Step 1: Log in or create an account to continue buying this item.');
+      return false;
+    }
+    const ok = await executeAddToCart(product, options, { silentToast: true });
+    if (ok) {
+      navigate('/checkout');
+    }
+    return ok;
   };
 
   const updateCartQuantity = (itemId: string, quantity: number) => {
@@ -1152,6 +1136,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         savedForLater,
         cartSummary,
         addToCart,
+        buyNow,
         updateCartQuantity,
         removeFromCart,
         saveItemForLater,

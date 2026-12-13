@@ -11,7 +11,6 @@ import {
   Truck,
   Zap,
 } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
 import { useStore } from '../../context/StoreContext';
 import type { Product } from '../../types';
 import { PriceDisplay } from '../common/PriceDisplay';
@@ -31,8 +30,7 @@ export const ProductDetails: React.FC<ProductDetailsProps> = ({ product }) => {
   const [quantity, setQuantity] = useState(1);
   const [customWeightInput, setCustomWeightInput] = useState('');
   const [customNote, setCustomNote] = useState('');
-  const { addToCart, isWishlisted, toggleWishlist } = useStore();
-  const navigate = useNavigate();
+  const { addToCart, buyNow, isWishlisted, toggleWishlist } = useStore();
 
   const wishlisted = isWishlisted(product.id);
   const ratePerGram = product.pricePerGramInr ?? 5;
@@ -81,7 +79,7 @@ export const ProductDetails: React.FC<ProductDetailsProps> = ({ product }) => {
 
   const handleBuyNow = () => {
     if (!isOptionAvailable) return;
-    const added = addToCart(
+    void buyNow(
       activeVariant || validCustomWeight
         ? { ...product, price: displayPrice, originalPrice: displayOriginalPrice }
         : product,
@@ -93,9 +91,6 @@ export const ProductDetails: React.FC<ProductDetailsProps> = ({ product }) => {
         quantity,
       }
     );
-    if (added) {
-      navigate('/checkout');
-    }
   };
 
   return (

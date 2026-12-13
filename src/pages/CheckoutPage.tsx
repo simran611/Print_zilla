@@ -2,13 +2,17 @@ import React, { useState } from 'react';
 import {
   ArrowLeft,
   Check,
+  CheckCircle2,
   CreditCard,
   Landmark,
+  Lock,
   MapPin,
   Plus,
+  ShieldCheck,
   ShoppingBag,
   Smartphone,
   Truck,
+  UserCheck,
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { PriceSummaryCard } from '../components/cart/PriceSummaryCard';
@@ -17,8 +21,43 @@ import { useStore } from '../context/StoreContext';
 import type { Address, PaymentMethodType } from '../types';
 import { formatINR } from '../utils/format';
 
+const INDIAN_STATES = [
+  'Andhra Pradesh',
+  'Assam',
+  'Bihar',
+  'Chandigarh',
+  'Chhattisgarh',
+  'Delhi',
+  'Goa',
+  'Gujarat',
+  'Haryana',
+  'Himachal Pradesh',
+  'Jammu & Kashmir',
+  'Jharkhand',
+  'Karnataka',
+  'Kerala',
+  'Madhya Pradesh',
+  'Maharashtra',
+  'Odisha',
+  'Punjab',
+  'Rajasthan',
+  'Tamil Nadu',
+  'Telangana',
+  'Uttar Pradesh',
+  'Uttarakhand',
+  'West Bengal',
+];
+
+const PAYMENT_LABELS: Record<PaymentMethodType, string> = {
+  UPI: 'UPI (GPay, PhonePe, Paytm)',
+  CARD: 'Credit / Debit Card',
+  COD: 'Cash on Delivery (COD)',
+  NETBANKING: 'Net Banking & Wallets',
+};
+
 export const CheckoutPage: React.FC = () => {
   const {
+    user,
     cart,
     cartSummary,
     addresses,
@@ -30,46 +69,37 @@ export const CheckoutPage: React.FC = () => {
   } = useStore();
   const navigate = useNavigate();
 
-  const [step, setStep] = useState<1 | 2 | 3>(1);
+  const [step, setStep] = useState<2 | 3 | 4>(2);
+  const activeStep: 1 | 2 | 3 | 4 = !isAuthenticated ? 1 : step;
+
   const [selectedAddressId, setSelectedAddressId] = useState<string>(
-    addresses.find((a) => a.isDefault)?.id ?? addresses[0]?.id ?? ''
+    () => addresses.find((a) => a.isDefault)?.id ?? addresses[0]?.id ?? ''
   );
-  const [showNewAddressForm, setShowNewAddressForm] = useState(addresses.length === 0);
-  const [newAddress, setNewAddress] = useState<Omit<Address, 'id'>>({
-    fullName: '',
-    phone: '',
-    street: '',
-    city: '',
-    state: '',
-    pinCode: '',
-    label: 'Home',
-    isDefault: true,
-  });
+  const [showNewAddressForm, setShowNewAddressForm] = useState(() => addresses.length === 0);
+
+  const [fullName, setFullName] = useState(() => user.name || '');
+  const [phone, setPhone] = useState(() => user.phone || '');
+  const [pinCode, setPinCode] = useState('');
+  const [flatHouse, setFlatHouse] = useState('');
+  const [areaStreet, setAreaStreet] = useState('');
+  const [landmark, setLandmark] = useState('');
+  const [city, setCity] = useState('');
+  const [stateName, setStateName] = useState('');
+  const [addressLabel, setAddressLabel] = useState<Address['label']>('Home');
+  const [deliveryInstructions, setDeliveryInstructions] = useState('');
+  const [savingAddress, setSavingAddress] = useState(false);
 
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethodType>('UPI');
   const [upiId, setUpiId] = useState('');
+  const [placingOrder, setPlacingOrder] = useState(false);
 
-  if (!isAuthenticated) {
-    return (
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 py-16">
-        <EmptyState
-          icon={<ShoppingBag className="w-6 h-6" />}
-          title="Sign in to complete checkout"
-          description="Log in with your phone OTP or password to confirm your delivery address and place your order."
-          actionLabel="SIGN IN TO CHECKOUT"
-          onAction={() => openAuthModal('Please log in to complete your order.')}
-        />
-      </div>
-    );
-  }
-
-  if (cart.length === 0) {
+  if (isAuthenticated && cart.length === 0) {
     return (
       <div className="max-w-7xl mx-auto px-4 sm:px-6 py-16">
         <EmptyState
           icon={<ShoppingBag className="w-6 h-6" />}
           title="Your checkout bag is empty"
-          description="Add a 3D printed creation to your cart before proceeding to checkout."
+          description="Choose a 3D printed creation and click Add to Cart or Buy Now before proceeding to checkout."
           actionLabel="SHOP NOW"
           actionTo="/shop"
         />
@@ -82,36 +112,64 @@ export const CheckoutPage: React.FC = () => {
 
   const handleSaveNewAddress = async (e: React.FormEvent) => {
     e.preventDefault();
+    const cleanName = fullName.trim() || user.name.trim();
+    const cleanPhone = phone.trim() || user.phone.trim();
+    const combinedStreet = [flatHouse.trim(), areaStreet.trim()].filter(Boolean).join(', ');
+
     if (
-      !newAddress.fullName.trim() ||
-      !newAddress.phone.trim() ||
-      !newAddress.street.trim() ||
-      !newAddress.city.trim() ||
-      !newAddress.state.trim() ||
-      !newAddress.pinCode.trim()
+      !cleanName ||
+      !cleanPhone ||
+      !combinedStreet ||
+      !city.trim() ||
+      !stateName.trim() ||
+      !/^\d{6}$/.test(pinCode.trim())
     ) {
-      pushToast({ title: 'Please fill all required address fields', variant: 'error' });
+      pushToast({
+        title: 'Please complete all required address fields (including 6-digit PIN code)',
+        variant: 'error',
+      });
       return;
     }
+
+    setSavingAddress(true);
     try {
-      const created = await addAddress(newAddress);
+      const created = await addAddress({
+        fullName: cleanName,
+        phone: cleanPhone,
+        street: combinedStreet,
+        landmark:
+          [landmark.trim(), deliveryInstructions.trim()].filter(Boolean).join(' • ') ||
+          undefined,
+        city: city.trim(),
+        state: stateName.trim(),
+        pinCode: pinCode.trim(),
+        label: addressLabel,
+        isDefault: true,
+      });
       setSelectedAddressId(created.id);
       setShowNewAddressForm(false);
-      setStep(2);
+      setStep(3);
     } catch (err) {
       pushToast({
         title: 'Could not save address',
         description: err instanceof Error ? err.message : 'Please try again',
         variant: 'error',
       });
+    } finally {
+      setSavingAddress(false);
     }
   };
 
-  const handlePlaceOrder = async () => {
-    if (!activeAddress) {
-      setStep(1);
+  const handleConfirmOrder = async () => {
+    if (!isAuthenticated) {
+      openAuthModal('Step 1: Log in to place your order.');
       return;
     }
+    if (!activeAddress) {
+      setStep(2);
+      return;
+    }
+    setPlacingOrder(true);
     try {
       const order = await placeOrder({
         address: activeAddress,
@@ -124,33 +182,41 @@ export const CheckoutPage: React.FC = () => {
         description: err instanceof Error ? err.message : 'Please try again',
         variant: 'error',
       });
+    } finally {
+      setPlacingOrder(false);
     }
   };
 
   const steps = [
-    { num: 1 as const, label: 'Delivery Address' },
-    { num: 2 as const, label: 'Order Summary' },
-    { num: 3 as const, label: 'Payment' },
+    { num: 1 as const, label: 'Login' },
+    { num: 2 as const, label: 'Address & Info' },
+    { num: 3 as const, label: 'Payment Method' },
+    { num: 4 as const, label: 'Confirm Order' },
   ];
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8 space-y-8">
-      {/* Multi-step Indicator */}
+      {/* 4-Step Amazon-Style Progress Header */}
       <div className="bg-[#FAF9F6] border border-[#E6E2D8] rounded-2xl p-4 sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-4">
-          <h1 className="text-xl sm:text-2xl font-extrabold text-[#111111]">
+          <h1 className="text-xl sm:text-2xl font-extrabold text-[#111111] flex items-center gap-2">
+            <Lock className="w-5 h-5 text-[#9E7722]" />
             Secure Checkout
           </h1>
-          <div className="flex items-center gap-2 sm:gap-4">
+          <div className="flex items-center gap-2 sm:gap-3 flex-wrap">
             {steps.map((s, idx) => {
-              const completed = step > s.num;
-              const current = step === s.num;
+              const completed = activeStep > s.num;
+              const current = activeStep === s.num;
+              const clickable = isAuthenticated && s.num >= 2 && s.num < activeStep;
               return (
                 <React.Fragment key={s.num}>
                   <button
                     type="button"
-                    onClick={() => s.num < step && setStep(s.num)}
-                    className={`flex items-center gap-2 text-xs sm:text-sm font-bold cursor-pointer ${
+                    disabled={!clickable}
+                    onClick={() => clickable && setStep(s.num as 2 | 3 | 4)}
+                    className={`flex items-center gap-2 text-xs sm:text-sm font-bold ${
+                      clickable ? 'cursor-pointer' : 'cursor-default'
+                    } ${
                       current
                         ? 'text-[#111111]'
                         : completed
@@ -172,7 +238,7 @@ export const CheckoutPage: React.FC = () => {
                     <span className="hidden sm:inline">{s.label}</span>
                   </button>
                   {idx < steps.length - 1 && (
-                    <span className="w-6 sm:w-10 h-[1px] bg-[#E6E2D8]" />
+                    <span className="w-4 sm:w-8 h-[1px] bg-[#E6E2D8]" />
                   )}
                 </React.Fragment>
               );
@@ -183,13 +249,49 @@ export const CheckoutPage: React.FC = () => {
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
         <div className="lg:col-span-8 space-y-6">
-          {/* STEP 1: DELIVERY ADDRESS */}
-          {step === 1 && (
+          {/* STEP 1: ACCOUNT / LOGIN */}
+          {activeStep === 1 ? (
+            <div className="bg-white border border-[#E6E2D8] rounded-2xl p-6 sm:p-8 space-y-4">
+              <div className="flex items-center gap-2.5 text-[#111111]">
+                <UserCheck className="w-5 h-5 text-[#9E7722]" />
+                <h2 className="text-lg font-extrabold">1. Login or Create Account</h2>
+              </div>
+              <p className="text-sm text-zinc-600 leading-relaxed">
+                Sign in with your mobile OTP, email, or password to enter your delivery address, choose a payment option, and confirm your 3D print order.
+              </p>
+              <button
+                type="button"
+                onClick={() => openAuthModal('Step 1: Log in or sign up to continue checkout.')}
+                className="h-12 px-8 rounded-xl gold-shimmer-btn font-extrabold text-sm tracking-wide cursor-pointer"
+              >
+                LOG IN / SIGN UP TO CONTINUE
+              </button>
+            </div>
+          ) : (
+            <div className="bg-white border border-[#E6E2D8] rounded-2xl px-5 py-3.5 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3 text-xs sm:text-sm">
+                <span className="w-6 h-6 rounded-full gold-metallic-bg text-[#111111] flex items-center justify-center shrink-0">
+                  <Check className="w-3.5 h-3.5" />
+                </span>
+                <div>
+                  <span className="font-bold text-[#111111]">1. Logged in as {user.name}</span>
+                  {(user.phone || user.email) && (
+                    <span className="text-zinc-500 ml-2">
+                      ({user.phone || user.email})
+                    </span>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* STEP 2: DELIVERY ADDRESS & CUSTOMER INFO */}
+          {activeStep === 2 && (
             <div className="bg-white border border-[#E6E2D8] rounded-2xl p-5 sm:p-6 space-y-5">
               <div className="flex items-center justify-between">
                 <h2 className="text-lg font-bold text-[#111111] flex items-center gap-2">
                   <MapPin className="w-5 h-5 text-[#9E7722]" />
-                  1. Delivery Address
+                  2. Delivery Address &amp; Contact Info
                 </h2>
                 {!showNewAddressForm && (
                   <button
@@ -206,7 +308,7 @@ export const CheckoutPage: React.FC = () => {
               {!showNewAddressForm && addresses.length > 0 ? (
                 <div className="space-y-3">
                   {addresses.map((addr) => {
-                    const active = selectedAddressId === addr.id;
+                    const active = (selectedAddressId || addresses[0]?.id) === addr.id;
                     return (
                       <label
                         key={addr.id}
@@ -232,9 +334,11 @@ export const CheckoutPage: React.FC = () => {
                               </span>
                             </div>
                             <p className="text-zinc-600 text-xs sm:text-sm">
-                              {addr.street}, {addr.city}, {addr.state} – {addr.pinCode}
+                              {addr.street}
+                              {addr.landmark ? `, ${addr.landmark}` : ''}, {addr.city},{' '}
+                              {addr.state} – {addr.pinCode}
                             </p>
-                            <p className="text-xs text-zinc-500">Phone: {addr.phone}</p>
+                            <p className="text-xs text-zinc-500">Mobile: {addr.phone}</p>
                           </div>
                         </div>
                       </label>
@@ -244,107 +348,165 @@ export const CheckoutPage: React.FC = () => {
                   <div className="pt-2">
                     <button
                       type="button"
-                      onClick={() => setStep(2)}
+                      onClick={() => setStep(3)}
                       className="h-11 px-7 rounded-xl gold-shimmer-btn font-extrabold text-sm tracking-wide cursor-pointer"
                     >
-                      DELIVER HERE &amp; CONTINUE
+                      DELIVER TO THIS ADDRESS
                     </button>
                   </div>
                 </div>
               ) : (
                 <form onSubmit={handleSaveNewAddress} className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
-                    <label className="block text-xs font-bold text-zinc-600 mb-1">
-                      Full Name *
+                    <label className="block text-xs font-bold text-zinc-700 mb-1">
+                      Full Name (First and Last name) *
                     </label>
                     <input
                       type="text"
                       required
-                      value={newAddress.fullName}
-                      onChange={(e) =>
-                        setNewAddress({ ...newAddress, fullName: e.target.value })
-                      }
+                      value={fullName}
+                      onChange={(e) => setFullName(e.target.value)}
+                      placeholder="Receiver's full name"
                       className="w-full h-10 px-3 rounded-lg border border-[#E6E2D8] text-sm focus:outline-none focus:border-[#C69A3B]"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-bold text-zinc-600 mb-1">
-                      Phone Number *
+                    <label className="block text-xs font-bold text-zinc-700 mb-1">
+                      Mobile Number *
                     </label>
                     <input
                       type="tel"
                       required
-                      value={newAddress.phone}
-                      onChange={(e) =>
-                        setNewAddress({ ...newAddress, phone: e.target.value })
-                      }
-                      placeholder="+91 98XXXXXXXX"
-                      className="w-full h-10 px-3 rounded-lg border border-[#E6E2D8] text-sm focus:outline-none focus:border-[#C69A3B]"
-                    />
-                  </div>
-                  <div className="sm:col-span-2">
-                    <label className="block text-xs font-bold text-zinc-600 mb-1">
-                      Street Address / Flat / Building *
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={newAddress.street}
-                      onChange={(e) =>
-                        setNewAddress({ ...newAddress, street: e.target.value })
-                      }
+                      value={phone}
+                      onChange={(e) => setPhone(e.target.value)}
+                      placeholder="+91 98XXXXXXXX (for delivery updates)"
                       className="w-full h-10 px-3 rounded-lg border border-[#E6E2D8] text-sm focus:outline-none focus:border-[#C69A3B]"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-bold text-zinc-600 mb-1">
-                      City *
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={newAddress.city}
-                      onChange={(e) =>
-                        setNewAddress({ ...newAddress, city: e.target.value })
-                      }
-                      className="w-full h-10 px-3 rounded-lg border border-[#E6E2D8] text-sm focus:outline-none focus:border-[#C69A3B]"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-bold text-zinc-600 mb-1">
-                      State *
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={newAddress.state}
-                      onChange={(e) =>
-                        setNewAddress({ ...newAddress, state: e.target.value })
-                      }
-                      className="w-full h-10 px-3 rounded-lg border border-[#E6E2D8] text-sm focus:outline-none focus:border-[#C69A3B]"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-bold text-zinc-600 mb-1">
+                    <label className="block text-xs font-bold text-zinc-700 mb-1">
                       PIN Code *
                     </label>
                     <input
                       type="text"
                       required
                       maxLength={6}
-                      value={newAddress.pinCode}
-                      onChange={(e) =>
-                        setNewAddress({ ...newAddress, pinCode: e.target.value })
-                      }
+                      inputMode="numeric"
+                      value={pinCode}
+                      onChange={(e) => setPinCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                      placeholder="6-digit PIN code (e.g. 400050)"
+                      className="w-full h-10 px-3 rounded-lg border border-[#E6E2D8] text-sm focus:outline-none focus:border-[#C69A3B]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-zinc-700 mb-1">
+                      Address Type *
+                    </label>
+                    <div className="grid grid-cols-3 gap-2">
+                      {(['Home', 'Work', 'Studio'] as const).map((lbl) => (
+                        <button
+                          key={lbl}
+                          type="button"
+                          onClick={() => setAddressLabel(lbl)}
+                          className={`h-10 rounded-lg border text-xs font-bold cursor-pointer transition ${
+                            addressLabel === lbl
+                              ? 'bg-[#111111] text-[#EAD28B] border-[#111111]'
+                              : 'bg-white text-zinc-700 border-[#E6E2D8]'
+                          }`}
+                        >
+                          {lbl}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="block text-xs font-bold text-zinc-700 mb-1">
+                      Flat, House no., Building, Company, Apartment *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={flatHouse}
+                      onChange={(e) => setFlatHouse(e.target.value)}
+                      placeholder="e.g. Flat 402, Lotus Residency"
+                      className="w-full h-10 px-3 rounded-lg border border-[#E6E2D8] text-sm focus:outline-none focus:border-[#C69A3B]"
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="block text-xs font-bold text-zinc-700 mb-1">
+                      Area, Street, Sector, Village *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={areaStreet}
+                      onChange={(e) => setAreaStreet(e.target.value)}
+                      placeholder="e.g. Pali Hill Road, Bandra West"
+                      className="w-full h-10 px-3 rounded-lg border border-[#E6E2D8] text-sm focus:outline-none focus:border-[#C69A3B]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-zinc-700 mb-1">
+                      Landmark (Optional)
+                    </label>
+                    <input
+                      type="text"
+                      value={landmark}
+                      onChange={(e) => setLandmark(e.target.value)}
+                      placeholder="e.g. Near Metro Gate 2"
+                      className="w-full h-10 px-3 rounded-lg border border-[#E6E2D8] text-sm focus:outline-none focus:border-[#C69A3B]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-zinc-700 mb-1">
+                      Town / City *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={city}
+                      onChange={(e) => setCity(e.target.value)}
+                      placeholder="e.g. Mumbai"
+                      className="w-full h-10 px-3 rounded-lg border border-[#E6E2D8] text-sm focus:outline-none focus:border-[#C69A3B]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-zinc-700 mb-1">
+                      State *
+                    </label>
+                    <select
+                      required
+                      value={stateName}
+                      onChange={(e) => setStateName(e.target.value)}
+                      className="w-full h-10 px-3 rounded-lg border border-[#E6E2D8] text-sm bg-white focus:outline-none focus:border-[#C69A3B]"
+                    >
+                      <option value="">Choose a state</option>
+                      {INDIAN_STATES.map((st) => (
+                        <option key={st} value={st}>
+                          {st}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-zinc-700 mb-1">
+                      Delivery Instructions (Optional)
+                    </label>
+                    <input
+                      type="text"
+                      value={deliveryInstructions}
+                      onChange={(e) => setDeliveryInstructions(e.target.value)}
+                      placeholder="e.g. Call on arrival / Leave at reception"
                       className="w-full h-10 px-3 rounded-lg border border-[#E6E2D8] text-sm focus:outline-none focus:border-[#C69A3B]"
                     />
                   </div>
                   <div className="sm:col-span-2 flex items-center gap-3 pt-2">
                     <button
                       type="submit"
-                      className="h-11 px-6 rounded-xl gold-shimmer-btn font-extrabold text-sm cursor-pointer"
+                      disabled={savingAddress}
+                      className="h-11 px-7 rounded-xl gold-shimmer-btn font-extrabold text-sm cursor-pointer disabled:opacity-50"
                     >
-                      Save &amp; Continue
+                      {savingAddress ? 'Saving Address...' : 'SAVE & USE THIS ADDRESS'}
                     </button>
                     {addresses.length > 0 && (
                       <button
@@ -361,70 +523,12 @@ export const CheckoutPage: React.FC = () => {
             </div>
           )}
 
-          {/* STEP 2: ORDER SUMMARY */}
-          {step === 2 && (
-            <div className="bg-white border border-[#E6E2D8] rounded-2xl p-5 sm:p-6 space-y-5">
-              <div className="flex items-center justify-between">
-                <h2 className="text-lg font-bold text-[#111111]">2. Order Summary</h2>
-                <button
-                  type="button"
-                  onClick={() => setStep(1)}
-                  className="text-xs font-bold text-[#9E7722] inline-flex items-center gap-1 cursor-pointer"
-                >
-                  <ArrowLeft className="w-3.5 h-3.5" />
-                  Change Address
-                </button>
-              </div>
-
-              {activeAddress && (
-                <div className="p-3.5 rounded-xl bg-[#FAF9F6] border border-[#E6E2D8] text-xs text-zinc-700">
-                  <span className="font-bold text-[#111111]">Delivering to:</span>{' '}
-                  {activeAddress.fullName} — {activeAddress.street}, {activeAddress.city},{' '}
-                  {activeAddress.state} ({activeAddress.pinCode})
-                </div>
-              )}
-
-              <div className="divide-y divide-zinc-100">
-                {cart.map((item) => (
-                  <div key={item.id} className="py-3.5 flex items-center gap-4">
-                    <img
-                      src={item.product.images[0]}
-                      alt={item.product.name}
-                      className="w-16 h-16 rounded-lg object-cover bg-[#FAF9F6] border border-zinc-100 shrink-0"
-                    />
-                    <div className="flex-1 min-w-0">
-                      <p className="text-sm font-bold text-[#111111] truncate">
-                        {item.product.name}
-                      </p>
-                      <p className="text-xs text-zinc-500">
-                        {item.selectedSize} • {item.selectedColor} • Qty: {item.quantity}
-                      </p>
-                    </div>
-                    <p className="text-sm font-extrabold text-[#111111] shrink-0">
-                      {formatINR(item.product.price * item.quantity)}
-                    </p>
-                  </div>
-                ))}
-              </div>
-
-              <div className="pt-2">
-                <button
-                  type="button"
-                  onClick={() => setStep(3)}
-                  className="h-11 px-7 rounded-xl gold-shimmer-btn font-extrabold text-sm tracking-wide cursor-pointer"
-                >
-                  CONTINUE TO PAYMENT
-                </button>
-              </div>
-            </div>
-          )}
-
           {/* STEP 3: PAYMENT METHOD */}
-          {step === 3 && (
+          {activeStep === 3 && (
             <div className="bg-white border border-[#E6E2D8] rounded-2xl p-5 sm:p-6 space-y-5">
               <div className="flex items-center justify-between">
                 <h2 className="text-lg font-bold text-[#111111]">
-                  3. Payment Method
+                  3. Select a Payment Method
                 </h2>
                 <button
                   type="button"
@@ -432,7 +536,7 @@ export const CheckoutPage: React.FC = () => {
                   className="text-xs font-bold text-[#9E7722] inline-flex items-center gap-1 cursor-pointer"
                 >
                   <ArrowLeft className="w-3.5 h-3.5" />
-                  Back
+                  Change Address
                 </button>
               </div>
 
@@ -507,10 +611,122 @@ export const CheckoutPage: React.FC = () => {
 
               <button
                 type="button"
-                onClick={handlePlaceOrder}
-                className="w-full sm:w-auto h-12 px-9 rounded-xl gold-shimmer-btn font-extrabold text-sm tracking-wide cursor-pointer"
+                onClick={() => setStep(4)}
+                className="w-full sm:w-auto h-12 px-8 rounded-xl gold-shimmer-btn font-extrabold text-sm tracking-wide cursor-pointer"
               >
-                PLACE ORDER • {formatINR(cartSummary.grandTotal)}
+                USE THIS PAYMENT METHOD &amp; REVIEW ORDER
+              </button>
+            </div>
+          )}
+
+          {/* STEP 4: REVIEW & CONFIRM ORDER */}
+          {activeStep === 4 && (
+            <div className="bg-white border border-[#E6E2D8] rounded-2xl p-5 sm:p-6 space-y-5">
+              <div className="flex items-center justify-between">
+                <h2 className="text-lg font-bold text-[#111111] flex items-center gap-2">
+                  <CheckCircle2 className="w-5 h-5 text-[#9E7722]" />
+                  4. Review Items &amp; Confirm Order
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => setStep(3)}
+                  className="text-xs font-bold text-[#9E7722] inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5" />
+                  Back
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                <div className="p-4 rounded-xl bg-[#FAF9F6] border border-[#E6E2D8] space-y-1">
+                  <div className="flex items-center justify-between">
+                    <span className="font-extrabold uppercase tracking-wider text-[10px] text-[#9E7722]">
+                      Delivering To
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setStep(2)}
+                      className="text-[11px] font-bold text-[#9E7722] hover:underline cursor-pointer"
+                    >
+                      Change
+                    </button>
+                  </div>
+                  {activeAddress && (
+                    <>
+                      <p className="font-bold text-[#111111]">
+                        {activeAddress.fullName} ({activeAddress.label})
+                      </p>
+                      <p className="text-zinc-600">
+                        {activeAddress.street}
+                        {activeAddress.landmark ? `, ${activeAddress.landmark}` : ''},{' '}
+                        {activeAddress.city}, {activeAddress.state} – {activeAddress.pinCode}
+                      </p>
+                      <p className="text-zinc-500">Mobile: {activeAddress.phone}</p>
+                    </>
+                  )}
+                </div>
+
+                <div className="p-4 rounded-xl bg-[#FAF9F6] border border-[#E6E2D8] space-y-1">
+                  <div className="flex items-center justify-between">
+                    <span className="font-extrabold uppercase tracking-wider text-[10px] text-[#9E7722]">
+                      Payment Method
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setStep(3)}
+                      className="text-[11px] font-bold text-[#9E7722] hover:underline cursor-pointer"
+                    >
+                      Change
+                    </button>
+                  </div>
+                  <p className="font-bold text-[#111111]">{PAYMENT_LABELS[paymentMethod]}</p>
+                  {paymentMethod === 'UPI' && upiId.trim() && (
+                    <p className="text-zinc-600">UPI ID: {upiId.trim()}</p>
+                  )}
+                  <p className="text-zinc-500 inline-flex items-center gap-1 pt-1">
+                    <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
+                    Order places only after clicking Confirm Order
+                  </p>
+                </div>
+              </div>
+
+              <div className="divide-y divide-[#EFECE4] border-t border-[#EFECE4]">
+                {cart.map((item) => (
+                  <div key={item.id} className="py-3.5 flex items-center gap-4">
+                    <img
+                      src={item.product.images[0]}
+                      alt={item.product.name}
+                      className="w-16 h-16 rounded-lg object-cover bg-[#FAF9F6] border border-[#E6E2D8] shrink-0"
+                    />
+                    <div className="flex-1 min-w-0">
+                      <p className="text-sm font-bold text-[#111111] truncate">
+                        {item.product.name}
+                      </p>
+                      <p className="text-xs text-zinc-500">
+                        {item.selectedSize} • {item.selectedColor} • Qty: {item.quantity}
+                      </p>
+                      {item.customNote && (
+                        <p className="text-[11px] text-[#8E6919] mt-0.5">
+                          Note: {item.customNote}
+                        </p>
+                      )}
+                    </div>
+                    <p className="text-sm font-extrabold text-[#111111] shrink-0">
+                      {formatINR(item.product.price * item.quantity)}
+                    </p>
+                  </div>
+                ))}
+              </div>
+
+              <button
+                type="button"
+                disabled={placingOrder}
+                onClick={() => void handleConfirmOrder()}
+                className="w-full h-12 rounded-xl gold-shimmer-btn font-extrabold text-sm tracking-wide cursor-pointer disabled:opacity-50"
+              >
+                {placingOrder
+                  ? 'CONFIRMING YOUR ORDER...'
+                  : `CONFIRM & PLACE ORDER • ${formatINR(cartSummary.grandTotal)}`}
               </button>
             </div>
           )}

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Heart, Plus, ShoppingBag, Sparkles } from 'lucide-react';
+import { Heart, Plus, ShoppingBag, Sparkles, Zap } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useStore } from '../../context/StoreContext';
 import type { Product } from '../../types';
@@ -13,7 +13,7 @@ interface ProductCardProps {
 }
 
 export const ProductCard: React.FC<ProductCardProps> = ({ product, layout = 'grid' }) => {
-  const { isWishlisted, toggleWishlist, addToCart } = useStore();
+  const { isWishlisted, toggleWishlist, addToCart, buyNow } = useStore();
   const [heartAnimating, setHeartAnimating] = useState(false);
   const wishlisted = isWishlisted(product.id);
 
@@ -29,6 +29,12 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, layout = 'gri
     e.preventDefault();
     e.stopPropagation();
     addToCart(product);
+  };
+
+  const handleBuyNow = (e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    void buyNow(product);
   };
 
   const visibleBadges = product.badges.filter((badge) => badge !== 'Bestseller');
@@ -114,15 +120,26 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, layout = 'gri
               discountPercent={product.discountPercent}
               showDiscountTag={false}
             />
-            <button
-              type="button"
-              onClick={handleAddToCart}
-              disabled={!product.inStock}
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg text-xs font-bold tracking-wide gold-shimmer-btn cursor-pointer disabled:opacity-50"
-            >
-              <ShoppingBag className="w-4 h-4" />
-              Add to Cart
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={handleAddToCart}
+                disabled={!product.inStock}
+                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg text-xs font-bold tracking-wide border border-[#111111] bg-white text-[#111111] hover:bg-[#FAF9F6] transition cursor-pointer disabled:opacity-50"
+              >
+                <ShoppingBag className="w-3.5 h-3.5" />
+                {product.inStock ? 'Add to Cart' : 'Not Available'}
+              </button>
+              <button
+                type="button"
+                onClick={handleBuyNow}
+                disabled={!product.inStock}
+                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg text-xs font-extrabold tracking-wide gold-shimmer-btn cursor-pointer disabled:opacity-50"
+              >
+                <Zap className="w-3.5 h-3.5" />
+                Buy Now
+              </button>
+            </div>
           </div>
         </div>
       </div>
@@ -208,15 +225,34 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, layout = 'gri
           showDiscountTag={false}
         />
 
-        <button
-          type="button"
-          onClick={handleAddToCart}
-          disabled={!product.inStock}
-          className="w-full h-9 rounded-lg text-xs font-bold tracking-wide inline-flex items-center justify-center gap-1.5 product-card-add-btn cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-        >
-          <Plus className="w-3.5 h-3.5" />
-          {product.inStock ? 'Add to Cart' : 'Not Available'}
-        </button>
+        {product.inStock ? (
+          <div className="grid grid-cols-2 gap-1.5">
+            <button
+              type="button"
+              onClick={handleAddToCart}
+              className="h-9 rounded-lg text-[11px] font-bold tracking-wide inline-flex items-center justify-center gap-1 border border-[#111111] bg-white text-[#111111] hover:bg-[#FAF9F6] transition cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              Add to Cart
+            </button>
+            <button
+              type="button"
+              onClick={handleBuyNow}
+              className="h-9 rounded-lg text-[11px] font-extrabold tracking-wide inline-flex items-center justify-center gap-1 gold-shimmer-btn cursor-pointer"
+            >
+              <Zap className="w-3.5 h-3.5" />
+              Buy Now
+            </button>
+          </div>
+        ) : (
+          <button
+            type="button"
+            disabled
+            className="w-full h-9 rounded-lg text-xs font-bold tracking-wide inline-flex items-center justify-center gap-1.5 bg-zinc-100 text-zinc-400 border border-zinc-200 cursor-not-allowed"
+          >
+            Not Available
+          </button>
+        )}
       </div>
     </div>
   );
