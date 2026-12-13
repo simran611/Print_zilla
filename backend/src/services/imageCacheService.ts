@@ -3,9 +3,10 @@ import path from 'node:path';
 import type { MediaRightsStatus, PrismaClient } from '@prisma/client';
 import type { IMakerWorldProvider } from '../integrations/makerworld/types.js';
 import { MAX_IMAGE_BYTES, validateImageBuffer } from '../utils/imageValidator.js';
+import { resolveStorageDir } from '../utils/storagePath.js';
 import { isSafeExternalHttpUrl } from './pipelineGuard.js';
 
-const STORAGE_DIR = path.resolve(process.cwd(), 'storage', 'images');
+const STORAGE_DIR = resolveStorageDir('images');
 const inFlightRecoveries = new Map<
   string,
   Promise<{ bytes: Buffer; mime: string; storageKey: string }>

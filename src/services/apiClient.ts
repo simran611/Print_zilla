@@ -1,6 +1,12 @@
-export const API_BASE_URL = (
-  import.meta.env.VITE_API_BASE_URL || 'http://localhost:4000'
-).replace(/\/+$/, '');
+const rawConfiguredApiBase = (import.meta.env.VITE_API_BASE_URL || '').trim();
+const resolvedApiBase =
+  rawConfiguredApiBase && !rawConfiguredApiBase.includes('print-zilla.onrender.com')
+    ? rawConfiguredApiBase
+    : import.meta.env.DEV
+    ? 'http://localhost:4000'
+    : '';
+
+export const API_BASE_URL = resolvedApiBase.replace(/\/+$/, '');
 
 const AUTH_TOKEN_KEY = 'print_zilla_auth_token_v1';
 const DEVICE_ID_KEY = 'print_zilla_device_id_v1';

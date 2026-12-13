@@ -8,8 +8,9 @@ import { AppError } from '../middleware/errorHandler.js';
 import { dispatchUserNotification, type VapidConfig } from '../services/notificationService.js';
 import { rejectTamperedPayloadFields } from '../services/securityGuard.js';
 import { requireActiveSession } from '../utils/auth.js';
+import { resolveStorageDir } from '../utils/storagePath.js';
 
-const CUSTOM_MODEL_DIR = path.resolve(process.cwd(), 'storage', 'custom-models');
+const CUSTOM_MODEL_DIR = resolveStorageDir('custom-models');
 const MAX_CUSTOM_MODEL_BYTES = 25 * 1024 * 1024; // 25 MB
 const ALLOWED_MODEL_EXTENSIONS = new Set(['.stl', '.obj', '.3mf']);
 

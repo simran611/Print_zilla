@@ -12,9 +12,10 @@ import { isSafeExternalHttpUrl } from '../services/pipelineGuard.js';
 import { calculateWeightBasedPricePaise } from '../services/pricingEngine.js';
 import { requireAdminUser } from '../utils/auth.js';
 import { invalidateAllCatalogCaches } from '../utils/responseCache.js';
+import { resolveStorageDir } from '../utils/storagePath.js';
 
-const PRODUCT_MODEL_DIR = path.resolve(process.cwd(), 'storage', 'product-models');
-const CUSTOM_MODEL_DIR = path.resolve(process.cwd(), 'storage', 'custom-models');
+const PRODUCT_MODEL_DIR = resolveStorageDir('product-models');
+const CUSTOM_MODEL_DIR = resolveStorageDir('custom-models');
 const ALLOWED_MODEL_EXTENSIONS = new Set(['.stl', '.obj', '.3mf']);
 const MAX_MODEL_FILE_BYTES = 25 * 1024 * 1024;
 

@@ -51,8 +51,22 @@ export async function buildApp(options: BuildAppOptions): Promise<{
   await app.register(helmet, {
     crossOriginResourcePolicy: { policy: 'cross-origin' },
   });
+  const configuredOrigins = env.CORS_ORIGIN.split(',')
+    .map((o) => o.trim())
+    .filter(Boolean);
+  if (process.env.VERCEL_URL) {
+    configuredOrigins.push(`https://${process.env.VERCEL_URL}`);
+  }
+  if (process.env.VERCEL_PROJECT_PRODUCTION_URL) {
+    configuredOrigins.push(`https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`);
+  }
+  if (process.env.VERCEL) {
+    configuredOrigins.push('https://print-zilla.vercel.app');
+  }
+  const uniqueOrigins = Array.from(new Set(configuredOrigins));
+
   await app.register(cors, {
-    origin: env.CORS_ORIGIN.split(',').map((o) => o.trim()),
+    origin: uniqueOrigins,
     credentials: true,
   });
 
