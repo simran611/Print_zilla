@@ -1062,7 +1062,13 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#EFECE4] text-xs">
-                      {filteredOrders.length === 0 ? (
+                      {loading && orders.length === 0 ? (
+                        <tr>
+                          <td colSpan={9} className="py-10 text-center text-zinc-500">
+                            Loading orders...
+                          </td>
+                        </tr>
+                      ) : filteredOrders.length === 0 ? (
                         <tr>
                           <td colSpan={9} className="py-10 text-center text-zinc-500">
                             No orders match this filter.
