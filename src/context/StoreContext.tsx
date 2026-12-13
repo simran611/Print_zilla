@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ApiError,
   apiDelete,
@@ -536,6 +536,11 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setToasts((prev) => prev.filter((t) => t.id !== id));
   };
 
+  const pendingCartAddRef = useRef<{
+    product: Product;
+    options?: Parameters<StoreContextValue['addToCart']>[1];
+  } | null>(null);
+
   const openAuthModal = (reason?: string) => {
     setAuthModalReason(reason ?? null);
     setAuthModalOpen(true);
@@ -544,6 +549,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const closeAuthModal = () => {
     setAuthModalOpen(false);
     setAuthModalReason(null);
+    pendingCartAddRef.current = null;
   };
 
   const applyCartPayload = useCallback((res: BackendCartResponse) => {
@@ -730,6 +736,14 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     return apiPost('/api/v1/auth/otp/request', { phone, purpose: 'LOGIN' });
   };
 
+  const flushPendingCartAdd = () => {
+    const pending = pendingCartAddRef.current;
+    if (pending && getAuthToken()) {
+      pendingCartAddRef.current = null;
+      executeAddToCart(pending.product, pending.options);
+    }
+  };
+
   const verifyPhoneOtp: StoreContextValue['verifyPhoneOtp'] = async (params) => {
     const res = await apiPost<{ token: string; user: { fullName: string } }>(
       '/api/v1/auth/otp/verify',
@@ -746,6 +760,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       description: 'Logged in securely on this device for 6 months',
       variant: 'gold',
     });
+    flushPendingCartAdd();
   };
 
   const loginWithPassword: StoreContextValue['loginWithPassword'] = async (params) => {
@@ -763,6 +778,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       title: `Welcome back, ${res.user.fullName}`,
       variant: 'gold',
     });
+    flushPendingCartAdd();
   };
 
   const registerWithPassword: StoreContextValue['registerWithPassword'] = async (params) => {
@@ -781,6 +797,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       description: 'Logged in securely on this device for 6 months',
       variant: 'gold',
     });
+    flushPendingCartAdd();
   };
 
   const logout = async () => {
@@ -799,7 +816,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     pushToast({ title: 'Signed out successfully' });
   };
 
-  const addToCart: StoreContextValue['addToCart'] = (product, options) => {
+  const executeAddToCart: StoreContextValue['addToCart'] = (product, options) => {
     const customWeight =
       typeof options?.customWeightGrams === 'number' &&
       Number.isFinite(options.customWeightGrams) &&
@@ -885,6 +902,15 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       });
 
     return true;
+  };
+
+  const addToCart: StoreContextValue['addToCart'] = (product, options) => {
+    if (!isAuthenticated) {
+      pendingCartAddRef.current = { product, options };
+      openAuthModal('Please log in or sign up to add items to your cart.');
+      return false;
+    }
+    return executeAddToCart(product, options);
   };
 
   const updateCartQuantity = (itemId: string, quantity: number) => {
