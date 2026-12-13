@@ -4,13 +4,34 @@ declare global {
   var __pzPrisma: PrismaClient | undefined;
 }
 
+function normalizeServerlessDbUrl(databaseUrl?: string): string | undefined {
+  if (!databaseUrl) return undefined;
+  if (!process.env.VERCEL) return databaseUrl;
+  try {
+    const parsed = new URL(databaseUrl);
+    if (!parsed.searchParams.has('connection_limit')) {
+      parsed.searchParams.set('connection_limit', '1');
+    }
+    if (!parsed.searchParams.has('pool_timeout')) {
+      parsed.searchParams.set('pool_timeout', '20');
+    }
+    if (!parsed.searchParams.has('connect_timeout')) {
+      parsed.searchParams.set('connect_timeout', '15');
+    }
+    return parsed.toString();
+  } catch {
+    return databaseUrl;
+  }
+}
+
 export function getPrismaClient(databaseUrl?: string): PrismaClient {
   if (!globalThis.__pzPrisma) {
+    const effectiveUrl = normalizeServerlessDbUrl(databaseUrl);
     globalThis.__pzPrisma = new PrismaClient(
-      databaseUrl
+      effectiveUrl
         ? {
             datasources: {
-              db: { url: databaseUrl },
+              db: { url: effectiveUrl },
             },
           }
         : undefined

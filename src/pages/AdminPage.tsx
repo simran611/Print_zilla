@@ -161,30 +161,69 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
   const loadAll = useCallback(async () => {
     setLoading(true);
     setErrorMsg(null);
+    const withColdWakeRetry = async <T,>(fn: () => Promise<T>): Promise<T> => {
+      try {
+        return await fn();
+      } catch {
+        await new Promise((r) => setTimeout(r, 450));
+        return fn();
+      }
+    };
+
     try {
-      const [ov, ordList, quoteList, custList, syncData] = await Promise.all([
-        adminService.getOverview(),
-        adminService.listOrders(),
-        adminService.listCustomQuotes(),
-        adminService.listCustomers(),
-        adminService.getSyncSources(),
+      const [ovRes, ordRes, quoteRes, custRes, syncRes] = await Promise.allSettled([
+        withColdWakeRetry(() => adminService.getOverview()),
+        withColdWakeRetry(() => adminService.listOrders()),
+        withColdWakeRetry(() => adminService.listCustomQuotes()),
+        withColdWakeRetry(() => adminService.listCustomers()),
+        withColdWakeRetry(() => adminService.getSyncSources()),
       ]);
-      setOverview(ov);
-      setOrders(ordList);
-      setQuotes(quoteList);
-      setCustomers(custList);
-      setSyncSources(syncData.sources);
-      setSyncLogs(syncData.logs);
-      setSelectedOrder((prev) =>
-        prev ? ordList.find((o) => o.id === prev.id) ?? null : null
-      );
+
+      const failures: string[] = [];
+      if (ovRes.status === 'fulfilled') {
+        setOverview(ovRes.value);
+      } else {
+        failures.push(ovRes.reason instanceof Error ? ovRes.reason.message : 'Overview failed');
+      }
+
+      if (ordRes.status === 'fulfilled') {
+        const ordList = ordRes.value;
+        setOrders(ordList);
+        setSelectedOrder((prev) =>
+          prev ? ordList.find((o) => o.id === prev.id) ?? null : null
+        );
+      } else {
+        failures.push(ordRes.reason instanceof Error ? ordRes.reason.message : 'Orders failed');
+      }
+
+      if (quoteRes.status === 'fulfilled') {
+        setQuotes(quoteRes.value);
+      } else {
+        failures.push(quoteRes.reason instanceof Error ? quoteRes.reason.message : 'Quotes failed');
+      }
+
+      if (custRes.status === 'fulfilled') {
+        setCustomers(custRes.value);
+      } else {
+        failures.push(custRes.reason instanceof Error ? custRes.reason.message : 'Customers failed');
+      }
+
+      if (syncRes.status === 'fulfilled') {
+        setSyncSources(syncRes.value.sources);
+        setSyncLogs(syncRes.value.logs);
+      } else {
+        failures.push(syncRes.reason instanceof Error ? syncRes.reason.message : 'Sync sources failed');
+      }
+
+      if (failures.length > 0) {
+        setErrorMsg(failures[0]);
+      }
       setLoading(false);
 
       // Load synced catalog without blocking Orders & Overview, while surfacing loading/retry properly
       setProductsLoading(true);
       setProductsError(null);
-      void ownerCatalogService
-        .listProducts()
+      void withColdWakeRetry(() => ownerCatalogService.listProducts())
         .then((list) => {
           setProducts(list);
           setProductsLoading(false);

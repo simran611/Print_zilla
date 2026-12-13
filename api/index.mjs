@@ -15,7 +15,7 @@ async function getApp() {
     appPromise = (async () => {
       const env = loadEnv();
       const { app, prisma } = await buildApp({ env, logger: false });
-      await ensureCatalogDefaults(prisma).catch(() => null);
+      void ensureCatalogDefaults(prisma).catch(() => null);
       await app.ready();
       return app;
     })().catch((err) => {
