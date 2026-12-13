@@ -104,6 +104,15 @@ export async function buildApp(options: BuildAppOptions): Promise<{
     jwtSecret: env.AUTH_JWT_SECRET,
     nodeEnv: env.NODE_ENV,
     smsProvider: env.SMS_PROVIDER,
+    smsConfig: {
+      provider: env.SMS_PROVIDER,
+      twilioAccountSid: env.TWILIO_ACCOUNT_SID,
+      twilioAuthToken: env.TWILIO_AUTH_TOKEN,
+      twilioFromNumber: env.TWILIO_FROM_NUMBER,
+      fast2smsApiKey: env.FAST2SMS_API_KEY,
+      msg91AuthKey: env.MSG91_AUTH_KEY,
+      msg91TemplateId: env.MSG91_TEMPLATE_ID,
+    },
     vapid,
   });
   await registerAddressRoutes(app, prisma, env.AUTH_JWT_SECRET);

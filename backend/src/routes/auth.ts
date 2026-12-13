@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { AppError } from '../middleware/errorHandler.js';
 import { dispatchUserNotification, type VapidConfig } from '../services/notificationService.js';
 import { recordTamperAttempt, rejectTamperedPayloadFields } from '../services/securityGuard.js';
+import { dispatchOtpSms, type SmsConfig } from '../services/smsService.js';
 import {
   getOptionalAuthUser,
   hashPassword,
@@ -139,10 +140,11 @@ export async function registerAuthRoutes(
     jwtSecret: string;
     nodeEnv?: string;
     smsProvider?: string;
+    smsConfig?: SmsConfig;
     vapid?: VapidConfig;
   }
 ) {
-  const { jwtSecret, nodeEnv = 'development', smsProvider = 'console', vapid } = options;
+  const { jwtSecret, smsProvider = 'console', smsConfig, vapid } = options;
 
   app.post('/api/v1/auth/otp/request', async (request) => {
     const body = otpRequestSchema.parse(request.body);
@@ -164,7 +166,20 @@ export async function registerAuthRoutes(
       select: { id: true, fullName: true },
     });
 
-    if (smsProvider === 'console') {
+    const effectiveSms: SmsConfig = smsConfig ?? {
+      provider:
+        smsProvider === 'twilio' || smsProvider === 'msg91' || smsProvider === 'fast2sms'
+          ? smsProvider
+          : 'console',
+    };
+
+    const { deliveryMode } = await dispatchOtpSms({
+      phone,
+      otp,
+      sms: effectiveSms,
+    });
+
+    if (deliveryMode === 'demo') {
       request.log.info({ phone, otpDelivery: 'console' }, `SMS OTP generated for ${phone}: ${otp}`);
     }
 
@@ -172,8 +187,9 @@ export async function registerAuthRoutes(
       sent: true,
       phone,
       expiresInSeconds: 300,
+      deliveryMode,
       isExistingUser: Boolean(existingUser),
-      ...(nodeEnv !== 'production' && smsProvider === 'console' ? { devOtp: otp } : {}),
+      ...(deliveryMode === 'demo' ? { devOtp: otp } : {}),
     };
   });
 

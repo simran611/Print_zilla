@@ -15,7 +15,13 @@ export const envSchema = z.object({
     .enum(['true', 'false'])
     .default('false')
     .transform((v) => v === 'true'),
-  SMS_PROVIDER: z.enum(['console', 'twilio', 'msg91']).default('console'),
+  SMS_PROVIDER: z.enum(['console', 'twilio', 'msg91', 'fast2sms']).default('console'),
+  TWILIO_ACCOUNT_SID: z.string().optional().default(''),
+  TWILIO_AUTH_TOKEN: z.string().optional().default(''),
+  TWILIO_FROM_NUMBER: z.string().optional().default(''),
+  FAST2SMS_API_KEY: z.string().optional().default(''),
+  MSG91_AUTH_KEY: z.string().optional().default(''),
+  MSG91_TEMPLATE_ID: z.string().optional().default(''),
   VAPID_PUBLIC_KEY: z.string().optional().default(''),
   VAPID_PRIVATE_KEY: z.string().optional().default(''),
   VAPID_SUBJECT: z.string().default('mailto:concierge@printzilla.in'),

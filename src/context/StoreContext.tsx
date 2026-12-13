@@ -99,6 +99,7 @@ interface StoreContextValue {
   requestPhoneOtp: (phone: string) => Promise<{
     sent: boolean;
     phone: string;
+    deliveryMode?: 'sms' | 'demo';
     isExistingUser: boolean;
     devOtp?: string;
   }>;

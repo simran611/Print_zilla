@@ -57,8 +57,12 @@ export const AuthPanel: React.FC<{
       setIsExistingOtpUser(res.isExistingUser);
       setDevOtpHint(res.devOtp ?? null);
       pushToast({
-        title: 'OTP sent to your phone number',
-        description: res.devOtp ? `Dev OTP: ${res.devOtp}` : `Sent to ${res.phone}`,
+        title: res.devOtp
+          ? `Verification OTP ready: ${res.devOtp}`
+          : 'OTP sent to your phone number',
+        description: res.devOtp
+          ? 'SMS provider not connected — enter this OTP below (or use Password tab).'
+          : `Sent via SMS to ${res.phone}`,
         variant: 'gold',
       });
     } catch (err) {
@@ -197,8 +201,18 @@ export const AuthPanel: React.FC<{
         ) : (
           <form onSubmit={handleVerifyOtp} className="space-y-3.5">
             {devOtpHint && (
-              <div className="p-2.5 rounded-lg bg-[#FAF3DE] border border-[#DFC067] text-xs text-[#8E6919]">
-                SMS Gateway Test OTP: <strong className="font-mono">{devOtpHint}</strong>
+              <div className="p-3 rounded-xl bg-[#FAF3DE] border border-[#DFC067] text-xs text-[#8E6919] flex items-center justify-between gap-2">
+                <div>
+                  Demo OTP (no SMS gateway key set yet):{' '}
+                  <strong className="font-mono text-sm">{devOtpHint}</strong>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setOtp(devOtpHint)}
+                  className="px-2.5 py-1 rounded-lg bg-[#111111] text-[#EAD28B] text-[11px] font-bold shrink-0 cursor-pointer"
+                >
+                  Fill OTP
+                </button>
               </div>
             )}
 
