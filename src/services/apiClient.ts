@@ -124,37 +124,53 @@ function buildAuthHeaders(extra: Record<string, string> = {}): Record<string, st
   };
 }
 
+async function requestJson<T>(
+  path: string,
+  init: RequestInit
+): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE_URL}${path}`, init);
+  } catch (err) {
+    if (err instanceof Error && err.name === 'AbortError') {
+      throw err;
+    }
+    throw new ApiError(
+      `Backend server unreachable at ${API_BASE_URL} (the service may be suspended, restarting, or offline).`,
+      0,
+      'NETWORK_UNREACHABLE'
+    );
+  }
+  return handleResponse<T>(res);
+}
+
 export async function apiGet<T>(path: string, signal?: AbortSignal): Promise<T> {
-  const res = await fetch(`${API_BASE_URL}${path}`, {
+  return requestJson<T>(path, {
     method: 'GET',
     headers: buildAuthHeaders(),
     signal,
   });
-  return handleResponse<T>(res);
 }
 
 export async function apiPost<T>(path: string, body: unknown = {}): Promise<T> {
-  const res = await fetch(`${API_BASE_URL}${path}`, {
+  return requestJson<T>(path, {
     method: 'POST',
     headers: buildAuthHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify(body),
   });
-  return handleResponse<T>(res);
 }
 
 export async function apiPatch<T>(path: string, body: unknown = {}): Promise<T> {
-  const res = await fetch(`${API_BASE_URL}${path}`, {
+  return requestJson<T>(path, {
     method: 'PATCH',
     headers: buildAuthHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify(body),
   });
-  return handleResponse<T>(res);
 }
 
 export async function apiDelete<T>(path: string): Promise<T> {
-  const res = await fetch(`${API_BASE_URL}${path}`, {
+  return requestJson<T>(path, {
     method: 'DELETE',
     headers: buildAuthHeaders(),
   });
-  return handleResponse<T>(res);
 }
