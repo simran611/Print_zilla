@@ -42,7 +42,7 @@ export const Navbar: React.FC = () => {
   useEffect(() => {
     const controller = new AbortController();
     productService
-      .getCategories(controller.signal, { forceRefresh: true })
+      .getCategories(controller.signal)
       .then(setCategories)
       .catch(() => {
         // Navbar retains instant cached/bootstrap categories if API unavailable

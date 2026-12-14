@@ -3,12 +3,17 @@ import {
   BarChart3,
   CheckCircle2,
   Clock,
+  Eye,
+  FolderKanban,
   MessageSquare,
   Plus,
   RefreshCw,
+  Search,
   Send,
+  ShoppingCart,
   Star,
   TrendingUp,
+  Users,
 } from 'lucide-react';
 import {
   adminService,
@@ -280,6 +285,66 @@ export const ChatsAnalyticsPanel: React.FC<Props> = ({ onToast }) => {
             </div>
           </div>
 
+          {/* Visitor Acquisition & Storefront Funnel */}
+          <div className="bg-white rounded-xl border border-[#E6E2D8] p-5 space-y-4 shadow-2xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-sm font-bold text-[#111111] flex items-center gap-2">
+                <Users className="w-4 h-4 text-[#9E7722]" />
+                Visitor Traffic, First-Time Visitors &amp; Store Funnel ({days}d)
+              </h2>
+              <span className="text-[11px] font-semibold text-[#9E7722] bg-[#FAF6EB] border border-[#E6E2D8] px-2.5 py-0.5 rounded-full">
+                {analytics.visitorStats.todayNewVisitors} new visitors today •{' '}
+                {analytics.visitorStats.totalVisitsAllTime} total visits
+              </span>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+              {[
+                {
+                  label: '1st-Time Visitors',
+                  value: analytics.visitorStats.firstTimeVisitorsInPeriod,
+                  sub: `${analytics.visitorStats.totalUniqueVisitors} total unique`,
+                },
+                {
+                  label: 'Returning Visitors',
+                  value: analytics.visitorStats.returningVisitorsInPeriod,
+                  sub: `${analytics.visitorStats.pageVisitsInPeriod} sessions (${days}d)`,
+                },
+                {
+                  label: 'Product Clicks',
+                  value: analytics.visitorStats.productClicksInPeriod,
+                  sub: `${analytics.visitorStats.wishlistAddsInPeriod} wishlist adds`,
+                },
+                {
+                  label: 'Searches Run',
+                  value: analytics.visitorStats.searchesInPeriod,
+                  sub: `${analytics.visitorStats.categoryClicksInPeriod} category clicks`,
+                },
+                {
+                  label: 'Added to Cart',
+                  value:
+                    analytics.visitorStats.cartAddsInPeriod +
+                    analytics.visitorStats.buyNowClicksInPeriod,
+                  sub: `${analytics.visitorStats.buyNowClicksInPeriod} Buy Now clicks`,
+                },
+                {
+                  label: 'Checkout -> Orders',
+                  value: `${analytics.visitorStats.checkoutStartsInPeriod} -> ${analytics.summary.ordersCount}`,
+                  sub: `${analytics.summary.paidOrdersCount} paid orders`,
+                },
+              ].map((stat) => (
+                <div
+                  key={stat.label}
+                  className="rounded-xl bg-[#FAF9F6] border border-[#E6E2D8] p-3"
+                >
+                  <p className="text-[11px] font-semibold text-zinc-500">{stat.label}</p>
+                  <p className="text-lg font-extrabold text-[#111111] mt-0.5">{stat.value}</p>
+                  <p className="text-[10px] text-zinc-500 mt-0.5">{stat.sub}</p>
+                </div>
+              ))}
+            </div>
+          </div>
+
           {/* Daily Revenue & Orders Bar Chart */}
           <div className="bg-white rounded-xl border border-[#E6E2D8] p-5 space-y-4 shadow-2xs">
             <div className="flex items-center justify-between">
@@ -304,7 +369,7 @@ export const ChatsAnalyticsPanel: React.FC<Props> = ({ onToast }) => {
                 return (
                   <div
                     key={d.date}
-                    title={`${d.label}: ${formatINR(d.revenueInr)} • ${d.ordersCount} orders • ${d.chatsCount} chats`}
+                    title={`${d.label}: ${formatINR(d.revenueInr)} • ${d.ordersCount} orders • ${d.newVisitorsCount ?? 0} new visitors`}
                     className="flex flex-col items-center gap-1.5 h-full justify-end min-w-[32px]"
                   >
                     <div className="w-full flex items-end justify-center gap-0.5 h-32">
@@ -324,19 +389,26 @@ export const ChatsAnalyticsPanel: React.FC<Props> = ({ onToast }) => {
             </div>
           </div>
 
-          {/* Breakdown Grid */}
+          {/* Behavioral Demand Grid: Most Added to Cart, Most Clicked Products, Most Bought */}
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
             <div className="bg-white rounded-xl border border-[#E6E2D8] p-5 space-y-3 shadow-2xs">
-              <h3 className="text-sm font-bold text-[#111111]">Top Selling Designs</h3>
-              {analytics.topProducts.length === 0 ? (
-                <p className="text-xs text-zinc-500">No completed orders recorded yet.</p>
+              <h3 className="text-sm font-bold text-[#111111] flex items-center gap-2">
+                <ShoppingCart className="w-4 h-4 text-[#9E7722]" />
+                Most Added to Cart
+              </h3>
+              {analytics.mostAddedToCart.length === 0 ? (
+                <p className="text-xs text-zinc-500">
+                  No cart activity recorded yet. Customer Add-to-Cart &amp; Buy-Now actions appear here live.
+                </p>
               ) : (
                 <div className="space-y-2.5">
-                  {analytics.topProducts.map((p) => (
+                  {analytics.mostAddedToCart.map((p, idx) => (
                     <div key={p.id} className="flex items-center justify-between gap-2 text-xs">
-                      <span className="font-semibold text-zinc-800 truncate">{p.name}</span>
-                      <span className="shrink-0 font-bold text-[#111111]">
-                        {p.unitsSold}× • {formatINR(p.revenueInr)}
+                      <span className="font-semibold text-zinc-800 truncate">
+                        {idx + 1}. {p.name}
+                      </span>
+                      <span className="shrink-0 font-bold text-[#111111] text-[11px]">
+                        {p.addToCartCount + p.buyNowCount} adds • {p.activeCartUnits} in cart
                       </span>
                     </div>
                   ))}
@@ -345,11 +417,105 @@ export const ChatsAnalyticsPanel: React.FC<Props> = ({ onToast }) => {
             </div>
 
             <div className="bg-white rounded-xl border border-[#E6E2D8] p-5 space-y-3 shadow-2xs">
-              <h3 className="text-sm font-bold text-[#111111]">Payment Methods</h3>
+              <h3 className="text-sm font-bold text-[#111111] flex items-center gap-2">
+                <Eye className="w-4 h-4 text-[#9E7722]" />
+                Most Clicked / Viewed Products
+              </h3>
+              {analytics.mostClickedProducts.length === 0 ? (
+                <p className="text-xs text-zinc-500">
+                  No product clicks recorded yet. Product opens from Home, Shop &amp; Search track automatically.
+                </p>
+              ) : (
+                <div className="space-y-2.5">
+                  {analytics.mostClickedProducts.map((p, idx) => (
+                    <div key={p.id} className="flex items-center justify-between gap-2 text-xs">
+                      <span className="font-semibold text-zinc-800 truncate">
+                        {idx + 1}. {p.name}
+                      </span>
+                      <span className="shrink-0 font-bold text-[#111111] text-[11px]">
+                        {p.clicks} clicks ({p.uniqueVisitors} users)
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="bg-white rounded-xl border border-[#E6E2D8] p-5 space-y-3 shadow-2xs">
+              <h3 className="text-sm font-bold text-[#111111] flex items-center gap-2">
+                <TrendingUp className="w-4 h-4 text-[#9E7722]" />
+                Most Bought Designs
+              </h3>
+              {analytics.topProducts.length === 0 ? (
+                <p className="text-xs text-zinc-500">No completed orders recorded yet.</p>
+              ) : (
+                <div className="space-y-2.5">
+                  {analytics.topProducts.map((p, idx) => (
+                    <div key={p.id} className="flex items-center justify-between gap-2 text-xs">
+                      <span className="font-semibold text-zinc-800 truncate">
+                        {idx + 1}. {p.name}
+                      </span>
+                      <span className="shrink-0 font-bold text-[#111111]">
+                        {p.unitsSold}× • {formatINR(p.revenueInr)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Categories Clicked, Search Keywords & Payment Breakdown */}
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+            <div className="bg-white rounded-xl border border-[#E6E2D8] p-5 space-y-3 shadow-2xs">
+              <h3 className="text-sm font-bold text-[#111111] flex items-center gap-2">
+                <FolderKanban className="w-4 h-4 text-[#9E7722]" />
+                Most Clicked Categories
+              </h3>
+              <div className="space-y-2.5">
+                {analytics.mostClickedCategories.slice(0, 8).map((c) => (
+                  <div key={c.slug} className="flex items-center justify-between gap-2 text-xs">
+                    <span className="text-zinc-800 font-semibold truncate">{c.name}</span>
+                    <span className="shrink-0 text-[11px] font-bold text-[#111111]">
+                      {c.clicks} clicks • {c.unitsSold} sold
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="bg-white rounded-xl border border-[#E6E2D8] p-5 space-y-3 shadow-2xs">
+              <h3 className="text-sm font-bold text-[#111111] flex items-center gap-2">
+                <Search className="w-4 h-4 text-[#9E7722]" />
+                Top Searched Keywords
+              </h3>
+              {analytics.topSearchQueries.length === 0 ? (
+                <p className="text-xs text-zinc-500">
+                  No searches tracked yet. Customer searches appear here with search frequency.
+                </p>
+              ) : (
+                <div className="flex flex-wrap gap-2">
+                  {analytics.topSearchQueries.map((sq) => (
+                    <span
+                      key={sq.query}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#FAF9F6] border border-[#E6E2D8] text-xs"
+                    >
+                      <span className="font-semibold text-[#111111]">"{sq.query}"</span>
+                      <span className="px-1.5 py-0.2 rounded-full bg-[#111111] text-[#EAD28B] text-[10px] font-bold">
+                        {sq.searches}×
+                      </span>
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="bg-white rounded-xl border border-[#E6E2D8] p-5 space-y-3 shadow-2xs">
+              <h3 className="text-sm font-bold text-[#111111]">Payment Methods &amp; Ratings</h3>
               {analytics.paymentBreakdown.length === 0 ? (
                 <p className="text-xs text-zinc-500">No payment data yet.</p>
               ) : (
-                <div className="space-y-2.5">
+                <div className="space-y-2">
                   {analytics.paymentBreakdown.map((pm) => (
                     <div key={pm.method} className="flex items-center justify-between text-xs">
                       <span className="px-2 py-0.5 rounded bg-zinc-100 font-bold text-zinc-800">
@@ -361,18 +527,6 @@ export const ChatsAnalyticsPanel: React.FC<Props> = ({ onToast }) => {
                   ))}
                 </div>
               )}
-            </div>
-
-            <div className="bg-white rounded-xl border border-[#E6E2D8] p-5 space-y-3 shadow-2xs">
-              <h3 className="text-sm font-bold text-[#111111]">Catalog Categories &amp; Ratings</h3>
-              <div className="space-y-2">
-                {analytics.topCategories.slice(0, 5).map((c) => (
-                  <div key={c.slug} className="flex items-center justify-between text-xs">
-                    <span className="text-zinc-700 font-medium">{c.name}</span>
-                    <span className="font-bold text-[#111111]">{c.productCount} models</span>
-                  </div>
-                ))}
-              </div>
               <div className="pt-2 border-t border-[#EFECE4] flex items-center justify-between text-[11px] text-zinc-500">
                 {analytics.ratingDistribution.map((r) => (
                   <span key={r.stars}>

@@ -37,7 +37,7 @@ export const HomePage: React.FC = () => {
     }
     setError(null);
     try {
-      const data = await productService.getHomeData(signal, { forceRefresh: true });
+      const data = await productService.getHomeData(signal);
       if (signal?.aborted) return;
 
       const prodPage =

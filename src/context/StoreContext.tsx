@@ -1,5 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { trackStoreEvent } from '../services/analyticsTracker';
 import {
   apiDelete,
   apiGet,
@@ -773,6 +774,13 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         });
         clearLocalGuestCart();
         applyCartPayload(res);
+        trackStoreEvent({
+          eventType: behavior?.silentToast ? 'BUY_NOW' : 'ADD_TO_CART',
+          productId: product.id,
+          productName: product.name,
+          categoryName: product.categoryName,
+          quantity: qty,
+        });
         if (!behavior?.silentToast) {
           pushToast({
             title: 'Added to Cart',
@@ -1087,6 +1095,14 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setWishlistItems((prev) =>
       exists ? prev.filter((item) => item.id !== product.id) : [product, ...prev]
     );
+    if (!exists) {
+      trackStoreEvent({
+        eventType: 'WISHLIST_ADD',
+        productId: product.id,
+        productName: product.name,
+        categoryName: product.categoryName,
+      });
+    }
     pushToast({
       title: exists ? 'Removed from Wishlist' : 'Saved to Wishlist',
       description: product.name,

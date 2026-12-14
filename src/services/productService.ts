@@ -35,11 +35,64 @@ export interface ProductDetailResponse {
   alsoBought: Product[];
 }
 
-const CLIENT_CACHE_TTL_MS = 60_000;
+const CLIENT_CACHE_TTL_MS = 180_000;
 const SWR_STORAGE_PREFIX = 'print_zilla_swr_v2:';
+const SESSION_CACHE_PREFIX = 'print_zilla_nav_v1:';
 const SWR_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const clientCache = new Map<string, { value: unknown; expiresAt: number }>();
 const clientInFlight = new Map<string, Promise<unknown>>();
+
+function readSessionNavCache<T>(key: string): T | undefined {
+  if (typeof window === 'undefined') return undefined;
+  try {
+    const raw = window.sessionStorage.getItem(`${SESSION_CACHE_PREFIX}${key}`);
+    return raw ? (JSON.parse(raw) as T) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function writeSessionNavCache<T>(key: string, value: T): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.sessionStorage.setItem(`${SESSION_CACHE_PREFIX}${key}`, JSON.stringify(value));
+  } catch {
+    // ignore quota errors
+  }
+}
+
+function buildProductsQueryString(filters: ProductFilterState = {}): string {
+  const params = new URLSearchParams();
+  if (filters.search?.trim()) params.set('q', filters.search.trim());
+  if (filters.category && filters.category !== 'all') {
+    params.set('category', filters.category);
+  }
+  if (filters.section) params.set('section', filters.section);
+  if (typeof filters.minPrice === 'number') {
+    params.set('minPrice', String(filters.minPrice));
+  }
+  if (typeof filters.maxPrice === 'number') {
+    params.set('maxPrice', String(filters.maxPrice));
+  }
+  if (typeof filters.minRating === 'number') {
+    params.set('minRating', String(filters.minRating));
+  }
+  if (filters.materials && filters.materials.length > 0) {
+    params.set('materials', filters.materials.join(','));
+  }
+  if (filters.colors && filters.colors.length > 0) {
+    params.set('colors', filters.colors.join(','));
+  }
+  if (filters.sizes && filters.sizes.length > 0) {
+    params.set('sizes', filters.sizes.join(','));
+  }
+  if (filters.customizableOnly) params.set('customizableOnly', 'true');
+  if (filters.inStockOnly) params.set('inStockOnly', 'true');
+  if (filters.sort) params.set('sort', filters.sort);
+  params.set('page', String(filters.page ?? 1));
+  params.set('limit', String(filters.limit ?? 12));
+  return params.toString();
+}
 
 function normalizeHomeResponse(data: HomeCatalogResponse): HomeCatalogResponse {
   return {
@@ -200,6 +253,21 @@ export const productService = {
     return requestPromise;
   },
 
+  getCachedProductDetail(slugOrId: string): ProductDetailResponse | undefined {
+    const cacheKey = `product:${slugOrId}`;
+    const mem = getClientCached<ProductDetailResponse>(cacheKey);
+    if (mem) return mem;
+    const sess = readSessionNavCache<ProductDetailResponse>(cacheKey);
+    if (sess?.product) {
+      return {
+        product: normalizeProduct(sess.product),
+        related: (sess.related ?? []).map(normalizeProduct),
+        alsoBought: (sess.alsoBought ?? []).map(normalizeProduct),
+      };
+    }
+    return undefined;
+  },
+
   async getProductBySlugOrId(
     slugOrId: string,
     signal?: AbortSignal
@@ -212,48 +280,35 @@ export const productService = {
       `/api/v1/products/${encodeURIComponent(slugOrId)}`,
       signal
     );
-    return setClientCached(cacheKey, {
+    const normalized = {
       product: normalizeProduct(data.product),
       related: data.related.map(normalizeProduct),
       alsoBought: data.alsoBought.map(normalizeProduct),
-    });
+    };
+    writeSessionNavCache(cacheKey, data);
+    return setClientCached(cacheKey, normalized);
+  },
+
+  getCachedProducts(filters: ProductFilterState = {}): PaginatedResult<Product> | undefined {
+    const queryString = buildProductsQueryString(filters);
+    const cacheKey = `products:${queryString}`;
+    const mem = getClientCached<PaginatedResult<Product>>(cacheKey);
+    if (mem) return mem;
+    const sess = readSessionNavCache<PaginatedResult<Product>>(cacheKey);
+    if (sess && Array.isArray(sess.items) && sess.items.length > 0) {
+      return {
+        ...sess,
+        items: sess.items.map(normalizeProduct),
+      };
+    }
+    return undefined;
   },
 
   async queryProducts(
     filters: ProductFilterState = {},
     signal?: AbortSignal
   ): Promise<PaginatedResult<Product>> {
-    const params = new URLSearchParams();
-    if (filters.search?.trim()) params.set('q', filters.search.trim());
-    if (filters.category && filters.category !== 'all') {
-      params.set('category', filters.category);
-    }
-    if (filters.section) params.set('section', filters.section);
-    if (typeof filters.minPrice === 'number') {
-      params.set('minPrice', String(filters.minPrice));
-    }
-    if (typeof filters.maxPrice === 'number') {
-      params.set('maxPrice', String(filters.maxPrice));
-    }
-    if (typeof filters.minRating === 'number') {
-      params.set('minRating', String(filters.minRating));
-    }
-    if (filters.materials && filters.materials.length > 0) {
-      params.set('materials', filters.materials.join(','));
-    }
-    if (filters.colors && filters.colors.length > 0) {
-      params.set('colors', filters.colors.join(','));
-    }
-    if (filters.sizes && filters.sizes.length > 0) {
-      params.set('sizes', filters.sizes.join(','));
-    }
-    if (filters.customizableOnly) params.set('customizableOnly', 'true');
-    if (filters.inStockOnly) params.set('inStockOnly', 'true');
-    if (filters.sort) params.set('sort', filters.sort);
-    params.set('page', String(filters.page ?? 1));
-    params.set('limit', String(filters.limit ?? 12));
-
-    const queryString = params.toString();
+    const queryString = buildProductsQueryString(filters);
     const cacheKey = `products:${queryString}`;
     const hit = getClientCached<PaginatedResult<Product>>(cacheKey);
     if (hit) return hit;
@@ -270,10 +325,12 @@ export const productService = {
         `/api/v1/products?${queryString}`,
         signal
       );
-      return setClientCached(cacheKey, {
+      const normalized = {
         ...data,
         items: data.items.map(normalizeProduct),
-      });
+      };
+      writeSessionNavCache(cacheKey, data);
+      return setClientCached(cacheKey, normalized);
     })().finally(() => {
       clientInFlight.delete(cacheKey);
     });

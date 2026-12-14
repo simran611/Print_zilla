@@ -267,4 +267,75 @@ export async function registerStoreEngagementRoutes(
       customerDiscountPercent: partner.customerDiscountPercent,
     };
   });
+
+  // Public storefront behavioral analytics tracker (visitors, clicks, searches, cart adds)
+  app.post('/api/v1/analytics/track', async (request) => {
+    const auth = getOptionalAuthUser(request, jwtSecret);
+    const body = z
+      .object({
+        visitorKey: z.string().trim().min(6).max(128),
+        eventType: z.enum([
+          'PAGE_VISIT',
+          'PRODUCT_VIEW',
+          'CATEGORY_CLICK',
+          'SEARCH_QUERY',
+          'ADD_TO_CART',
+          'BUY_NOW',
+          'WISHLIST_ADD',
+          'CHECKOUT_START',
+        ]),
+        isNewSession: z.boolean().optional(),
+        productId: z.string().uuid().optional(),
+        productName: z.string().trim().max(300).optional(),
+        categorySlug: z.string().trim().max(120).optional(),
+        categoryName: z.string().trim().max(120).optional(),
+        searchQuery: z.string().trim().max(200).optional(),
+        quantity: z.coerce.number().int().min(1).max(100).default(1),
+        pagePath: z.string().trim().max(200).optional(),
+      })
+      .parse(request.body);
+
+    const now = new Date();
+    const normalizedSearch = body.searchQuery
+      ? body.searchQuery.trim().toLowerCase().slice(0, 200)
+      : null;
+
+    await Promise.all([
+      prisma.storeVisitor.upsert({
+        where: { visitorKey: body.visitorKey },
+        create: {
+          visitorKey: body.visitorKey,
+          userId: auth?.userId ?? null,
+          firstVisitAt: now,
+          lastVisitAt: now,
+          visitCount: 1,
+          lastPage: body.pagePath ?? '/',
+        },
+        update: {
+          lastVisitAt: now,
+          ...(auth?.userId ? { userId: auth.userId } : {}),
+          ...(body.pagePath ? { lastPage: body.pagePath } : {}),
+          ...(body.eventType === 'PAGE_VISIT' && body.isNewSession
+            ? { visitCount: { increment: 1 } }
+            : {}),
+        },
+      }),
+      prisma.storeAnalyticsEvent.create({
+        data: {
+          visitorKey: body.visitorKey,
+          userId: auth?.userId ?? null,
+          eventType: body.eventType,
+          productId: body.productId ?? null,
+          productName: body.productName ?? null,
+          categorySlug: body.categorySlug ?? null,
+          categoryName: body.categoryName ?? null,
+          searchQuery: normalizedSearch,
+          quantity: body.quantity,
+          pagePath: body.pagePath ?? null,
+        },
+      }),
+    ]);
+
+    return { ok: true };
+  });
 }

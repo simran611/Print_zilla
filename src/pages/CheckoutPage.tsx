@@ -18,6 +18,7 @@ import { useNavigate } from 'react-router-dom';
 import { PriceSummaryCard } from '../components/cart/PriceSummaryCard';
 import { EmptyState } from '../components/common/EmptyState';
 import { useStore } from '../context/StoreContext';
+import { trackStoreEvent } from '../services/analyticsTracker';
 import type { Address, PaymentMethodType } from '../types';
 import { formatINR } from '../utils/format';
 
@@ -105,6 +106,13 @@ export const CheckoutPage: React.FC = () => {
     if (user.name) setFullName((prev) => prev || user.name);
     if (user.phone) setPhone((prev) => prev || user.phone);
   }, [user.name, user.phone]);
+
+  useEffect(() => {
+    if (cart.length > 0) {
+      trackStoreEvent({ eventType: 'CHECKOUT_START', quantity: cart.length });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   if (isAuthenticated && cart.length === 0) {
     return (

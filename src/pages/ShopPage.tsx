@@ -11,6 +11,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { EmptyState, ErrorState } from '../components/common/EmptyState';
 import { FilterSidebar } from '../components/product/FilterSidebar';
 import { ProductGrid } from '../components/product/ProductGrid';
+import { trackStoreEvent } from '../services/analyticsTracker';
 import { productService } from '../services/productService';
 import type { Category, PaginatedResult, Product, ProductFilterState, SortOption } from '../types';
 
@@ -37,6 +38,23 @@ export const ShopPage: React.FC = () => {
   const [layout, setLayout] = useState<'grid' | 'list'>('grid');
   const [mobileFilterOpen, setMobileFilterOpen] = useState(false);
   const initialDefaultPage = useMemo(() => productService.getInitialDefaultProducts(), []);
+  const initialCategories = useMemo(() => productService.getInitialCategories(), []);
+  const initialQueryFilters = useMemo<ProductFilterState>(
+    () => ({
+      page: 1,
+      limit: 24,
+      search: searchParams.get('q') ?? undefined,
+      category: searchParams.get('category') ?? 'all',
+      section: searchParams.get('section') ?? undefined,
+      sort: (searchParams.get('sort') as SortOption) ?? 'popular',
+    }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    []
+  );
+  const initialCachedPage = useMemo(
+    () => productService.getCachedProducts(initialQueryFilters),
+    [initialQueryFilters]
+  );
   const isInitialDefault = useMemo(
     () =>
       !searchParams.get('q') &&
@@ -45,21 +63,18 @@ export const ShopPage: React.FC = () => {
       (!searchParams.get('sort') || searchParams.get('sort') === 'popular'),
     [searchParams]
   );
-  const [loading, setLoading] = useState(() => !(isInitialDefault && initialDefaultPage.items.length > 0));
+  const seedPage = initialCachedPage ?? (isInitialDefault ? initialDefaultPage : undefined);
+  const [loading, setLoading] = useState(() => !(seedPage && seedPage.items.length > 0));
   const [error, setError] = useState<string | null>(null);
-  const [categories, setCategories] = useState<Category[]>(() =>
-    productService.getInitialCategories()
-  );
-  const [items, setItems] = useState<Product[]>(() =>
-    isInitialDefault ? initialDefaultPage.items : []
-  );
+  const [categories, setCategories] = useState<Category[]>(initialCategories);
+  const [items, setItems] = useState<Product[]>(() => seedPage?.items ?? []);
   const [pagination, setPagination] = useState<Omit<PaginatedResult<Product>, 'items'>>(() =>
-    isInitialDefault
+    seedPage && seedPage.items.length > 0
       ? {
-          total: initialDefaultPage.total,
-          page: initialDefaultPage.page,
-          totalPages: initialDefaultPage.totalPages,
-          hasMore: initialDefaultPage.hasMore,
+          total: seedPage.total,
+          page: seedPage.page,
+          totalPages: seedPage.totalPages,
+          hasMore: seedPage.hasMore,
         }
       : {
           total: 0,
@@ -90,7 +105,7 @@ export const ShopPage: React.FC = () => {
   useEffect(() => {
     const controller = new AbortController();
     productService
-      .getCategories(controller.signal, { forceRefresh: true })
+      .getCategories(controller.signal)
       .then(setCategories)
       .catch(() => {});
     return () => controller.abort();
@@ -99,17 +114,61 @@ export const ShopPage: React.FC = () => {
   const searchKey = `${searchParams.get('q') ?? ''}|${searchParams.get('category') ?? ''}|${searchParams.get('section') ?? ''}|${searchParams.get('sort') ?? ''}`;
 
   useEffect(() => {
+    const qParam = searchParams.get('q')?.trim();
+    const catParam = searchParams.get('category')?.trim();
+    if (qParam) {
+      trackStoreEvent({ eventType: 'SEARCH_QUERY', searchQuery: qParam });
+    }
+    if (catParam && catParam !== 'all') {
+      const matched = categories.find((c) => c.slug === catParam || c.id === catParam);
+      trackStoreEvent({
+        eventType: 'CATEGORY_CLICK',
+        categorySlug: matched?.slug ?? catParam,
+        categoryName: matched?.name ?? catParam,
+      });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchKey]);
+
+  useEffect(() => {
     setLocalFilters((prev) => (prev.page === 1 ? prev : { ...prev, page: 1 }));
-    if (!isInitialDefault) {
+    const cached = productService.getCachedProducts({
+      page: 1,
+      limit: localFilters.limit ?? 24,
+      search: searchParams.get('q') ?? undefined,
+      category: searchParams.get('category') ?? 'all',
+      section: searchParams.get('section') ?? undefined,
+      sort: (searchParams.get('sort') as SortOption) ?? 'popular',
+    });
+    if (cached && cached.items.length > 0) {
+      setItems(cached.items);
+      setPagination({
+        total: cached.total,
+        page: cached.page,
+        totalPages: cached.totalPages,
+        hasMore: cached.hasMore,
+      });
+      setLoading(false);
+    } else if (!isInitialDefault) {
       setItems([]);
     }
-  }, [searchKey, isInitialDefault]);
+  }, [searchKey, isInitialDefault, localFilters.limit, searchParams]);
 
   const fetchCatalog = useCallback(
     async (signal?: AbortSignal) => {
+      const cachedHit = productService.getCachedProducts(filters);
       const defaultView = isDefaultCatalogFilters(filters);
-      const hasSeedItems = defaultView && initialDefaultPage.items.length > 0;
-      if (!hasSeedItems) {
+      const hasSeedItems = Boolean(cachedHit?.items.length) || (defaultView && initialDefaultPage.items.length > 0);
+      if (cachedHit && cachedHit.items.length > 0 && (filters.page ?? 1) === 1) {
+        setItems(cachedHit.items);
+        setPagination({
+          total: cachedHit.total,
+          page: cachedHit.page,
+          totalPages: cachedHit.totalPages,
+          hasMore: cachedHit.hasMore,
+        });
+        setLoading(false);
+      } else if (!hasSeedItems) {
         setLoading(true);
         if ((filters.page ?? 1) === 1) {
           setItems([]);

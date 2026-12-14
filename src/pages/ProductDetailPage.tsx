@@ -9,6 +9,7 @@ import { ProductGallery } from '../components/product/ProductGallery';
 import { ProductGrid } from '../components/product/ProductGrid';
 import { ReviewCard } from '../components/product/ReviewCard';
 import { useStore } from '../context/StoreContext';
+import { trackStoreEvent } from '../services/analyticsTracker';
 import { ApiError } from '../services/apiClient';
 import { productService, type ProductDetailResponse } from '../services/productService';
 
@@ -18,8 +19,9 @@ export const ProductDetailPage: React.FC = () => {
   const [activeTab, setActiveTab] = useState<'description' | 'specs' | 'delivery' | 'reviews'>(
     'description'
   );
-  const [detail, setDetail] = useState<ProductDetailResponse | null>(null);
-  const [loading, setLoading] = useState(true);
+  const initialDetail = slug ? productService.getCachedProductDetail(slug) ?? null : null;
+  const [detail, setDetail] = useState<ProductDetailResponse | null>(initialDetail);
+  const [loading, setLoading] = useState(!initialDetail);
   const [notFound, setNotFound] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [reviewRating, setReviewRating] = useState(5);
@@ -30,6 +32,19 @@ export const ProductDetailPage: React.FC = () => {
   const loadProduct = useCallback(
     async (signal?: AbortSignal) => {
       if (!slug) return;
+      const cached = productService.getCachedProductDetail(slug);
+      if (cached) {
+        setDetail(cached);
+        setLoading(false);
+        recordProductView(cached.product);
+        trackStoreEvent({
+          eventType: 'PRODUCT_VIEW',
+          productId: cached.product.id,
+          productName: cached.product.name,
+          categoryName: cached.product.categoryName,
+        });
+        return;
+      }
       setLoading(true);
       setNotFound(false);
       setError(null);
@@ -39,6 +54,12 @@ export const ProductDetailPage: React.FC = () => {
           setDetail(res);
           setLoading(false);
           recordProductView(res.product);
+          trackStoreEvent({
+            eventType: 'PRODUCT_VIEW',
+            productId: res.product.id,
+            productName: res.product.name,
+            categoryName: res.product.categoryName,
+          });
         }
       } catch (err) {
         if (!signal?.aborted) {

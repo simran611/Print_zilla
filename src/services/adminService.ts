@@ -626,6 +626,21 @@ export interface AdminAnalyticsResponse {
     partnerSalesInr: number;
     partnerCommissionInr: number;
   };
+  visitorStats: {
+    totalUniqueVisitors: number;
+    firstTimeVisitorsInPeriod: number;
+    returningVisitorsInPeriod: number;
+    todayNewVisitors: number;
+    totalVisitsAllTime: number;
+    pageVisitsInPeriod: number;
+    productClicksInPeriod: number;
+    categoryClicksInPeriod: number;
+    searchesInPeriod: number;
+    cartAddsInPeriod: number;
+    buyNowClicksInPeriod: number;
+    wishlistAddsInPeriod: number;
+    checkoutStartsInPeriod: number;
+  };
   dailySeries: Array<{
     date: string;
     label: string;
@@ -633,10 +648,39 @@ export interface AdminAnalyticsResponse {
     ordersCount: number;
     quotesCount: number;
     chatsCount: number;
+    newVisitorsCount?: number;
+    pageVisitsCount?: number;
   }>;
   paymentBreakdown: Array<{ method: string; count: number; revenueInr: number }>;
   statusBreakdown: Array<{ status: string; count: number }>;
   topProducts: Array<{ id: string; name: string; unitsSold: number; revenueInr: number }>;
+  mostAddedToCart: Array<{
+    id: string;
+    name: string;
+    addToCartCount: number;
+    buyNowCount: number;
+    totalQtyAdded: number;
+    activeCartUnits: number;
+  }>;
+  mostClickedProducts: Array<{
+    id: string;
+    name: string;
+    clicks: number;
+    uniqueVisitors: number;
+  }>;
+  mostClickedCategories: Array<{
+    slug: string;
+    name: string;
+    clicks: number;
+    uniqueVisitors: number;
+    unitsSold: number;
+    productCount: number;
+  }>;
+  topSearchQueries: Array<{
+    query: string;
+    searches: number;
+    uniqueVisitors: number;
+  }>;
   topCategories: Array<{ slug: string; name: string; productCount: number }>;
   ratingDistribution: Array<{ stars: number; count: number }>;
 }

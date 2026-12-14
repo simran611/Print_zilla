@@ -252,6 +252,9 @@ export async function registerAdminModuleRoutes(
       chats,
       partnerLinks,
       categories,
+      visitors,
+      analyticsEvents,
+      activeCartItems,
     ] = await Promise.all([
       prisma.order.findMany({
         where: { deletedAt: null },
@@ -263,6 +266,12 @@ export async function registerAdminModuleRoutes(
               productNameSnapshot: true,
               quantity: true,
               unitPricePaise: true,
+              product: {
+                select: {
+                  slug: true,
+                  category: { select: { slug: true, name: true } },
+                },
+              },
             },
           },
         },
@@ -303,6 +312,39 @@ export async function registerAdminModuleRoutes(
           },
         },
       }),
+      prisma.storeVisitor.findMany({
+        select: {
+          visitorKey: true,
+          userId: true,
+          firstVisitAt: true,
+          lastVisitAt: true,
+          visitCount: true,
+        },
+      }),
+      prisma.storeAnalyticsEvent.findMany({
+        where: { createdAt: { gte: start } },
+        orderBy: { createdAt: 'desc' },
+        take: 15000,
+        select: {
+          visitorKey: true,
+          eventType: true,
+          productId: true,
+          productName: true,
+          categorySlug: true,
+          categoryName: true,
+          searchQuery: true,
+          quantity: true,
+          createdAt: true,
+        },
+      }),
+      prisma.cartItem.findMany({
+        where: { deletedAt: null, savedForLater: false },
+        select: {
+          productId: true,
+          quantity: true,
+          product: { select: { name: true, slug: true } },
+        },
+      }),
     ]);
 
     const dayBuckets = new Map<
@@ -314,6 +356,8 @@ export async function registerAdminModuleRoutes(
         ordersCount: number;
         quotesCount: number;
         chatsCount: number;
+        newVisitorsCount: number;
+        pageVisitsCount: number;
       }
     >();
 
@@ -328,6 +372,8 @@ export async function registerAdminModuleRoutes(
         ordersCount: 0,
         quotesCount: 0,
         chatsCount: 0,
+        newVisitorsCount: 0,
+        pageVisitsCount: 0,
       });
     }
 
@@ -419,6 +465,160 @@ export async function registerAdminModuleRoutes(
       ratingCounts.set(r.rating, (ratingCounts.get(r.rating) ?? 0) + 1);
     }
 
+    // Storefront behavioral telemetry aggregation
+    const todayKey = formatDayKey(now);
+    let firstTimeVisitorsInPeriod = 0;
+    let returningVisitorsInPeriod = 0;
+    let todayNewVisitors = 0;
+    let totalVisitsAllTime = 0;
+
+    for (const v of visitors) {
+      totalVisitsAllTime += v.visitCount;
+      const isNewInPeriod = v.firstVisitAt >= start;
+      if (isNewInPeriod) {
+        firstTimeVisitorsInPeriod += 1;
+        const b = dayBuckets.get(formatDayKey(v.firstVisitAt));
+        if (b) b.newVisitorsCount += 1;
+      }
+      if (v.lastVisitAt >= start && !isNewInPeriod) {
+        returningVisitorsInPeriod += 1;
+      }
+      if (formatDayKey(v.firstVisitAt) === todayKey) {
+        todayNewVisitors += 1;
+      }
+    }
+
+    const activeCartMap = new Map<string, { name: string; activeCartUnits: number }>();
+    for (const ci of activeCartItems) {
+      const curr = activeCartMap.get(ci.productId) ?? {
+        name: ci.product.name,
+        activeCartUnits: 0,
+      };
+      curr.activeCartUnits += ci.quantity;
+      activeCartMap.set(ci.productId, curr);
+    }
+
+    const productClickMap = new Map<
+      string,
+      { id: string; name: string; clicks: number; uniqueVisitorKeys: Set<string> }
+    >();
+    const cartAddMap = new Map<
+      string,
+      { id: string; name: string; addToCartCount: number; buyNowCount: number; totalQtyAdded: number }
+    >();
+    const categoryClickMap = new Map<
+      string,
+      { slug: string; name: string; clicks: number; uniqueVisitorKeys: Set<string> }
+    >();
+    const searchQueryMap = new Map<
+      string,
+      { query: string; searches: number; uniqueVisitorKeys: Set<string> }
+    >();
+
+    let pageVisitsInPeriod = 0;
+    let productClicksInPeriod = 0;
+    let categoryClicksInPeriod = 0;
+    let searchesInPeriod = 0;
+    let cartAddsInPeriod = 0;
+    let buyNowClicksInPeriod = 0;
+    let wishlistAddsInPeriod = 0;
+    let checkoutStartsInPeriod = 0;
+
+    for (const ev of analyticsEvents) {
+      if (ev.eventType === 'PAGE_VISIT') {
+        pageVisitsInPeriod += 1;
+        const b = dayBuckets.get(formatDayKey(ev.createdAt));
+        if (b) b.pageVisitsCount += 1;
+      } else if (ev.eventType === 'PRODUCT_VIEW') {
+        productClicksInPeriod += 1;
+        const pKey = ev.productId ?? ev.productName;
+        if (pKey) {
+          const entry = productClickMap.get(pKey) ?? {
+            id: pKey,
+            name: ev.productName ?? 'Product',
+            clicks: 0,
+            uniqueVisitorKeys: new Set<string>(),
+          };
+          entry.clicks += 1;
+          entry.uniqueVisitorKeys.add(ev.visitorKey);
+          productClickMap.set(pKey, entry);
+        }
+      } else if (ev.eventType === 'CATEGORY_CLICK') {
+        categoryClicksInPeriod += 1;
+        const cKey = ev.categorySlug ?? ev.categoryName;
+        if (cKey) {
+          const entry = categoryClickMap.get(cKey) ?? {
+            slug: ev.categorySlug ?? cKey,
+            name: ev.categoryName ?? cKey,
+            clicks: 0,
+            uniqueVisitorKeys: new Set<string>(),
+          };
+          entry.clicks += 1;
+          entry.uniqueVisitorKeys.add(ev.visitorKey);
+          categoryClickMap.set(cKey, entry);
+        }
+      } else if (ev.eventType === 'SEARCH_QUERY') {
+        searchesInPeriod += 1;
+        const q = ev.searchQuery?.trim().toLowerCase();
+        if (q) {
+          const entry = searchQueryMap.get(q) ?? {
+            query: q,
+            searches: 0,
+            uniqueVisitorKeys: new Set<string>(),
+          };
+          entry.searches += 1;
+          entry.uniqueVisitorKeys.add(ev.visitorKey);
+          searchQueryMap.set(q, entry);
+        }
+      } else if (ev.eventType === 'ADD_TO_CART' || ev.eventType === 'BUY_NOW') {
+        if (ev.eventType === 'ADD_TO_CART') cartAddsInPeriod += 1;
+        else buyNowClicksInPeriod += 1;
+        const pKey = ev.productId ?? ev.productName;
+        if (pKey) {
+          const entry = cartAddMap.get(pKey) ?? {
+            id: pKey,
+            name: ev.productName ?? 'Product',
+            addToCartCount: 0,
+            buyNowCount: 0,
+            totalQtyAdded: 0,
+          };
+          if (ev.eventType === 'ADD_TO_CART') entry.addToCartCount += 1;
+          else entry.buyNowCount += 1;
+          entry.totalQtyAdded += ev.quantity;
+          cartAddMap.set(pKey, entry);
+        }
+      } else if (ev.eventType === 'WISHLIST_ADD') {
+        wishlistAddsInPeriod += 1;
+      } else if (ev.eventType === 'CHECKOUT_START') {
+        checkoutStartsInPeriod += 1;
+      }
+    }
+
+    // Ensure items already sitting in active DB carts also show in mostAddedToCart
+    for (const [productId, active] of activeCartMap.entries()) {
+      if (!cartAddMap.has(productId)) {
+        cartAddMap.set(productId, {
+          id: productId,
+          name: active.name,
+          addToCartCount: 0,
+          buyNowCount: 0,
+          totalQtyAdded: active.activeCartUnits,
+        });
+      }
+    }
+
+    // Category units sold from orders
+    const categorySalesMap = new Map<string, number>();
+    for (const order of orders) {
+      if (order.status === 'CANCELLED') continue;
+      for (const item of order.items) {
+        const slug = item.product?.category?.slug;
+        if (slug) {
+          categorySalesMap.set(slug, (categorySalesMap.get(slug) ?? 0) + item.quantity);
+        }
+      }
+    }
+
     return {
       periodDays: days,
       summary: {
@@ -450,6 +650,21 @@ export async function registerAdminModuleRoutes(
           partnerLinks.reduce((s, p) => s + p.totalCommissionPaise, 0) / 100
         ),
       },
+      visitorStats: {
+        totalUniqueVisitors: visitors.length,
+        firstTimeVisitorsInPeriod,
+        returningVisitorsInPeriod,
+        todayNewVisitors,
+        totalVisitsAllTime,
+        pageVisitsInPeriod,
+        productClicksInPeriod,
+        categoryClicksInPeriod,
+        searchesInPeriod,
+        cartAddsInPeriod,
+        buyNowClicksInPeriod,
+        wishlistAddsInPeriod,
+        checkoutStartsInPeriod,
+      },
       dailySeries: Array.from(dayBuckets.values()).map((d) => ({
         date: d.date,
         label: d.label,
@@ -457,6 +672,8 @@ export async function registerAdminModuleRoutes(
         ordersCount: d.ordersCount,
         quotesCount: d.quotesCount,
         chatsCount: d.chatsCount,
+        newVisitorsCount: d.newVisitorsCount,
+        pageVisitsCount: d.pageVisitsCount,
       })),
       paymentBreakdown: Array.from(paymentMap.values()).map((pm) => ({
         method: pm.method,
@@ -468,13 +685,61 @@ export async function registerAdminModuleRoutes(
         count,
       })),
       topProducts: Array.from(topProductMap.values())
-        .sort((a, b) => b.revenuePaise - a.revenuePaise)
-        .slice(0, 8)
+        .sort((a, b) => b.unitsSold - a.unitsSold || b.revenuePaise - a.revenuePaise)
+        .slice(0, 10)
         .map((p) => ({
           id: p.key,
           name: p.name,
           unitsSold: p.unitsSold,
           revenueInr: Math.round(p.revenuePaise / 100),
+        })),
+      mostAddedToCart: Array.from(cartAddMap.values())
+        .map((item) => ({
+          id: item.id,
+          name: item.name,
+          addToCartCount: item.addToCartCount,
+          buyNowCount: item.buyNowCount,
+          totalQtyAdded: item.totalQtyAdded,
+          activeCartUnits: activeCartMap.get(item.id)?.activeCartUnits ?? 0,
+        }))
+        .sort(
+          (a, b) =>
+            b.addToCartCount +
+            b.buyNowCount +
+            b.activeCartUnits -
+            (a.addToCartCount + a.buyNowCount + a.activeCartUnits)
+        )
+        .slice(0, 10),
+      mostClickedProducts: Array.from(productClickMap.values())
+        .sort((a, b) => b.clicks - a.clicks)
+        .slice(0, 10)
+        .map((p) => ({
+          id: p.id,
+          name: p.name,
+          clicks: p.clicks,
+          uniqueVisitors: p.uniqueVisitorKeys.size,
+        })),
+      mostClickedCategories: categories
+        .map((c) => {
+          const tracked = categoryClickMap.get(c.slug);
+          return {
+            slug: c.slug,
+            name: c.name,
+            clicks: tracked?.clicks ?? 0,
+            uniqueVisitors: tracked?.uniqueVisitorKeys.size ?? 0,
+            unitsSold: categorySalesMap.get(c.slug) ?? 0,
+            productCount: c._count.products,
+          };
+        })
+        .sort((a, b) => b.clicks - a.clicks || b.unitsSold - a.unitsSold || b.productCount - a.productCount)
+        .slice(0, 10),
+      topSearchQueries: Array.from(searchQueryMap.values())
+        .sort((a, b) => b.searches - a.searches)
+        .slice(0, 12)
+        .map((q) => ({
+          query: q.query,
+          searches: q.searches,
+          uniqueVisitors: q.uniqueVisitorKeys.size,
         })),
       topCategories: categories
         .sort((a, b) => b._count.products - a._count.products)

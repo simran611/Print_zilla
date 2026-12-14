@@ -1,5 +1,6 @@
 import React, { useEffect } from 'react';
-import { useLocation } from 'react-router-dom';
+import { useLocation, useNavigationType } from 'react-router-dom';
+import { trackSiteVisitIfNeeded } from '../../services/analyticsTracker';
 import { apiPost } from '../../services/apiClient';
 import { AuthModal } from '../auth/AuthModal';
 import { SupportChatWidget } from '../common/SupportChatWidget';
@@ -9,11 +10,18 @@ import { Navbar } from './Navbar';
 
 export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { pathname, search } = useLocation();
+  const navigationType = useNavigationType();
   const isAdminRoute = pathname.startsWith('/admin');
 
   useEffect(() => {
-    window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
-  }, [pathname, search]);
+    if (navigationType !== 'POP') {
+      window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+    }
+  }, [pathname, search, navigationType]);
+
+  useEffect(() => {
+    trackSiteVisitIfNeeded(pathname);
+  }, [pathname]);
 
   useEffect(() => {
     const params = new URLSearchParams(search);

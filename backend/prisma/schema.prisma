@@ -854,3 +854,53 @@ model StoreSetting {
 
   @@map("store_settings")
 }
+
+// ---------------------------------------------------------------------------
+// Storefront Behavioral Analytics (Visitors, Clicks, Searches, Cart Adds)
+// ---------------------------------------------------------------------------
+
+enum StoreAnalyticsEventType {
+  PAGE_VISIT
+  PRODUCT_VIEW
+  CATEGORY_CLICK
+  SEARCH_QUERY
+  ADD_TO_CART
+  BUY_NOW
+  WISHLIST_ADD
+  CHECKOUT_START
+}
+
+model StoreVisitor {
+  id           String   @id @default(uuid()) @db.Uuid
+  visitorKey   String   @unique @map("visitor_key") @db.VarChar(128)
+  userId       String?  @map("user_id") @db.Uuid
+  firstVisitAt DateTime @default(now()) @map("first_visit_at")
+  lastVisitAt  DateTime @default(now()) @map("last_visit_at")
+  visitCount   Int      @default(1) @map("visit_count")
+  lastPage     String?  @map("last_page") @db.VarChar(200)
+
+  @@index([firstVisitAt])
+  @@index([lastVisitAt])
+  @@map("store_visitors")
+}
+
+model StoreAnalyticsEvent {
+  id           String                  @id @default(uuid()) @db.Uuid
+  visitorKey   String                  @map("visitor_key") @db.VarChar(128)
+  userId       String?                 @map("user_id") @db.Uuid
+  eventType    StoreAnalyticsEventType @map("event_type")
+  productId    String?                 @map("product_id") @db.Uuid
+  productName  String?                 @map("product_name") @db.VarChar(300)
+  categorySlug String?                 @map("category_slug") @db.VarChar(120)
+  categoryName String?                 @map("category_name") @db.VarChar(120)
+  searchQuery  String?                 @map("search_query") @db.VarChar(200)
+  quantity     Int                     @default(1)
+  pagePath     String?                 @map("page_path") @db.VarChar(200)
+  createdAt    DateTime                @default(now()) @map("created_at")
+
+  @@index([eventType, createdAt])
+  @@index([productId, eventType])
+  @@index([categorySlug, eventType])
+  @@index([visitorKey, createdAt])
+  @@map("store_analytics_events")
+}
