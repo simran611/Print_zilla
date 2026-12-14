@@ -47,7 +47,7 @@ export interface RecurringSyncBatchResult {
 }
 
 export function buildBullMqConnectionOptions(redisUrl: string): ConnectionOptions {
-  const parsed = new URL(redisUrl);
+  const parsed = new URL((redisUrl || '').trim() || 'redis://127.0.0.1:6379');
   return {
     host: parsed.hostname || '127.0.0.1',
     port: parsed.port ? Number(parsed.port) : 6379,

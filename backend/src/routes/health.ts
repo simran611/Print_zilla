@@ -32,7 +32,7 @@ export async function registerHealthRoutes(
       checkRedisHealth(deps.redis),
     ]);
 
-    const ready = database.ok && redis.ok;
+    const ready = database.ok && (!redis.configured || redis.ok);
     const statusCode = ready ? 200 : 503;
 
     return reply.status(statusCode).send({

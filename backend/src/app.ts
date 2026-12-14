@@ -92,6 +92,31 @@ export async function buildApp(options: BuildAppOptions): Promise<{
     privateKey: env.VAPID_PRIVATE_KEY,
     subject: env.VAPID_SUBJECT,
   };
+  const smsConfig = {
+    provider: env.SMS_PROVIDER,
+    twilioAccountSid: env.TWILIO_ACCOUNT_SID,
+    twilioAuthToken: env.TWILIO_AUTH_TOKEN,
+    twilioFromNumber: env.TWILIO_FROM_NUMBER,
+    fast2smsApiKey: env.FAST2SMS_API_KEY,
+    msg91AuthKey: env.MSG91_AUTH_KEY,
+    msg91TemplateId: env.MSG91_TEMPLATE_ID,
+  };
+  const notificationGateway = {
+    vapid,
+    sms: smsConfig,
+    email: {
+      resendApiKey: env.RESEND_API_KEY,
+      emailFrom: env.EMAIL_FROM,
+      adminAlertWebhookUrl: env.ADMIN_ALERT_WEBHOOK_URL,
+    },
+    storefrontBaseUrl: configuredOrigins[0] || 'https://print-zilla.vercel.app',
+  };
+  const razorpayConfig = {
+    keyId: env.RAZORPAY_KEY_ID,
+    keySecret: env.RAZORPAY_KEY_SECRET,
+    webhookSecret: env.RAZORPAY_WEBHOOK_SECRET,
+    fallbackWebhookSecret: env.PAYMENT_WEBHOOK_SECRET,
+  };
 
   const mediaProvider = createCatalogProviders(env).find((p) => Boolean(p.downloadMedia));
   await registerCatalogRoutes(app, prisma, { mediaProvider, env, redis });
@@ -104,15 +129,7 @@ export async function buildApp(options: BuildAppOptions): Promise<{
     jwtSecret: env.AUTH_JWT_SECRET,
     nodeEnv: env.NODE_ENV,
     smsProvider: env.SMS_PROVIDER,
-    smsConfig: {
-      provider: env.SMS_PROVIDER,
-      twilioAccountSid: env.TWILIO_ACCOUNT_SID,
-      twilioAuthToken: env.TWILIO_AUTH_TOKEN,
-      twilioFromNumber: env.TWILIO_FROM_NUMBER,
-      fast2smsApiKey: env.FAST2SMS_API_KEY,
-      msg91AuthKey: env.MSG91_AUTH_KEY,
-      msg91TemplateId: env.MSG91_TEMPLATE_ID,
-    },
+    smsConfig,
     vapid,
   });
   await registerAddressRoutes(app, prisma, env.AUTH_JWT_SECRET);
@@ -122,6 +139,8 @@ export async function buildApp(options: BuildAppOptions): Promise<{
     paymentWebhookSecret: env.PAYMENT_WEBHOOK_SECRET,
     requireAdminAuth: env.REQUIRE_ADMIN_AUTH,
     vapid,
+    razorpay: razorpayConfig,
+    gateway: notificationGateway,
   });
   await registerCustomPrintRoutes(app, prisma, {
     jwtSecret: env.AUTH_JWT_SECRET,

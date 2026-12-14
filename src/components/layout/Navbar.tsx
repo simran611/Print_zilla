@@ -11,7 +11,7 @@ import {
   User,
   X,
 } from 'lucide-react';
-import { Link, NavLink, useLocation } from 'react-router-dom';
+import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { useStore } from '../../context/StoreContext';
 import { productService } from '../../services/productService';
 import type { Category } from '../../types';
@@ -34,10 +34,16 @@ export const Navbar: React.FC = () => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [catMenuOpen, setCatMenuOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
+  const [pushState, setPushState] = useState<'default' | 'granted' | 'denied' | 'unsupported'>(() =>
+    typeof window !== 'undefined' && 'Notification' in window
+      ? Notification.permission
+      : 'unsupported'
+  );
   const [categories, setCategories] = useState<Category[]>(() =>
     productService.getInitialCategories()
   );
   const location = useLocation();
+  const navigate = useNavigate();
 
   useEffect(() => {
     const controller = new AbortController();
@@ -154,10 +160,28 @@ export const Navbar: React.FC = () => {
                         <div className="flex items-center gap-2">
                           <button
                             type="button"
-                            onClick={() => void enablePushNotifications()}
-                            className="text-[11px] font-semibold text-[#9E7722] hover:underline cursor-pointer"
+                            onClick={() => {
+                              void enablePushNotifications().then((ok) => {
+                                if ('Notification' in window) {
+                                  setPushState(Notification.permission);
+                                } else if (ok) {
+                                  setPushState('granted');
+                                }
+                              });
+                            }}
+                            className={`text-[11px] font-semibold cursor-pointer ${
+                              pushState === 'granted'
+                                ? 'text-emerald-700'
+                                : pushState === 'denied'
+                                  ? 'text-red-600'
+                                  : 'text-[#9E7722] hover:underline'
+                            }`}
                           >
-                            Enable Alerts
+                            {pushState === 'granted'
+                              ? 'Push On'
+                              : pushState === 'denied'
+                                ? 'Push Blocked'
+                                : 'Enable Alerts'}
                           </button>
                           {unreadNotificationsCount > 0 && (
                             <button
@@ -182,6 +206,8 @@ export const Navbar: React.FC = () => {
                               type="button"
                               onClick={() => {
                                 if (!n.isRead) void markNotificationRead(n.id);
+                                setNotifOpen(false);
+                                navigate(n.linkUrl || '/track-order');
                               }}
                               className={`w-full text-left px-4 py-3 hover:bg-[#FAF9F6] transition cursor-pointer ${
                                 n.isRead ? 'opacity-70' : 'bg-[#FAF3DE]/25'

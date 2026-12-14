@@ -44,7 +44,7 @@ const TOPICS: Record<string, { title: string; subtitle: string; body: string[] }
     title: 'About Print Zilla',
     subtitle: 'Where precision additive manufacturing meets curated luxury commerce.',
     body: [
-      'Print Zilla was founded to bring gallery-grade 3D-printed design objects out of hobby workshops and into modern homes, workspaces, and gift collections.',
+      'Print Zilla was founded by the owner of Light In Motion, Abhay Kushwaha, to bring gallery-grade 3D-printed design objects out of hobby workshops and into modern homes, workspaces, and gift collections.',
       'Our fleet of calibrated 8K resin and multi-extruder architectural printers produces each piece to 50-micron tolerances.',
     ],
   },

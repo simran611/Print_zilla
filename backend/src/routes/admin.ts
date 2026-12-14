@@ -8,6 +8,10 @@ import type { AppEnv } from '../config/env.js';
 import { createProviderByType } from '../integrations/makerworld/providerFactory.js';
 import { AppError } from '../middleware/errorHandler.js';
 import { runMakerWorldSync } from '../services/catalogSyncService.js';
+import {
+  buildNotificationGatewayFromEnv,
+  dispatchUserNotification,
+} from '../services/notificationService.js';
 import { isSafeExternalHttpUrl } from '../services/pipelineGuard.js';
 import { calculateWeightBasedPricePaise } from '../services/pricingEngine.js';
 import { requireAdminUser } from '../utils/auth.js';
@@ -61,6 +65,7 @@ export async function registerAdminRoutes(
       requireAdminUser(request, env.AUTH_JWT_SECRET);
     }
   };
+  const gateway = buildNotificationGatewayFromEnv(env);
 
   app.get('/api/v1/admin/overview', async (request) => {
     ensureAdminAccess(request);
@@ -408,6 +413,23 @@ export async function registerAdminRoutes(
         },
       });
     });
+
+    if (updatedOrder.status !== existing.status || updatedOrder.paymentStatus !== existing.paymentStatus) {
+      await dispatchUserNotification({
+        prisma,
+        userId: existing.userId,
+        title: `Order ${updatedOrder.orderNumber}: ${updatedOrder.status.replace('_', ' ')}`,
+        body: updatedOrder.trackingNumber
+          ? `Courier ${updatedOrder.courierName ?? ''} • Tracking: ${updatedOrder.trackingNumber}`.trim()
+          : body.note?.trim() ||
+            `Order status: ${updatedOrder.status.replace('_', ' ')} • Payment: ${updatedOrder.paymentStatus}.`,
+        type: 'ORDER_UPDATE',
+        linkUrl: '/track-order',
+        gateway,
+        sendSms: true,
+        sendEmail: true,
+      }).catch(() => {});
+    }
 
     return {
       updated: true,
@@ -959,6 +981,20 @@ export async function registerAdminRoutes(
       where: { id },
       data: { status },
     });
+
+    if (updated.userId) {
+      await dispatchUserNotification({
+        prisma,
+        userId: updated.userId,
+        title: `Custom Quote ${updated.quoteNumber}: ${updated.status.replace('_', ' ')}`,
+        body: `Your custom 3D model quote (${updated.fileName}) is now ${updated.status.replace('_', ' ').toLowerCase()}.`,
+        type: 'QUOTE_UPDATE',
+        linkUrl: '/custom-printing',
+        gateway,
+        sendSms: true,
+        sendEmail: true,
+      }).catch(() => {});
+    }
 
     return {
       quote: {

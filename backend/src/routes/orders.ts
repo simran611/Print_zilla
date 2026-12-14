@@ -3,9 +3,25 @@ import type { FastifyInstance } from 'fastify';
 import type { OrderStatus, PaymentMethodType, PrismaClient } from '@prisma/client';
 import { z } from 'zod';
 import { AppError } from '../middleware/errorHandler.js';
-import { dispatchUserNotification, type VapidConfig } from '../services/notificationService.js';
+import { isEmailGatewayConfigured } from '../services/notificationGateway.js';
+import {
+  dispatchUserNotification,
+  notifyStudioAdmins,
+  type NotificationGatewayConfig,
+  type VapidConfig,
+} from '../services/notificationService.js';
 import { calculateWeightBasedPricePaise } from '../services/pricingEngine.js';
+import {
+  createRazorpayOrder,
+  getEffectiveRazorpayWebhookSecret,
+  getRazorpayMode,
+  isRazorpayConfigured,
+  verifyRazorpayPaymentSignature,
+  verifyRazorpayWebhookSignature,
+  type RazorpayConfig,
+} from '../services/razorpayService.js';
 import { recordTamperAttempt, rejectTamperedPayloadFields } from '../services/securityGuard.js';
+import { isSmsGatewayConfigured } from '../services/smsService.js';
 import {
   getOptionalAuthUser,
   requireActiveSession,
@@ -32,6 +48,7 @@ const placeOrderSchema = z.object({
   addressId: z.string().uuid().optional(),
   shippingAddress: shippingAddressSchema.optional(),
   referralCode: z.string().trim().max(64).optional(),
+  deferCartClear: z.boolean().optional().default(false),
   items: z
     .array(
       z.object({
@@ -166,9 +183,29 @@ export async function registerOrderRoutes(
     paymentWebhookSecret: string;
     requireAdminAuth: boolean;
     vapid?: VapidConfig;
+    razorpay?: RazorpayConfig;
+    gateway?: NotificationGatewayConfig;
   }
 ) {
-  const { jwtSecret, paymentWebhookSecret, requireAdminAuth, vapid } = options;
+  const { jwtSecret, paymentWebhookSecret, requireAdminAuth, vapid, razorpay, gateway } = options;
+  const effectiveGateway: NotificationGatewayConfig = gateway ?? { vapid };
+
+  app.get('/api/v1/payments/gateway-config', async () => {
+    return {
+      razorpay: {
+        enabled: isRazorpayConfigured(razorpay),
+        mode: getRazorpayMode(razorpay),
+        keyId: isRazorpayConfigured(razorpay) ? razorpay?.keyId?.trim() ?? null : null,
+      },
+      notifications: {
+        webPushEnabled: Boolean(effectiveGateway.vapid?.publicKey && effectiveGateway.vapid?.privateKey),
+        vapidPublicKey: effectiveGateway.vapid?.publicKey?.trim() || null,
+        smsProvider: effectiveGateway.sms?.provider ?? 'console',
+        smsConfigured: isSmsGatewayConfigured(effectiveGateway.sms),
+        emailConfigured: isEmailGatewayConfigured(effectiveGateway.email),
+      },
+    };
+  });
 
   app.get('/api/v1/orders', async (request) => {
     const auth = await requireActiveSession(request, prisma, jwtSecret);
@@ -487,11 +524,12 @@ export async function registerOrderRoutes(
       },
     });
 
-    const [order] = dbCart
+    const shouldClearCartNow = Boolean(dbCart) && !body.deferCartClear;
+    const [order] = shouldClearCartNow
       ? await prisma.$transaction([
           orderCreateOp,
           prisma.cartItem.updateMany({
-            where: { cartId: dbCart.id, savedForLater: false, deletedAt: null },
+            where: { cartId: dbCart!.id, savedForLater: false, deletedAt: null },
             data: { deletedAt: new Date() },
           }),
         ])
@@ -501,11 +539,21 @@ export async function registerOrderRoutes(
       dispatchUserNotification({
         prisma,
         userId: auth.userId,
-        title: `Order ${order.orderNumber} Confirmed`,
+        title: `Order ${order.orderNumber} ${body.paymentMethod === 'COD' ? 'Confirmed' : 'Created'}`,
         body: `We've received your order (₹${Math.round(order.totalAmountPaise / 100)}). Print queue preparation starts soon!`,
         type: 'ORDER_UPDATE',
         linkUrl: `/track-order`,
-        vapid,
+        gateway: effectiveGateway,
+        sendSms: body.paymentMethod === 'COD',
+        sendEmail: body.paymentMethod === 'COD',
+      }).catch(() => {}),
+      notifyStudioAdmins({
+        prisma,
+        title: `New Order ${order.orderNumber} (₹${Math.round(order.totalAmountPaise / 100)})`,
+        body: `Customer ${addressSnapshot.fullName} • ${body.paymentMethod} • ${orderItemsCreate.length} item(s).`,
+        type: 'NEW_ORDER',
+        linkUrl: '/admin',
+        gateway: effectiveGateway,
       }).catch(() => {}),
     ];
 
@@ -556,6 +604,87 @@ export async function registerOrderRoutes(
     return reply.status(201).send({ order: serializeOrder(order) });
   });
 
+  app.post('/api/v1/orders/:orderNumber/payment/razorpay/order', async (request) => {
+    const auth = await requireActiveSession(request, prisma, jwtSecret);
+    const { orderNumber } = z.object({ orderNumber: z.string().min(3) }).parse(request.params);
+    const normalized = orderNumber.startsWith('#') ? orderNumber : `#${orderNumber}`;
+
+    const order = await prisma.order.findFirst({
+      where: {
+        deletedAt: null,
+        OR: [{ id: orderNumber }, { orderNumber: normalized }, { orderNumber }],
+      },
+      include: {
+        payments: true,
+        user: { select: { fullName: true, email: true, phone: true } },
+      },
+    });
+    if (!order) {
+      throw new AppError('Order not found', 404, 'ORDER_NOT_FOUND');
+    }
+    if (order.userId !== auth.userId) {
+      await recordTamperAttempt({
+        prisma,
+        userId: auth.userId,
+        ipAddress: request.ip,
+        endpoint: `/api/v1/orders/${orderNumber}/payment/razorpay/order`,
+        reason: 'IDOR attempt to initiate Razorpay payment on another customer order.',
+      });
+    }
+    if (order.status === 'CANCELLED') {
+      throw new AppError('Cannot pay for a cancelled order.', 400, 'ORDER_CANCELLED');
+    }
+    if (order.paymentStatus === 'PAID') {
+      throw new AppError('This order is already paid.', 400, 'ORDER_ALREADY_PAID');
+    }
+
+    const rzpConfigured = isRazorpayConfigured(razorpay);
+    const existingPayment = order.payments[0];
+    let razorpayOrderId = existingPayment?.providerOrderId ?? null;
+
+    if (rzpConfigured) {
+      if (!razorpayOrderId || razorpayOrderId.startsWith('order_sandbox_')) {
+        const createdRzpOrder = await createRazorpayOrder(razorpay!, {
+          amountPaise: order.totalAmountPaise,
+          currency: 'INR',
+          receipt: order.orderNumber.replace('#', ''),
+          notes: {
+            printZillaOrderId: order.id,
+            orderNumber: order.orderNumber,
+          },
+        });
+        razorpayOrderId = createdRzpOrder.id;
+      }
+    } else if (!razorpayOrderId) {
+      razorpayOrderId = `order_sandbox_${crypto.randomBytes(6).toString('hex')}`;
+    }
+
+    if (existingPayment) {
+      await prisma.payment.update({
+        where: { id: existingPayment.id },
+        data: {
+          provider: 'razorpay',
+          providerOrderId: razorpayOrderId,
+        },
+      });
+    }
+
+    return {
+      mode: getRazorpayMode(razorpay),
+      keyId: rzpConfigured ? razorpay!.keyId!.trim() : null,
+      razorpayOrderId,
+      amountPaise: order.totalAmountPaise,
+      currency: 'INR',
+      orderId: order.id,
+      orderNumber: order.orderNumber,
+      prefill: {
+        name: order.user.fullName,
+        email: order.user.email ?? undefined,
+        contact: order.user.phone ?? undefined,
+      },
+    };
+  });
+
   app.post('/api/v1/orders/:orderNumber/payment/confirm', async (request) => {
     const auth = await requireActiveSession(request, prisma, jwtSecret);
     const { orderNumber } = z.object({ orderNumber: z.string().min(3) }).parse(request.params);
@@ -565,7 +694,7 @@ export async function registerOrderRoutes(
     const order = await prisma.order.findFirst({
       where: {
         deletedAt: null,
-        OR: [{ orderNumber: normalized }, { orderNumber }],
+        OR: [{ id: orderNumber }, { orderNumber: normalized }, { orderNumber }],
       },
       include: { payments: true },
     });
@@ -582,7 +711,31 @@ export async function registerOrderRoutes(
       });
     }
 
-    if (body.providerOrderId && body.providerPaymentId && body.signature) {
+    const rzpConfigured = isRazorpayConfigured(razorpay);
+    if (rzpConfigured && body.provider === 'razorpay') {
+      if (!body.providerOrderId || !body.providerPaymentId || !body.signature) {
+        throw new AppError(
+          'Missing Razorpay payment signature fields (razorpay_order_id, razorpay_payment_id, razorpay_signature).',
+          400,
+          'RAZORPAY_SIGNATURE_REQUIRED'
+        );
+      }
+      const valid = verifyRazorpayPaymentSignature({
+        keySecret: razorpay!.keySecret!.trim(),
+        razorpayOrderId: body.providerOrderId,
+        razorpayPaymentId: body.providerPaymentId,
+        razorpaySignature: body.signature,
+      });
+      if (!valid) {
+        await recordTamperAttempt({
+          prisma,
+          userId: auth.userId,
+          ipAddress: request.ip,
+          endpoint: `/api/v1/orders/${orderNumber}/payment/confirm`,
+          reason: 'Invalid/tampered Razorpay payment signature.',
+        });
+      }
+    } else if (body.providerOrderId && body.providerPaymentId && body.signature) {
       const expected = crypto
         .createHmac('sha256', paymentWebhookSecret)
         .update(`${body.providerOrderId}|${body.providerPaymentId}`)
@@ -609,6 +762,14 @@ export async function registerOrderRoutes(
         statusHistory: { orderBy: { createdAt: 'asc' } },
       },
     });
+    const clearCartOp = prisma.cartItem.updateMany({
+      where: {
+        cart: { userId: auth.userId },
+        savedForLater: false,
+        deletedAt: null,
+      },
+      data: { deletedAt: new Date() },
+    });
 
     const updated = order.payments[0]
       ? (
@@ -624,11 +785,172 @@ export async function registerOrderRoutes(
                 status: 'PAID',
               },
             }),
+            clearCartOp,
           ])
         )[0]
-      : await orderUpdateOp;
+      : (await prisma.$transaction([orderUpdateOp, clearCartOp]))[0];
+
+    await Promise.allSettled([
+      dispatchUserNotification({
+        prisma,
+        userId: order.userId,
+        title: `Payment Received for ${order.orderNumber}`,
+        body: `₹${Math.round(order.totalAmountPaise / 100)} paid via ${body.provider.toUpperCase()}. Your 3D print is entering production!`,
+        type: 'PAYMENT_PAID',
+        linkUrl: '/track-order',
+        gateway: effectiveGateway,
+        sendSms: true,
+        sendEmail: true,
+      }),
+      notifyStudioAdmins({
+        prisma,
+        title: `Payment Confirmed: ${order.orderNumber}`,
+        body: `₹${Math.round(order.totalAmountPaise / 100)} received via ${body.provider.toUpperCase()} (${body.providerPaymentId ?? 'verified'}).`,
+        type: 'PAYMENT_PAID',
+        linkUrl: '/admin',
+        gateway: effectiveGateway,
+      }),
+    ]);
 
     return { order: serializeOrder(updated) };
+  });
+
+  // Official Razorpay Webhook (`payment.captured`, `order.paid`, `payment.failed`, `refund.processed`)
+  await app.register(async (webhookScope) => {
+    webhookScope.addContentTypeParser(
+      'application/json',
+      { parseAs: 'string' },
+      (_req, rawStr, done) => {
+        try {
+          const raw = typeof rawStr === 'string' ? rawStr : String(rawStr ?? '');
+          const parsed = raw ? (JSON.parse(raw) as unknown) : {};
+          done(null, { raw, parsed });
+        } catch (err) {
+          done(err as Error, undefined);
+        }
+      }
+    );
+
+    webhookScope.post('/api/v1/payments/razorpay/webhook', async (request) => {
+      const sig = request.headers['x-razorpay-signature'];
+      const envelope = (request.body ?? { raw: '', parsed: {} }) as {
+        raw: string;
+        parsed: Record<string, unknown>;
+      };
+      const secret = getEffectiveRazorpayWebhookSecret(razorpay);
+
+      if (
+        typeof sig !== 'string' ||
+        !verifyRazorpayWebhookSignature({
+          webhookSecret: secret,
+          rawBody: envelope.raw,
+          signature: sig,
+        })
+      ) {
+        throw new AppError('Invalid Razorpay webhook signature', 401, 'INVALID_WEBHOOK_SIGNATURE');
+      }
+
+      const event = String(envelope.parsed?.event ?? '');
+      const payloadObj = (envelope.parsed?.payload ?? {}) as Record<string, unknown>;
+      const paymentEntity = ((payloadObj.payment as Record<string, unknown> | undefined)?.entity ??
+        {}) as Record<string, unknown>;
+      const orderEntity = ((payloadObj.order as Record<string, unknown> | undefined)?.entity ??
+        {}) as Record<string, unknown>;
+
+      const razorpayOrderId =
+        (typeof paymentEntity.order_id === 'string' && paymentEntity.order_id) ||
+        (typeof orderEntity.id === 'string' && orderEntity.id) ||
+        undefined;
+      const razorpayPaymentId =
+        typeof paymentEntity.id === 'string' ? paymentEntity.id : undefined;
+
+      if (!razorpayOrderId && !razorpayPaymentId) {
+        return { received: true, ignored: true };
+      }
+
+      const paymentRow = await prisma.payment.findFirst({
+        where: {
+          OR: [
+            ...(razorpayOrderId ? [{ providerOrderId: razorpayOrderId }] : []),
+            ...(razorpayPaymentId ? [{ providerPaymentId: razorpayPaymentId }] : []),
+          ],
+        },
+        include: { order: true },
+      });
+      if (!paymentRow || !paymentRow.order) {
+        return { received: true, matched: false };
+      }
+
+      let nextStatus: 'PAID' | 'FAILED' | 'REFUNDED' | null = null;
+      if (event === 'payment.captured' || event === 'order.paid') nextStatus = 'PAID';
+      else if (event === 'payment.failed') nextStatus = 'FAILED';
+      else if (event === 'refund.created' || event === 'refund.processed') nextStatus = 'REFUNDED';
+
+      if (!nextStatus) {
+        return { received: true, event };
+      }
+
+      await prisma.$transaction([
+        prisma.payment.update({
+          where: { id: paymentRow.id },
+          data: {
+            provider: 'razorpay',
+            ...(razorpayOrderId ? { providerOrderId: razorpayOrderId } : {}),
+            ...(razorpayPaymentId ? { providerPaymentId: razorpayPaymentId } : {}),
+            status: nextStatus,
+            rawWebhookPayload: envelope.parsed as object,
+          },
+        }),
+        prisma.order.update({
+          where: { id: paymentRow.order.id },
+          data: { paymentStatus: nextStatus },
+        }),
+        ...(nextStatus === 'PAID'
+          ? [
+              prisma.cartItem.updateMany({
+                where: {
+                  cart: { userId: paymentRow.order.userId },
+                  savedForLater: false,
+                  deletedAt: null,
+                },
+                data: { deletedAt: new Date() },
+              }),
+            ]
+          : []),
+      ]);
+
+      if (nextStatus === 'PAID') {
+        await dispatchUserNotification({
+          prisma,
+          userId: paymentRow.order.userId,
+          title: `Payment Received for ${paymentRow.order.orderNumber}`,
+          body: 'Your Razorpay payment was captured and your 3D print is entering production.',
+          type: 'PAYMENT_PAID',
+          linkUrl: '/track-order',
+          gateway: effectiveGateway,
+          sendSms: true,
+          sendEmail: true,
+        });
+      } else if (nextStatus === 'FAILED') {
+        await dispatchUserNotification({
+          prisma,
+          userId: paymentRow.order.userId,
+          title: `Payment Failed for ${paymentRow.order.orderNumber}`,
+          body: 'Your Razorpay payment did not go through. Please retry payment from your account.',
+          type: 'PAYMENT_FAILED',
+          linkUrl: '/account',
+          gateway: effectiveGateway,
+          sendEmail: true,
+        });
+      }
+
+      return {
+        received: true,
+        event,
+        orderNumber: paymentRow.order.orderNumber,
+        paymentStatus: nextStatus,
+      };
+    });
   });
 
   app.post('/api/v1/payments/webhook', async (request) => {
@@ -690,7 +1012,9 @@ export async function registerOrderRoutes(
         body: 'Your payment succeeded and your 3D print is entering production.',
         type: 'PAYMENT_PAID',
         linkUrl: '/track-order',
-        vapid,
+        gateway: effectiveGateway,
+        sendSms: true,
+        sendEmail: true,
       });
     }
 
@@ -743,7 +1067,9 @@ export async function registerOrderRoutes(
         : body.note ?? `Your Print Zilla order is now ${body.status.replace('_', ' ').toLowerCase()}.`,
       type: 'ORDER_UPDATE',
       linkUrl: '/track-order',
-      vapid,
+      gateway: effectiveGateway,
+      sendSms: true,
+      sendEmail: true,
     });
 
     return { order: serializeOrder(updated) };

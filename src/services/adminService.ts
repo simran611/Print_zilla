@@ -409,6 +409,20 @@ export const adminService = {
     return apiGet('/api/v1/admin/system-health', signal);
   },
 
+  async getAdminNotifications(signal?: AbortSignal): Promise<{
+    items: AdminNotificationItem[];
+    unreadCount: number;
+  }> {
+    return apiGet('/api/v1/admin/notifications', signal);
+  },
+
+  async sendTestNotification(): Promise<{
+    dispatched: boolean;
+    channels: { webPush: boolean; email: boolean; webhook: boolean; sms: boolean };
+  }> {
+    return apiPost('/api/v1/admin/notifications/test', {});
+  },
+
   async clearSystemCache(): Promise<{ cleared: boolean; clearedAt: string }> {
     return apiPost('/api/v1/admin/system-health/clear-cache', {});
   },
@@ -565,7 +579,8 @@ export interface AdminSystemHealth {
   };
   services: {
     postgres: { ok: boolean; latencyMs: number; error?: string };
-    redis: { ok: boolean; latencyMs: number; error?: string };
+    redis: { ok: boolean; configured?: boolean; latencyMs: number; error?: string };
+    firestore?: { ok: boolean; configured: boolean; latencyMs: number; error?: string };
   };
   catalog: {
     publishedProducts: number;
@@ -836,12 +851,28 @@ export interface AdminStoreSettings {
   updatedAt: string;
 }
 
+export interface AdminNotificationItem {
+  id: string;
+  kind: 'ORDER' | 'PAYMENT' | 'QUOTE' | 'CHAT' | 'LEAD';
+  title: string;
+  body: string;
+  tab: 'orders' | 'quotes' | 'analytics' | 'feedback';
+  createdAt: string;
+  unread: boolean;
+}
+
 export interface AdminSettingsResponse {
   settings: AdminStoreSettings;
   integrations: {
     environment: string;
     requireAdminAuth: boolean;
     smsProvider: string;
+    smsConfigured?: boolean;
+    emailConfigured?: boolean;
+    adminWebhookConfigured?: boolean;
+    razorpayConfigured?: boolean;
+    razorpayMode?: 'live' | 'test' | 'sandbox';
+    razorpayKeyId?: string | null;
     fetchlayerConfigured: boolean;
     sketchfabConfigured: boolean;
     thingiverseConfigured: boolean;

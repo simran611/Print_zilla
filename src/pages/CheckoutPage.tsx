@@ -19,6 +19,7 @@ import { PriceSummaryCard } from '../components/cart/PriceSummaryCard';
 import { EmptyState } from '../components/common/EmptyState';
 import { useStore } from '../context/StoreContext';
 import { trackStoreEvent } from '../services/analyticsTracker';
+import { apiGet } from '../services/apiClient';
 import type { Address, PaymentMethodType } from '../types';
 import { formatINR } from '../utils/format';
 
@@ -93,6 +94,21 @@ export const CheckoutPage: React.FC = () => {
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethodType>('UPI');
   const [upiId, setUpiId] = useState('');
   const [placingOrder, setPlacingOrder] = useState(false);
+  const [razorpayMode, setRazorpayMode] = useState<'live' | 'test' | 'sandbox'>('sandbox');
+  const [razorpayEnabled, setRazorpayEnabled] = useState(false);
+
+  useEffect(() => {
+    apiGet<{ razorpay?: { enabled: boolean; mode: 'live' | 'test' | 'sandbox' } }>(
+      '/api/v1/payments/gateway-config'
+    )
+      .then((cfg) => {
+        if (cfg.razorpay) {
+          setRazorpayEnabled(Boolean(cfg.razorpay.enabled));
+          setRazorpayMode(cfg.razorpay.mode);
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     if (addresses.length > 0 && !selectedAddressId) {
@@ -547,18 +563,31 @@ export const CheckoutPage: React.FC = () => {
           {/* STEP 3: PAYMENT METHOD */}
           {activeStep === 3 && (
             <div className="bg-white border border-[#E6E2D8] rounded-2xl p-5 sm:p-6 space-y-5">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="text-lg font-bold text-[#111111]">
                   3. Select a Payment Method
                 </h2>
-                <button
-                  type="button"
-                  onClick={() => setStep(2)}
-                  className="text-xs font-bold text-[#9E7722] inline-flex items-center gap-1 cursor-pointer"
-                >
-                  <ArrowLeft className="w-3.5 h-3.5" />
-                  Change Address
-                </button>
+                <div className="flex items-center gap-2">
+                  <span
+                    className={`px-2.5 py-1 rounded-full text-[10px] font-bold border ${
+                      razorpayEnabled
+                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                        : 'bg-[#FAF6EB] text-[#8E6919] border-[#E6E2D8]'
+                    }`}
+                  >
+                    {razorpayEnabled
+                      ? `Razorpay ${razorpayMode === 'live' ? 'Live' : 'Test'} Gateway`
+                      : 'Razorpay Gateway (Sandbox Mode)'}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setStep(2)}
+                    className="text-xs font-bold text-[#9E7722] inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <ArrowLeft className="w-3.5 h-3.5" />
+                    Change Address
+                  </button>
+                </div>
               </div>
 
               <div className="space-y-3">
@@ -746,8 +775,14 @@ export const CheckoutPage: React.FC = () => {
                 className="w-full h-12 rounded-xl gold-shimmer-btn font-extrabold text-sm tracking-wide cursor-pointer disabled:opacity-50"
               >
                 {placingOrder
-                  ? 'CONFIRMING YOUR ORDER...'
-                  : `CONFIRM & PLACE ORDER • ${formatINR(cartSummary.grandTotal)}`}
+                  ? paymentMethod === 'COD'
+                    ? 'CONFIRMING YOUR ORDER...'
+                    : razorpayEnabled
+                      ? 'OPENING RAZORPAY CHECKOUT...'
+                      : 'PROCESSING PAYMENT...'
+                  : paymentMethod === 'COD' || !razorpayEnabled
+                    ? `CONFIRM & PLACE ORDER • ${formatINR(cartSummary.grandTotal)}`
+                    : `PAY NOW VIA RAZORPAY • ${formatINR(cartSummary.grandTotal)}`}
               </button>
             </div>
           )}

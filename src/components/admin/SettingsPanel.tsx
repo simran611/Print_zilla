@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { CheckCircle2, RefreshCw, Save, Settings } from 'lucide-react';
+import { Bell, CheckCircle2, CreditCard, RefreshCw, Save, Settings } from 'lucide-react';
 import {
   adminService,
   type AdminSettingsResponse,
@@ -17,6 +17,7 @@ export const SettingsPanel: React.FC<Props> = ({ onToast }) => {
   );
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [testingAlert, setTestingAlert] = useState(false);
 
   const loadSettings = useCallback(async () => {
     setLoading(true);
@@ -357,14 +358,65 @@ export const SettingsPanel: React.FC<Props> = ({ onToast }) => {
         </div>
 
         <div className="bg-white rounded-xl border border-[#E6E2D8] p-5 space-y-3 shadow-2xs">
-          <h2 className="text-sm font-bold text-[#111111]">Backend Environment Integrations</h2>
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-sm font-bold text-[#111111] flex items-center gap-1.5">
+              <CreditCard className="w-4 h-4 text-[#9E7722]" />
+              Payment &amp; Notification Gateways
+            </h2>
+            <button
+              type="button"
+              disabled={testingAlert}
+              onClick={async () => {
+                setTestingAlert(true);
+                try {
+                  const res = await adminService.sendTestNotification();
+                  const active = Object.entries(res.channels)
+                    .filter(([, enabled]) => enabled)
+                    .map(([name]) => name);
+                  onToast({
+                    title: 'Test notification dispatched',
+                    description:
+                      active.length > 0
+                        ? `Sent via In-App + ${active.join(', ')}.`
+                        : 'Sent via In-App alerts (add VAPID/Resend/SMS keys for external push).',
+                    variant: 'gold',
+                  });
+                } catch (err) {
+                  onToast({
+                    title: 'Test notification failed',
+                    description: err instanceof Error ? err.message : 'Try again',
+                    variant: 'error',
+                  });
+                } finally {
+                  setTestingAlert(false);
+                }
+              }}
+              className="px-2.5 py-1 rounded-lg bg-[#FAF6EB] border border-[#DFC067] text-[11px] font-bold text-[#8E6919] hover:bg-[#FAF0D0] inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+            >
+              <Bell className="w-3 h-3" />
+              {testingAlert ? 'Sending...' : 'Test Alerts'}
+            </button>
+          </div>
           {integrations && (
             <div className="grid grid-cols-2 gap-2 text-xs">
+              <div className="p-2.5 rounded-lg bg-[#FAF9F6] border border-[#EFECE4] flex items-center justify-between">
+                <span className="text-zinc-700 font-medium">Razorpay Gateway</span>
+                <span
+                  className={`inline-flex items-center gap-1 font-bold uppercase ${
+                    integrations.razorpayConfigured ? 'text-emerald-700' : 'text-amber-700'
+                  }`}
+                >
+                  {integrations.razorpayConfigured && <CheckCircle2 className="w-3 h-3" />}
+                  {integrations.razorpayConfigured ? integrations.razorpayMode ?? 'Active' : 'Sandbox'}
+                </span>
+              </div>
               {[
+                ['Web Push VAPID', integrations.webPushConfigured],
+                ['Email (Resend)', Boolean(integrations.emailConfigured)],
+                ['Admin Webhook', Boolean(integrations.adminWebhookConfigured)],
                 ['FetchLayer MakerWorld', integrations.fetchlayerConfigured],
                 ['Sketchfab Token', integrations.sketchfabConfigured],
                 ['Thingiverse Token', integrations.thingiverseConfigured],
-                ['Web Push VAPID', integrations.webPushConfigured],
                 ['Admin JWT RBAC', integrations.requireAdminAuth],
               ].map(([label, ok]) => (
                 <div
@@ -383,11 +435,20 @@ export const SettingsPanel: React.FC<Props> = ({ onToast }) => {
                 </div>
               ))}
               <div className="p-2.5 rounded-lg bg-[#FAF9F6] border border-[#EFECE4] flex items-center justify-between">
-                <span className="text-zinc-700 font-medium">SMS Provider</span>
-                <span className="font-bold text-[#111111] uppercase">{integrations.smsProvider}</span>
+                <span className="text-zinc-700 font-medium">SMS Gateway</span>
+                <span className="font-bold text-[#111111] uppercase">
+                  {integrations.smsProvider}
+                  {integrations.smsConfigured ? ' ✓' : ''}
+                </span>
               </div>
             </div>
           )}
+          <p className="text-[11px] text-zinc-500">
+            Razorpay Webhook URL:{' '}
+            <code className="bg-[#FAF9F6] px-1.5 py-0.5 rounded border border-[#EFECE4]">
+              /api/v1/payments/razorpay/webhook
+            </code>
+          </p>
           <p className="text-[11px] text-zinc-400">
             Last updated: {new Date(form.updatedAt).toLocaleString('en-IN')}
           </p>

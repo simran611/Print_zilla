@@ -4,6 +4,7 @@ import {
   ArrowLeft,
   ArrowUpRight,
   BarChart3,
+  Bell,
   Box,
   CheckCircle2,
   Download,
@@ -42,6 +43,7 @@ import {
   downloadAdminFile,
   type AdminCustomQuote,
   type AdminCustomer,
+  type AdminNotificationItem,
   type AdminOrder,
   type AdminOrderItem,
   type AdminOverviewResponse,
@@ -136,6 +138,9 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
   const [customers, setCustomers] = useState<AdminCustomer[]>([]);
   const [syncSources, setSyncSources] = useState<AdminSyncSource[]>([]);
   const [syncLogs, setSyncLogs] = useState<AdminSyncLog[]>([]);
+  const [adminAlerts, setAdminAlerts] = useState<AdminNotificationItem[]>([]);
+  const [adminAlertsUnread, setAdminAlertsUnread] = useState(0);
+  const [adminAlertsOpen, setAdminAlertsOpen] = useState(false);
 
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -219,6 +224,14 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
         setErrorMsg(failures[0]);
       }
       setLoading(false);
+
+      void adminService
+        .getAdminNotifications()
+        .then((notifRes) => {
+          setAdminAlerts(notifRes.items);
+          setAdminAlertsUnread(notifRes.unreadCount);
+        })
+        .catch(() => {});
 
       // Load synced catalog without blocking Orders & Overview, while surfacing loading/retry properly
       setProductsLoading(true);
@@ -675,6 +688,79 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
         </div>
 
         <div className="flex items-center gap-2.5 shrink-0">
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setAdminAlertsOpen((prev) => !prev)}
+              aria-label="Studio notifications"
+              className="relative inline-flex items-center justify-center w-9 h-9 rounded-xl border border-[#E6E2D8] bg-[#FAF9F6] hover:border-[#C69A3B] text-[#111111] cursor-pointer"
+            >
+              <Bell className="w-4 h-4 text-[#9E7722]" />
+              {adminAlertsUnread > 0 && (
+                <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-[#C69A3B] text-[#111111] text-[10px] font-extrabold flex items-center justify-center">
+                  {adminAlertsUnread}
+                </span>
+              )}
+            </button>
+
+            {adminAlertsOpen && (
+              <div className="absolute right-0 mt-2 w-80 bg-white border border-[#E6E2D8] rounded-xl shadow-xl z-50 overflow-hidden">
+                <div className="px-4 py-2.5 bg-[#FAF9F6] border-b border-[#E6E2D8] flex items-center justify-between">
+                  <span className="text-xs font-extrabold text-[#111111]">
+                    Studio Alerts ({adminAlertsUnread} active)
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void adminService
+                        .getAdminNotifications()
+                        .then((r) => {
+                          setAdminAlerts(r.items);
+                          setAdminAlertsUnread(r.unreadCount);
+                        })
+                        .catch(() => {});
+                    }}
+                    className="text-[11px] font-bold text-[#9E7722] hover:underline cursor-pointer"
+                  >
+                    Refresh
+                  </button>
+                </div>
+                <div className="max-h-72 overflow-y-auto divide-y divide-zinc-100">
+                  {adminAlerts.length === 0 ? (
+                    <p className="px-4 py-6 text-xs text-center text-zinc-500">
+                      All clear — no pending studio alerts.
+                    </p>
+                  ) : (
+                    adminAlerts.map((alert) => (
+                      <button
+                        key={alert.id}
+                        type="button"
+                        onClick={() => {
+                          setTab(alert.tab);
+                          setAdminAlertsOpen(false);
+                        }}
+                        className={`w-full text-left px-4 py-2.5 hover:bg-[#FAF9F6] transition cursor-pointer ${
+                          alert.unread ? 'bg-[#FAF3DE]/30' : ''
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#9E7722]">
+                            {alert.kind}
+                          </span>
+                          <span className="text-[10px] text-zinc-400">
+                            {formatDateTime(alert.createdAt)}
+                          </span>
+                        </div>
+                        <p className="text-xs font-bold text-[#111111] mt-0.5">{alert.title}</p>
+                        <p className="text-[11px] text-zinc-600 truncate">{alert.body}</p>
+                      </button>
+                    ))
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+
           <Link
             to="/shop"
             className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl gold-outline-btn text-xs font-bold"

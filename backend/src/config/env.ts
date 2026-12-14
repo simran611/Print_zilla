@@ -11,6 +11,9 @@ export const envSchema = z.object({
   CORS_ORIGIN: z.string().default('http://localhost:5173'),
   AUTH_JWT_SECRET: z.string().default('print-zilla-dev-jwt-secret-change-in-prod'),
   PAYMENT_WEBHOOK_SECRET: z.string().default('print-zilla-dev-webhook-secret-change-in-prod'),
+  RAZORPAY_KEY_ID: z.string().optional().default(''),
+  RAZORPAY_KEY_SECRET: z.string().optional().default(''),
+  RAZORPAY_WEBHOOK_SECRET: z.string().optional().default(''),
   REQUIRE_ADMIN_AUTH: z
     .enum(['true', 'false'])
     .default('false')
@@ -22,11 +25,18 @@ export const envSchema = z.object({
   FAST2SMS_API_KEY: z.string().optional().default(''),
   MSG91_AUTH_KEY: z.string().optional().default(''),
   MSG91_TEMPLATE_ID: z.string().optional().default(''),
+  RESEND_API_KEY: z.string().optional().default(''),
+  EMAIL_FROM: z.string().optional().default('Print Zilla <orders@printzilla.in>'),
+  ADMIN_ALERT_WEBHOOK_URL: z.string().optional().default(''),
   VAPID_PUBLIC_KEY: z.string().optional().default(''),
   VAPID_PRIVATE_KEY: z.string().optional().default(''),
   VAPID_SUBJECT: z.string().default('mailto:concierge@printzilla.in'),
   DATABASE_URL: z.string().min(1, 'DATABASE_URL is required'),
-  REDIS_URL: z.string().min(1).default('redis://127.0.0.1:6379'),
+  REDIS_URL: z.string().default('redis://127.0.0.1:6379'),
+  FIREBASE_PROJECT_ID: z.string().optional().default(''),
+  FIREBASE_CLIENT_EMAIL: z.string().optional().default(''),
+  FIREBASE_PRIVATE_KEY: z.string().optional().default(''),
+  FIREBASE_SERVICE_ACCOUNT_JSON: z.string().optional().default(''),
   MAKERWORLD_PROVIDER: z
     .enum(['fetchlayer', 'apish', 'sketchfab', 'thingiverse', 'printables', 'custom_site'])
     .default('fetchlayer'),

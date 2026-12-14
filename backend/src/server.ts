@@ -47,7 +47,9 @@ async function main() {
       await ensureCatalogDefaults(prisma);
     }
 
-    if (!redisCheck.ok) {
+    if (!redisCheck.configured) {
+      app.log.info('Redis is not configured; using in-memory response caching');
+    } else if (!redisCheck.ok) {
       app.log.warn(
         { error: redisCheck.error },
         'Redis is not reachable at startup; /health/ready will report degraded until Redis is available'
@@ -62,7 +64,7 @@ async function main() {
       await app.inject({ method: 'GET', url: '/api/v1/categories' }).catch(() => null);
     }
 
-    if (!shuttingDown && env.ENABLE_EMBEDDED_WORKER && dbCheck.ok && redisCheck.ok) {
+    if (!shuttingDown && env.ENABLE_EMBEDDED_WORKER && dbCheck.ok && redisCheck.configured && redisCheck.ok) {
       embeddedWorker = await bootEmbeddedCatalogSyncWorker({ env, prisma, redis });
     }
   })();

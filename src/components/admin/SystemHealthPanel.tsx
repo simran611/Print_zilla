@@ -199,19 +199,29 @@ export const SystemHealthPanel: React.FC<Props> = ({ onToast }) => {
                 </span>
                 <span
                   className={`px-2 py-0.5 rounded-full text-[10px] font-bold border inline-flex items-center gap-1 ${
-                    health.services.redis.ok
+                    health.services.redis.configured === false
                       ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                      : 'bg-amber-50 text-amber-800 border-amber-200'
+                      : health.services.redis.ok
+                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                        : 'bg-amber-50 text-amber-800 border-amber-200'
                   }`}
                 >
-                  {health.services.redis.ok ? 'Connected' : 'Degraded'}
+                  {health.services.redis.configured === false
+                    ? 'In-Memory Mode'
+                    : health.services.redis.ok
+                      ? 'Connected'
+                      : 'Degraded'}
                 </span>
               </div>
               <p className="text-2xl font-extrabold text-[#111111]">
-                {health.services.redis.latencyMs} ms
+                {health.services.redis.configured === false
+                  ? 'Optional'
+                  : `${health.services.redis.latencyMs} ms`}
               </p>
               <p className="text-[11px] text-zinc-500">
-                {health.services.redis.error ?? 'In-memory BullMQ & cache ping healthy.'}
+                {health.services.redis.configured === false
+                  ? 'Redis not configured; in-memory response caching active.'
+                  : health.services.redis.error ?? 'In-memory BullMQ & cache ping healthy.'}
               </p>
             </div>
 

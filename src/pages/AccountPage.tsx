@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import {
+  Bell,
   CheckCircle2,
   Clock,
   CreditCard,
@@ -40,6 +41,12 @@ export const AccountPage: React.FC<{ defaultTab?: AccountTab }> = ({
     setDefaultAddress,
     paymentMethods,
     recentlyViewedProducts,
+    notifications,
+    unreadNotificationsCount,
+    enablePushNotifications,
+    markNotificationRead,
+    markAllNotificationsRead,
+    pushToast,
   } = useStore();
 
   const [activeTab, setActiveTab] = useState<AccountTab>(defaultTab);
@@ -141,6 +148,72 @@ export const AccountPage: React.FC<{ defaultTab?: AccountTab }> = ({
                     {user.tier} (Since {user.memberSince})
                   </p>
                 </div>
+              </div>
+
+              <div className="pt-4 border-t border-[#E6E2D8] space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-sm font-extrabold text-[#111111] flex items-center gap-2">
+                      <Bell className="w-4 h-4 text-[#9E7722]" />
+                      Order &amp; Push Notifications
+                      {unreadNotificationsCount > 0 && (
+                        <span className="px-2 py-0.5 rounded-full bg-[#C69A3B] text-[#111111] text-[10px] font-extrabold">
+                          {unreadNotificationsCount} unread
+                        </span>
+                      )}
+                    </h2>
+                    <p className="text-xs text-zinc-500 mt-0.5">
+                      Receive instant order status, Razorpay payment receipts, and STL quote alerts.
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void enablePushNotifications().then((ok) => {
+                          pushToast({
+                            title: ok ? 'Push Notifications Active' : 'Push Alerts Unavailable',
+                            description: ok
+                              ? 'You will receive browser alerts even when the tab is closed.'
+                              : 'Allow notification permissions in your browser settings.',
+                            variant: ok ? 'gold' : 'default',
+                          });
+                        });
+                      }}
+                      className="px-3 py-1.5 rounded-lg bg-[#111111] text-[#EAD28B] text-xs font-bold cursor-pointer"
+                    >
+                      Enable Browser Alerts
+                    </button>
+                    {unreadNotificationsCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => void markAllNotificationsRead()}
+                        className="px-3 py-1.5 rounded-lg border border-[#E6E2D8] text-xs font-semibold text-zinc-700 hover:bg-[#FAF9F6] cursor-pointer"
+                      >
+                        Mark all read
+                      </button>
+                    )}
+                  </div>
+                </div>
+                {notifications.length > 0 && (
+                  <div className="divide-y divide-[#EFECE4] border border-[#E6E2D8] rounded-xl overflow-hidden max-h-60 overflow-y-auto">
+                    {notifications.slice(0, 6).map((n) => (
+                      <button
+                        key={n.id}
+                        type="button"
+                        onClick={() => {
+                          if (!n.isRead) void markNotificationRead(n.id);
+                        }}
+                        className={`w-full text-left px-3.5 py-2.5 text-xs cursor-pointer ${
+                          n.isRead ? 'bg-white opacity-75' : 'bg-[#FAF3DE]/30'
+                        }`}
+                      >
+                        <p className="font-bold text-[#111111]">{n.title}</p>
+                        <p className="text-zinc-600 mt-0.5">{n.body}</p>
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
             </div>
           )}

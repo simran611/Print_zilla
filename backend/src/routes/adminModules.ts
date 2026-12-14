@@ -6,6 +6,16 @@ import type { AppEnv } from '../config/env.js';
 import { checkDatabaseHealth } from '../db/prisma.js';
 import { checkRedisHealth } from '../db/redis.js';
 import { AppError } from '../middleware/errorHandler.js';
+import {
+  isAdminWebhookConfigured,
+  isEmailGatewayConfigured,
+} from '../services/notificationGateway.js';
+import {
+  buildNotificationGatewayFromEnv,
+  notifyStudioAdmins,
+} from '../services/notificationService.js';
+import { getRazorpayMode, isRazorpayConfigured } from '../services/razorpayService.js';
+import { isSmsGatewayConfigured } from '../services/smsService.js';
 import { requireAdminUser } from '../utils/auth.js';
 import { invalidateAllCatalogCaches } from '../utils/responseCache.js';
 
@@ -162,7 +172,7 @@ export async function registerAdminModuleRoutes(
     const lastFailedSync = recentSyncLogs.find((l) => l.status === 'FAILED') ?? null;
     const runs24h = recentSyncLogs.filter((l) => l.startedAt >= last24h).length;
     const overallStatus =
-      database.ok && redisHealth.ok
+      database.ok && (!redisHealth.configured || redisHealth.ok)
         ? 'healthy'
         : database.ok
         ? 'degraded'
@@ -1378,17 +1388,168 @@ export async function registerAdminModuleRoutes(
   });
 
   // -------------------------------------------------------------------------
-  // 6. SETTINGS
+  // 6. SETTINGS & ADMIN NOTIFICATIONS GATEWAY
   // -------------------------------------------------------------------------
+  app.get('/api/v1/admin/notifications', async (request) => {
+    ensureAdminAccess(request);
+    const [recentOrders, recentQuotes, openChats, newLeads] = await Promise.all([
+      prisma.order.findMany({
+        where: { deletedAt: null },
+        orderBy: { createdAt: 'desc' },
+        take: 10,
+        select: {
+          id: true,
+          orderNumber: true,
+          status: true,
+          paymentStatus: true,
+          paymentMethod: true,
+          totalAmountPaise: true,
+          createdAt: true,
+        },
+      }),
+      prisma.customPrintQuote.findMany({
+        where: { deletedAt: null, status: { in: ['SUBMITTED', 'QUOTED'] } },
+        orderBy: { createdAt: 'desc' },
+        take: 6,
+        select: {
+          id: true,
+          quoteNumber: true,
+          fileName: true,
+          status: true,
+          estimatedTotalPaise: true,
+          createdAt: true,
+        },
+      }),
+      prisma.chatThread.findMany({
+        where: { status: 'OPEN' },
+        orderBy: { lastMessageAt: 'desc' },
+        take: 6,
+        select: {
+          id: true,
+          customerName: true,
+          subject: true,
+          unreadAdminCount: true,
+          lastMessageAt: true,
+        },
+      }),
+      prisma.feedbackLead.findMany({
+        where: { status: 'NEW' },
+        orderBy: { createdAt: 'desc' },
+        take: 6,
+        select: { id: true, name: true, type: true, subject: true, createdAt: true },
+      }),
+    ]);
+
+    const items: Array<{
+      id: string;
+      kind: 'ORDER' | 'PAYMENT' | 'QUOTE' | 'CHAT' | 'LEAD';
+      title: string;
+      body: string;
+      tab: 'orders' | 'quotes' | 'analytics' | 'feedback';
+      createdAt: string;
+      unread: boolean;
+    }> = [];
+
+    for (const o of recentOrders) {
+      items.push({
+        id: `order-${o.id}`,
+        kind: o.paymentStatus === 'PAID' ? 'PAYMENT' : 'ORDER',
+        title: `Order ${o.orderNumber} • ₹${Math.round(o.totalAmountPaise / 100)}`,
+        body: `${o.paymentMethod} (${o.paymentStatus}) • Status: ${o.status.replace('_', ' ')}`,
+        tab: 'orders',
+        createdAt: o.createdAt.toISOString(),
+        unread: o.status === 'ORDER_PLACED',
+      });
+    }
+
+    for (const q of recentQuotes) {
+      items.push({
+        id: `quote-${q.id}`,
+        kind: 'QUOTE',
+        title: `STL Quote ${q.quoteNumber} • ₹${Math.round(q.estimatedTotalPaise / 100)}`,
+        body: `${q.fileName} (${q.status})`,
+        tab: 'quotes',
+        createdAt: q.createdAt.toISOString(),
+        unread: q.status === 'SUBMITTED',
+      });
+    }
+
+    for (const c of openChats) {
+      items.push({
+        id: `chat-${c.id}`,
+        kind: 'CHAT',
+        title: `Support Chat: ${c.customerName}`,
+        body: c.subject,
+        tab: 'analytics',
+        createdAt: c.lastMessageAt.toISOString(),
+        unread: c.unreadAdminCount > 0,
+      });
+    }
+
+    for (const l of newLeads) {
+      items.push({
+        id: `lead-${l.id}`,
+        kind: 'LEAD',
+        title: `${l.type} from ${l.name}`,
+        body: l.subject ?? 'New inquiry awaiting response',
+        tab: 'feedback',
+        createdAt: l.createdAt.toISOString(),
+        unread: true,
+      });
+    }
+
+    items.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+
+    return {
+      items: items.slice(0, 20),
+      unreadCount: items.filter((i) => i.unread).length,
+    };
+  });
+
+  app.post('/api/v1/admin/notifications/test', async (request) => {
+    ensureAdminAccess(request);
+    const gateway = buildNotificationGatewayFromEnv(env);
+    await notifyStudioAdmins({
+      prisma,
+      title: 'Test Studio Notification',
+      body: 'Multi-channel notification probe triggered from Print Zilla Admin Settings.',
+      type: 'SYSTEM_TEST',
+      linkUrl: '/admin',
+      gateway,
+    });
+    return {
+      dispatched: true,
+      channels: {
+        webPush: Boolean(env.VAPID_PUBLIC_KEY?.trim() && env.VAPID_PRIVATE_KEY?.trim()),
+        email: isEmailGatewayConfigured(gateway.email),
+        webhook: isAdminWebhookConfigured(gateway.email),
+        sms: isSmsGatewayConfigured(gateway.sms),
+      },
+    };
+  });
+
   app.get('/api/v1/admin/settings', async (request) => {
     ensureAdminAccess(request);
     const settings = await getOrCreateStoreSettings(prisma);
+    const gateway = buildNotificationGatewayFromEnv(env);
+    const razorpayCfg = {
+      keyId: env.RAZORPAY_KEY_ID,
+      keySecret: env.RAZORPAY_KEY_SECRET,
+      webhookSecret: env.RAZORPAY_WEBHOOK_SECRET,
+      fallbackWebhookSecret: env.PAYMENT_WEBHOOK_SECRET,
+    };
     return {
       settings: serializeStoreSettings(settings),
       integrations: {
         environment: env.NODE_ENV,
         requireAdminAuth: env.REQUIRE_ADMIN_AUTH,
         smsProvider: env.SMS_PROVIDER,
+        smsConfigured: isSmsGatewayConfigured(gateway.sms),
+        emailConfigured: isEmailGatewayConfigured(gateway.email),
+        adminWebhookConfigured: isAdminWebhookConfigured(gateway.email),
+        razorpayConfigured: isRazorpayConfigured(razorpayCfg),
+        razorpayMode: getRazorpayMode(razorpayCfg),
+        razorpayKeyId: isRazorpayConfigured(razorpayCfg) ? env.RAZORPAY_KEY_ID.trim() : null,
         fetchlayerConfigured: Boolean(env.FETCHLAYER_API_KEY?.trim()),
         sketchfabConfigured: Boolean(env.SKETCHFAB_API_TOKEN?.trim()),
         thingiverseConfigured: Boolean(env.THINGIVERSE_API_TOKEN?.trim()),

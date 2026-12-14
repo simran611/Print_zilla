@@ -1,6 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { trackStoreEvent } from '../services/analyticsTracker';
+import { openRazorpayCheckout } from '../utils/razorpay';
 import {
   apiDelete,
   apiGet,
@@ -487,6 +488,12 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [cartSummary, setCartSummary] = useState<CartSummary>(EMPTY_CART_SUMMARY);
   const [orders, setOrders] = useState<Order[]>([]);
   const [notifications, setNotifications] = useState<UserNotification[]>([]);
+  const seenNotificationIdsRef = useRef<Set<string>>(new Set());
+  const pendingOnlineOrderRef = useRef<{
+    id: string;
+    grandTotal: number;
+    paymentMethod: PaymentMethodType;
+  } | null>(null);
   const paymentMethods = useMemo<SavedPaymentMethod[]>(() => {
     const seen = new Set<PaymentMethodType>();
     const list: SavedPaymentMethod[] = [];
@@ -736,6 +743,31 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   useEffect(() => {
     void hydrateAuthenticatedSession();
   }, [hydrateAuthenticatedSession]);
+
+  useEffect(() => {
+    for (const n of notifications) {
+      seenNotificationIdsRef.current.add(n.id);
+    }
+  }, [notifications]);
+
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    const interval = window.setInterval(() => {
+      if (document.visibilityState !== 'visible') return;
+      void apiGet<{ items: UserNotification[] }>('/api/v1/notifications')
+        .then((res) => {
+          const newest = res.items.find(
+            (item) => !item.isRead && !seenNotificationIdsRef.current.has(item.id)
+          );
+          if (newest) {
+            pushToast({ title: newest.title, description: newest.body, variant: 'gold' });
+          }
+          setNotifications(res.items);
+        })
+        .catch(() => {});
+    }, 30_000);
+    return () => window.clearInterval(interval);
+  }, [isAuthenticated, pushToast]);
 
   const requestPhoneOtp: StoreContextValue['requestPhoneOtp'] = async (phone) => {
     return apiPost('/api/v1/auth/otp/request', { phone, purpose: 'LOGIN' });
@@ -1171,34 +1203,98 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     } catch {
       referralCode = undefined;
     }
-    const created = await apiPost<{ order: BackendOrderPayload }>('/api/v1/orders', {
-      paymentMethod,
-      ...(referralCode ? { referralCode } : {}),
-      ...(isUuid
-        ? { addressId: address.id }
-        : {
-            shippingAddress: {
-              fullName: address.fullName,
-              phone: address.phone,
-              street: address.street,
-              landmark: address.landmark,
-              city: address.city,
-              state: address.state,
-              pinCode: address.pinCode,
-              label: address.label,
-            },
-          }),
-    });
 
-    let finalized = created.order;
-    if (paymentMethod !== 'COD') {
-      const paid = await apiPost<{ order: BackendOrderPayload }>(
-        `/api/v1/orders/${encodeURIComponent(created.order.id)}/payment/confirm`,
-        { provider: 'razorpay' }
-      );
-      finalized = paid.order;
+    const isOnlinePayment = paymentMethod !== 'COD';
+    const existingPending =
+      isOnlinePayment &&
+      pendingOnlineOrderRef.current &&
+      pendingOnlineOrderRef.current.grandTotal === cartSummary.grandTotal &&
+      pendingOnlineOrderRef.current.paymentMethod === paymentMethod
+        ? pendingOnlineOrderRef.current
+        : null;
+
+    let baseOrder: BackendOrderPayload | null = null;
+    let targetOrderId: string;
+    if (existingPending) {
+      targetOrderId = existingPending.id;
+    } else {
+      const created = await apiPost<{ order: BackendOrderPayload }>('/api/v1/orders', {
+        paymentMethod,
+        deferCartClear: isOnlinePayment,
+        ...(referralCode ? { referralCode } : {}),
+        ...(isUuid
+          ? { addressId: address.id }
+          : {
+              shippingAddress: {
+                fullName: address.fullName,
+                phone: address.phone,
+                street: address.street,
+                landmark: address.landmark,
+                city: address.city,
+                state: address.state,
+                pinCode: address.pinCode,
+                label: address.label,
+              },
+            }),
+      });
+      baseOrder = created.order;
+      targetOrderId = created.order.id;
+      if (isOnlinePayment) {
+        pendingOnlineOrderRef.current = {
+          id: targetOrderId,
+          grandTotal: cartSummary.grandTotal,
+          paymentMethod,
+        };
+      }
     }
 
+    let finalized: BackendOrderPayload;
+    if (isOnlinePayment) {
+      const rzpInit = await apiPost<{
+        mode: 'live' | 'test' | 'sandbox';
+        keyId: string | null;
+        razorpayOrderId: string;
+        amountPaise: number;
+        currency: string;
+        orderId: string;
+        orderNumber: string;
+        prefill?: { name?: string; email?: string; contact?: string };
+      }>(`/api/v1/orders/${encodeURIComponent(targetOrderId)}/payment/razorpay/order`, {});
+
+      if (rzpInit.mode !== 'sandbox' && rzpInit.keyId) {
+        const rzpSuccess = await openRazorpayCheckout({
+          keyId: rzpInit.keyId,
+          razorpayOrderId: rzpInit.razorpayOrderId,
+          amountPaise: rzpInit.amountPaise,
+          orderNumber: rzpInit.orderNumber || targetOrderId,
+          prefill: rzpInit.prefill,
+        });
+
+        const paid = await apiPost<{ order: BackendOrderPayload }>(
+          `/api/v1/orders/${encodeURIComponent(targetOrderId)}/payment/confirm`,
+          {
+            provider: 'razorpay',
+            providerOrderId: rzpSuccess.razorpay_order_id,
+            providerPaymentId: rzpSuccess.razorpay_payment_id,
+            signature: rzpSuccess.razorpay_signature,
+          }
+        );
+        finalized = paid.order;
+      } else {
+        const paid = await apiPost<{ order: BackendOrderPayload }>(
+          `/api/v1/orders/${encodeURIComponent(targetOrderId)}/payment/confirm`,
+          {
+            provider: 'razorpay',
+            providerOrderId: rzpInit.razorpayOrderId,
+          }
+        );
+        finalized = paid.order;
+      }
+    } else {
+      finalized = baseOrder!;
+    }
+
+    pendingOnlineOrderRef.current = null;
     const mapped = mapBackendOrder(finalized);
     setOrders((prev) => [mapped, ...prev]);
     setCart([]);
