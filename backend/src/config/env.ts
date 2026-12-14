@@ -50,7 +50,7 @@ export const envSchema = z.object({
     .enum(['true', 'false'])
     .default('true')
     .transform((v) => v === 'true'),
-  SYNC_BATCH_SIZE: z.coerce.number().int().min(1).max(50).default(5),
+  SYNC_BATCH_SIZE: z.coerce.number().int().min(1).max(2000).default(5),
   MAKERWORLD_AUTO_IMAGE_POLICY: z
     .enum(['renders_only', 'strict_manual'])
     .default('renders_only'),

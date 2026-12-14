@@ -323,12 +323,12 @@ export const SettingsPanel: React.FC<Props> = ({ onToast }) => {
               <input
                 type="number"
                 min={4}
-                max={100}
+                max={2000}
                 value={form.defaultSyncLimit}
                 onChange={(e) =>
                   setForm({
                     ...form,
-                    defaultSyncLimit: Math.min(100, Math.max(4, Number.parseInt(e.target.value, 10) || 24)),
+                    defaultSyncLimit: Math.min(2000, Math.max(4, Number.parseInt(e.target.value, 10) || 2000)),
                   })
                 }
                 className="w-full h-9 px-3 rounded-lg border border-[#E6E2D8]"

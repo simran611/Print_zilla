@@ -1578,7 +1578,7 @@ export async function registerAdminModuleRoutes(
         cardEnabled: z.boolean().optional(),
         autoSyncEnabled: z.boolean().optional(),
         makerworldOnlyMode: z.boolean().optional(),
-        defaultSyncLimit: z.coerce.number().int().min(4).max(100).optional(),
+        defaultSyncLimit: z.coerce.number().int().min(4).max(2000).optional(),
         maintenanceMode: z.boolean().optional(),
         orderAlertEmail: z.string().trim().email().max(255).optional(),
         lowRatingAlertThreshold: z.coerce.number().int().min(1).max(5).optional(),

@@ -91,7 +91,7 @@ export class FetchLayerMakerWorldProvider implements IMakerWorldProvider {
   constructor(config: FetchLayerProviderConfig) {
     this.apiKey = config.apiKey.trim();
     this.baseUrl = (config.baseUrl ?? 'https://api.fetchlayer.dev').replace(/\/+$/, '');
-    this.timeoutMs = config.timeoutMs ?? 60_000;
+    this.timeoutMs = config.timeoutMs ?? 120_000;
     this.maxRetries = config.maxRetries ?? 2;
     this.fetchFn = config.fetchImpl ?? fetch;
   }

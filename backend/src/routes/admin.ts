@@ -1137,7 +1137,7 @@ export async function registerAdminRoutes(
           .enum(['fetchlayer', 'sketchfab', 'thingiverse', 'printables', 'custom_site'])
           .default('fetchlayer'),
         query: z.string().trim().min(1).max(200).default('figurine'),
-        limit: z.coerce.number().int().min(1).max(25).default(8),
+        limit: z.coerce.number().int().min(1).max(2000).default(2000),
         pages: z.coerce.number().int().min(1).max(5).default(1),
         sourceId: z.string().uuid().optional(),
         feedUrl: z.string().url().optional(),
@@ -1196,7 +1196,7 @@ export async function registerAdminRoutes(
           .optional(),
         queries: z.array(z.string().trim().min(0).max(120)).max(80).optional(),
         categoryIds: z.array(z.string().trim().min(1).max(32)).max(10).optional(),
-        limitPerQuery: z.coerce.number().int().min(1).max(24).default(24),
+        limitPerQuery: z.coerce.number().int().min(1).max(2000).default(2000),
         pagesPerQuery: z.coerce.number().int().min(1).max(5).default(1),
       })
       .parse(request.body ?? {});

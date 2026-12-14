@@ -159,6 +159,7 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
 
   // Sync trigger & add-website state
   const [syncQueryBySource, setSyncQueryBySource] = useState<Record<string, string>>({});
+  const [syncLimit, setSyncLimit] = useState<number>(2000);
   const [newSiteName, setNewSiteName] = useState('');
   const [newSiteUrl, setNewSiteUrl] = useState('');
   const [newSiteQuery, setNewSiteQuery] = useState('3d print');
@@ -496,7 +497,7 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
       const res = await adminService.runSync({
         providerType: source.providerType,
         query,
-        limit: 8,
+        limit: Math.min(2000, Math.max(1, syncLimit)),
         pages: 1,
         sourceId: source.builtIn ? undefined : source.id,
         feedUrl: !source.builtIn ? source.baseUrl ?? undefined : undefined,
@@ -2262,13 +2263,27 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
                     Sync 3D printable products directly from Bambu Lab MakerWorld or custom catalog feeds.
                   </p>
                 </div>
-                <button
-                  type="button"
-                  disabled={busyKey === 'sync-action-figures'}
-                  onClick={() => {
-                    setBusyKey('sync-action-figures');
-                    void adminService
-                      .syncActionFiguresBatch({ limitPerQuery: 24 })
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-700 bg-white border border-[#E6E2D8] rounded-lg px-2.5 h-9">
+                    <span>Models / request:</span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={2000}
+                      value={syncLimit}
+                      onChange={(e) =>
+                        setSyncLimit(Math.min(2000, Math.max(1, Number.parseInt(e.target.value, 10) || 2000)))
+                      }
+                      className="w-16 text-xs font-bold text-[#111111] focus:outline-none text-right"
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    disabled={busyKey === 'sync-action-figures'}
+                    onClick={() => {
+                      setBusyKey('sync-action-figures');
+                      void adminService
+                        .syncActionFiguresBatch({ limitPerQuery: Math.min(2000, Math.max(1, syncLimit)) })
                       .then((res) => {
                         pushToast({
                           title: 'Action Figures Batch Synced',
@@ -2296,7 +2311,8 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
                   {busyKey === 'sync-action-figures'
                     ? 'Syncing Action Figures...'
                     : 'Sync Action Figures Batch'}
-                </button>
+                  </button>
+                </div>
               </div>
 
               {/* Connected Sources Grid */}
