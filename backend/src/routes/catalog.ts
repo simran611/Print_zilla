@@ -10,13 +10,18 @@ import { FetchLayerMakerWorldProvider } from '../integrations/makerworld/fetchla
 import type { IMakerWorldProvider } from '../integrations/makerworld/types.js';
 import { AppError } from '../middleware/errorHandler.js';
 import { runMakerWorldSync } from '../services/catalogSyncService.js';
+import { estimateDeliveryForPinCode } from '../services/commerceFeatures.js';
 import {
   getImageStorageDir,
   mimeFromStorageKey,
   recoverMissingProductImage,
 } from '../services/imageCacheService.js';
+import {
+  buildNotificationGatewayFromEnv,
+  notifyStudioAdmins,
+} from '../services/notificationService.js';
 import { isSafeExternalHttpUrl } from '../services/pipelineGuard.js';
-import { requireActiveSession } from '../utils/auth.js';
+import { getOptionalAuthUser, requireActiveSession } from '../utils/auth.js';
 import {
   invalidateAllCatalogCaches,
   MediaByteCache,
@@ -109,15 +114,29 @@ type SerializedReviewRow = {
   title: string;
   comment: string;
   variantLabel: string | null;
+  photoUrls?: string[];
+  helpfulCount?: number;
   isVerifiedPurchase: boolean;
   createdAt: Date;
   user: { fullName: string };
 };
 
+type SerializedQuestionRow = {
+  id: string;
+  askerName: string;
+  question: string;
+  answer: string | null;
+  answeredBy: string | null;
+  answeredAt: Date | null;
+  helpfulCount: number;
+  createdAt: Date;
+};
+
 function serializeProduct(
   p: ProductWithRelations,
   compact = false,
-  reviews: SerializedReviewRow[] = []
+  reviews: SerializedReviewRow[] = [],
+  questions: SerializedQuestionRow[] = []
 ) {
   const approvedImages = p.images.filter(
     (img) =>
@@ -265,9 +284,22 @@ function serializeProduct(
       title: r.title,
       comment: r.comment,
       variant: r.variantLabel ?? `${resolvedBaseWeightG}g`,
+      photoUrls: Array.isArray(r.photoUrls) ? r.photoUrls : [],
       verifiedPurchase: r.isVerifiedPurchase,
-      helpfulCount: 0,
+      helpfulCount: r.helpfulCount ?? 0,
     })),
+    questions: compact
+      ? undefined
+      : questions.map((q) => ({
+          id: q.id,
+          askerName: q.askerName,
+          question: q.question,
+          answer: q.answer,
+          answeredBy: q.answeredBy ?? 'Print Zilla Studio',
+          answeredAt: q.answeredAt?.toISOString() ?? null,
+          helpfulCount: q.helpfulCount,
+          createdAt: q.createdAt.toISOString(),
+        })),
     attribution: p.makerworldRef
       ? {
           creatorName: p.makerworldRef.creatorName,
@@ -291,8 +323,11 @@ function serializeProduct(
 }
 
 const serializeCompactProduct = (p: ProductWithRelations) => serializeProduct(p, true);
-const serializeFullProduct = (p: ProductWithRelations, reviews: SerializedReviewRow[] = []) =>
-  serializeProduct(p, false, reviews);
+const serializeFullProduct = (
+  p: ProductWithRelations,
+  reviews: SerializedReviewRow[] = [],
+  questions: SerializedQuestionRow[] = []
+) => serializeProduct(p, false, reviews, questions);
 
 function makerworldOnlyRefClause(): Prisma.MakerWorldModelWhereInput {
   return {
@@ -1311,7 +1346,7 @@ export async function registerCatalogRoutes(
         throw new AppError('Product not found', 404, 'PRODUCT_NOT_FOUND');
       }
 
-      const [related, alsoBought, reviews] = await Promise.all([
+      const [related, alsoBought, reviews, questions] = await Promise.all([
         prisma.product.findMany({
           where: {
             AND: [
@@ -1334,16 +1369,21 @@ export async function registerCatalogRoutes(
         }),
         prisma.productReview.findMany({
           where: { productId: product.id, deletedAt: null },
-          orderBy: { createdAt: 'desc' },
+          orderBy: [{ helpfulCount: 'desc' }, { createdAt: 'desc' }],
           take: 50,
           include: {
             user: { select: { fullName: true } },
           },
         }),
+        prisma.productQuestion.findMany({
+          where: { productId: product.id, isPublished: true },
+          orderBy: [{ helpfulCount: 'desc' }, { createdAt: 'desc' }],
+          take: 30,
+        }),
       ]);
 
       return {
-        product: serializeFullProduct(product, reviews),
+        product: serializeFullProduct(product, reviews, questions),
         related: related.map(serializeCompactProduct),
         alsoBought: alsoBought.map(serializeCompactProduct),
       };
@@ -1363,8 +1403,15 @@ export async function registerCatalogRoutes(
         title: z.string().trim().min(2).max(160),
         comment: z.string().trim().min(4).max(1500),
         variantLabel: z.string().trim().max(120).optional(),
+        photoUrls: z.array(z.string().max(450_000)).max(3).optional(),
       })
       .parse(request.body);
+
+    const sanitizedPhotos = (body.photoUrls ?? []).filter(
+      (u) =>
+        isSafeExternalHttpUrl(u) ||
+        /^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/i.test(u)
+    );
 
     const isUuid =
       /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(slugOrId);
@@ -1407,6 +1454,7 @@ export async function registerCatalogRoutes(
           title: body.title,
           comment: body.comment,
           variantLabel: body.variantLabel || null,
+          photoUrls: sanitizedPhotos,
           isVerifiedPurchase: verifiedOrderCount > 0,
         },
         update: {
@@ -1414,6 +1462,7 @@ export async function registerCatalogRoutes(
           title: body.title,
           comment: body.comment,
           variantLabel: body.variantLabel || null,
+          ...(body.photoUrls !== undefined ? { photoUrls: sanitizedPhotos } : {}),
           isVerifiedPurchase: verifiedOrderCount > 0,
           deletedAt: null,
         },
@@ -1453,12 +1502,188 @@ export async function registerCatalogRoutes(
         title: result.savedReview.title,
         comment: result.savedReview.comment,
         variant: result.savedReview.variantLabel ?? 'Standard',
+        photoUrls: result.savedReview.photoUrls,
         verifiedPurchase: result.savedReview.isVerifiedPurchase,
-        helpfulCount: 0,
+        helpfulCount: result.savedReview.helpfulCount,
       },
       rating: result.ratingAvg,
       reviewCount: result.reviewCount,
     });
+  });
+
+  app.post('/api/v1/reviews/:reviewId/helpful', async (request) => {
+    const { reviewId } = z.object({ reviewId: z.string().uuid() }).parse(request.params);
+    const updated = await prisma.productReview.update({
+      where: { id: reviewId },
+      data: { helpfulCount: { increment: 1 } },
+      select: { id: true, helpfulCount: true },
+    });
+    invalidateAllCatalogCaches();
+    return updated;
+  });
+
+  app.post('/api/v1/products/:slugOrId/questions', async (request, reply) => {
+    const jwtSecret = options?.env?.AUTH_JWT_SECRET ?? process.env.AUTH_JWT_SECRET ?? '';
+    const auth = jwtSecret ? getOptionalAuthUser(request, jwtSecret) : null;
+    const { slugOrId } = z.object({ slugOrId: z.string().min(1) }).parse(request.params);
+    const body = z
+      .object({
+        question: z.string().trim().min(5).max(600),
+        askerName: z.string().trim().min(2).max(120).optional(),
+      })
+      .parse(request.body);
+
+    const isUuid =
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(slugOrId);
+    const product = await prisma.product.findFirst({
+      where: {
+        AND: [
+          publishedWhereClause(),
+          isUuid ? { OR: [{ slug: slugOrId }, { id: slugOrId }] } : { slug: slugOrId },
+        ],
+      },
+      select: { id: true, name: true, slug: true },
+    });
+    if (!product) {
+      throw new AppError('Product not found', 404, 'PRODUCT_NOT_FOUND');
+    }
+
+    let askerName = body.askerName?.trim() || 'Print Zilla Shopper';
+    if (auth?.userId) {
+      const user = await prisma.user.findUnique({
+        where: { id: auth.userId },
+        select: { fullName: true },
+      });
+      if (user?.fullName) askerName = user.fullName;
+    }
+
+    const created = await prisma.productQuestion.create({
+      data: {
+        productId: product.id,
+        userId: auth?.userId ?? null,
+        askerName,
+        question: body.question,
+      },
+    });
+
+    if (options?.env) {
+      void notifyStudioAdmins({
+        prisma,
+        title: `New Product Question on ${product.name}`,
+        body: `${askerName} asked: "${body.question}"`,
+        type: 'PRODUCT_QA',
+        linkUrl: '/admin',
+        gateway: buildNotificationGatewayFromEnv(options.env),
+      }).catch(() => {});
+    }
+
+    invalidateAllCatalogCaches();
+    return reply.status(201).send({
+      question: {
+        id: created.id,
+        askerName: created.askerName,
+        question: created.question,
+        answer: created.answer,
+        answeredBy: created.answeredBy,
+        answeredAt: null,
+        helpfulCount: created.helpfulCount,
+        createdAt: created.createdAt.toISOString(),
+      },
+    });
+  });
+
+  app.post('/api/v1/questions/:questionId/helpful', async (request) => {
+    const { questionId } = z.object({ questionId: z.string().uuid() }).parse(request.params);
+    const updated = await prisma.productQuestion.update({
+      where: { id: questionId },
+      data: { helpfulCount: { increment: 1 } },
+      select: { id: true, helpfulCount: true },
+    });
+    invalidateAllCatalogCaches();
+    return updated;
+  });
+
+  app.get('/api/v1/pincode/:pinCode', async (request) => {
+    const { pinCode } = z.object({ pinCode: z.string().min(4).max(12) }).parse(request.params);
+    return estimateDeliveryForPinCode(pinCode);
+  });
+
+  app.post('/api/v1/products/:slugOrId/stock-alert', async (request, reply) => {
+    const jwtSecret = options?.env?.AUTH_JWT_SECRET ?? process.env.AUTH_JWT_SECRET ?? '';
+    const auth = jwtSecret ? getOptionalAuthUser(request, jwtSecret) : null;
+    const { slugOrId } = z.object({ slugOrId: z.string().min(1) }).parse(request.params);
+    const body = z
+      .object({
+        email: z.string().trim().email().max(255).optional(),
+        phone: z.string().trim().min(6).max(32).optional(),
+      })
+      .refine((d) => Boolean(d.email || d.phone || auth?.userId), {
+        message: 'Provide an email or phone number to receive back-in-stock alerts.',
+      })
+      .parse(request.body ?? {});
+
+    const isUuid =
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(slugOrId);
+    const product = await prisma.product.findFirst({
+      where: {
+        AND: [
+          publishedWhereClause(),
+          isUuid ? { OR: [{ slug: slugOrId }, { id: slugOrId }] } : { slug: slugOrId },
+        ],
+      },
+      select: { id: true, name: true },
+    });
+    if (!product) {
+      throw new AppError('Product not found', 404, 'PRODUCT_NOT_FOUND');
+    }
+
+    let email = body.email ?? null;
+    let phone = body.phone ?? null;
+    if (auth?.userId && (!email || !phone)) {
+      const user = await prisma.user.findUnique({
+        where: { id: auth.userId },
+        select: { email: true, phone: true },
+      });
+      email = email ?? user?.email ?? null;
+      phone = phone ?? user?.phone ?? null;
+    }
+
+    const sub = await prisma.stockAlertSubscription.create({
+      data: {
+        productId: product.id,
+        userId: auth?.userId ?? null,
+        email,
+        phone,
+      },
+    });
+
+    return reply.status(201).send({
+      subscribed: true,
+      id: sub.id,
+      productName: product.name,
+    });
+  });
+
+  app.get('/sitemap.xml', async (_request, reply) => {
+    const baseUrl = 'https://print-zilla.vercel.app';
+    const products = await prisma.product.findMany({
+      where: publishedWhereClause(),
+      orderBy: { updatedAt: 'desc' },
+      take: 500,
+      select: { slug: true, updatedAt: true },
+    });
+    const staticPaths = ['', '/shop', '/custom-printing', '/info/about', '/info/faqs', '/info/returns'];
+    const urls = [
+      ...staticPaths.map(
+        (p) => `<url><loc>${baseUrl}${p}</loc><changefreq>daily</changefreq></url>`
+      ),
+      ...products.map(
+        (p) =>
+          `<url><loc>${baseUrl}/product/${p.slug}</loc><lastmod>${p.updatedAt.toISOString()}</lastmod><changefreq>weekly</changefreq></url>`
+      ),
+    ];
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join('\n')}\n</urlset>`;
+    return reply.header('Content-Type', 'application/xml; charset=utf-8').send(xml);
   });
 
   app.get('/api/v1/media/:imageId', async (request, reply) => {

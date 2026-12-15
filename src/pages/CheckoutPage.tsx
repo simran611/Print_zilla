@@ -4,6 +4,7 @@ import {
   Check,
   CheckCircle2,
   CreditCard,
+  Gift,
   Landmark,
   Lock,
   MapPin,
@@ -11,8 +12,10 @@ import {
   ShieldCheck,
   ShoppingBag,
   Smartphone,
+  Tag,
   Truck,
   UserCheck,
+  X,
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { PriceSummaryCard } from '../components/cart/PriceSummaryCard';
@@ -68,6 +71,9 @@ export const CheckoutPage: React.FC = () => {
     pushToast,
     isAuthenticated,
     openAuthModal,
+    appliedCoupon,
+    applyCouponCode,
+    clearCouponCode,
   } = useStore();
   const navigate = useNavigate();
 
@@ -94,6 +100,11 @@ export const CheckoutPage: React.FC = () => {
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethodType>('UPI');
   const [upiId, setUpiId] = useState('');
   const [placingOrder, setPlacingOrder] = useState(false);
+  const [couponInput, setCouponInput] = useState('');
+  const [applyingCoupon, setApplyingCoupon] = useState(false);
+  const [isGift, setIsGift] = useState(false);
+  const [giftMessage, setGiftMessage] = useState('');
+  const [gstin, setGstin] = useState('');
   const [razorpayMode, setRazorpayMode] = useState<'live' | 'test' | 'sandbox'>('sandbox');
   const [razorpayEnabled, setRazorpayEnabled] = useState(false);
 
@@ -211,6 +222,10 @@ export const CheckoutPage: React.FC = () => {
       const order = await placeOrder({
         address: activeAddress,
         paymentMethod,
+        couponCode: appliedCoupon?.code,
+        isGift,
+        giftMessage: giftMessage.trim() || undefined,
+        gstin: gstin.trim() || undefined,
       });
       navigate('/order-success', { state: { order } });
     } catch (err) {
@@ -768,6 +783,94 @@ export const CheckoutPage: React.FC = () => {
                 ))}
               </div>
 
+              {/* Coupon, Gift Message & Optional GSTIN */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-[#EFECE4]">
+                <div className="p-3.5 rounded-xl bg-[#FAF9F6] border border-[#E6E2D8] space-y-2">
+                  <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#9E7722] flex items-center gap-1.5">
+                    <Tag className="w-3.5 h-3.5" />
+                    Promo Code / Coupon
+                  </p>
+                  {appliedCoupon ? (
+                    <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-[#FAF3DE] border border-[#DFC067] text-xs font-bold text-[#8E6919]">
+                      <span>
+                        {appliedCoupon.code} (−₹{appliedCoupon.discountInr})
+                      </span>
+                      <button
+                        type="button"
+                        onClick={clearCouponCode}
+                        className="p-0.5 cursor-pointer"
+                        aria-label="Remove coupon"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="flex gap-1.5">
+                      <input
+                        type="text"
+                        value={couponInput}
+                        onChange={(e) => setCouponInput(e.target.value.toUpperCase())}
+                        placeholder="WELCOME10 / PRINT100"
+                        className="flex-1 h-8 px-2.5 rounded-lg border border-[#E6E2D8] bg-white text-xs font-bold uppercase"
+                      />
+                      <button
+                        type="button"
+                        disabled={applyingCoupon || !couponInput.trim()}
+                        onClick={async () => {
+                          setApplyingCoupon(true);
+                          try {
+                            await applyCouponCode(couponInput);
+                            setCouponInput('');
+                          } catch (err) {
+                            pushToast({
+                              title: 'Coupon invalid',
+                              description: err instanceof Error ? err.message : 'Check code',
+                              variant: 'error',
+                            });
+                          } finally {
+                            setApplyingCoupon(false);
+                          }
+                        }}
+                        className="px-3 h-8 rounded-lg bg-[#111111] text-[#EAD28B] text-xs font-bold cursor-pointer disabled:opacity-50"
+                      >
+                        {applyingCoupon ? '...' : 'Apply'}
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                <div className="p-3.5 rounded-xl bg-[#FAF9F6] border border-[#E6E2D8] space-y-2">
+                  <label className="flex items-center gap-2 text-xs font-bold text-[#111111] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={isGift}
+                      onChange={(e) => setIsGift(e.target.checked)}
+                      className="accent-[#C69A3B]"
+                    />
+                    <Gift className="w-3.5 h-3.5 text-[#9E7722]" />
+                    This order is a gift (free printed card)
+                  </label>
+                  {isGift && (
+                    <input
+                      type="text"
+                      maxLength={300}
+                      value={giftMessage}
+                      onChange={(e) => setGiftMessage(e.target.value)}
+                      placeholder="Write your personalized gift message..."
+                      className="w-full h-8 px-2.5 rounded-lg border border-[#E6E2D8] bg-white text-xs"
+                    />
+                  )}
+                  <input
+                    type="text"
+                    maxLength={24}
+                    value={gstin}
+                    onChange={(e) => setGstin(e.target.value.toUpperCase())}
+                    placeholder="Optional Business GSTIN (for Tax Invoice)"
+                    className="w-full h-8 px-2.5 rounded-lg border border-[#E6E2D8] bg-white text-xs uppercase"
+                  />
+                </div>
+              </div>
+
               <button
                 type="button"
                 disabled={placingOrder}
@@ -781,8 +884,8 @@ export const CheckoutPage: React.FC = () => {
                       ? 'OPENING RAZORPAY CHECKOUT...'
                       : 'PROCESSING PAYMENT...'
                   : paymentMethod === 'COD' || !razorpayEnabled
-                    ? `CONFIRM & PLACE ORDER • ${formatINR(cartSummary.grandTotal)}`
-                    : `PAY NOW VIA RAZORPAY • ${formatINR(cartSummary.grandTotal)}`}
+                    ? `CONFIRM & PLACE ORDER • ${formatINR(Math.max(0, cartSummary.grandTotal - (appliedCoupon?.discountInr ?? 0)))}`
+                    : `PAY NOW VIA RAZORPAY • ${formatINR(Math.max(0, cartSummary.grandTotal - (appliedCoupon?.discountInr ?? 0)))}`}
               </button>
             </div>
           )}
@@ -790,7 +893,7 @@ export const CheckoutPage: React.FC = () => {
 
         {/* Right Column Summary */}
         <div className="lg:col-span-4">
-          <PriceSummaryCard summary={cartSummary} hideCta />
+          <PriceSummaryCard summary={cartSummary} coupon={appliedCoupon} hideCta />
         </div>
       </div>
     </div>

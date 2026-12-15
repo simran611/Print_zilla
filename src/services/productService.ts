@@ -1,5 +1,5 @@
 import { BOOTSTRAP_CATEGORIES, BOOTSTRAP_HOME_DATA } from '../data/bootstrapCatalog';
-import type { Category, PaginatedResult, Product, ProductFilterState, Review } from '../types';
+import type { Category, PaginatedResult, Product, ProductFilterState, ProductQuestion, Review } from '../types';
 import { apiGet, apiPost, resolveMediaUrl } from './apiClient';
 
 function normalizeProduct(product: Product): Product {
@@ -383,6 +383,7 @@ export const productService = {
       title: string;
       comment: string;
       variantLabel?: string;
+      photoUrls?: string[];
     }
   ): Promise<{ review: Review; rating: number; reviewCount: number }> {
     const res = await apiPost<{ review: Review; rating: number; reviewCount: number }>(
@@ -392,5 +393,45 @@ export const productService = {
     clientCache.delete(`product:${slugOrId}`);
     clientCache.delete('home');
     return res;
+  },
+
+  async markReviewHelpful(reviewId: string): Promise<{ id: string; helpfulCount: number }> {
+    return apiPost(`/api/v1/reviews/${encodeURIComponent(reviewId)}/helpful`, {});
+  },
+
+  async askQuestion(
+    slugOrId: string,
+    payload: { question: string; askerName?: string }
+  ): Promise<{ question: ProductQuestion }> {
+    const res = await apiPost<{ question: ProductQuestion }>(
+      `/api/v1/products/${encodeURIComponent(slugOrId)}/questions`,
+      payload
+    );
+    clientCache.delete(`product:${slugOrId}`);
+    return res;
+  },
+
+  async markQuestionHelpful(questionId: string): Promise<{ id: string; helpfulCount: number }> {
+    return apiPost(`/api/v1/questions/${encodeURIComponent(questionId)}/helpful`, {});
+  },
+
+  async checkPincode(pinCode: string): Promise<{
+    pinCode: string;
+    serviceable: boolean;
+    zone: string;
+    estimatedDaysMin: number;
+    estimatedDaysMax: number;
+    estimatedDeliveryText: string;
+    codAvailable: boolean;
+    expressCourier: string;
+  }> {
+    return apiGet(`/api/v1/pincode/${encodeURIComponent(pinCode.trim())}`);
+  },
+
+  async subscribeStockAlert(
+    slugOrId: string,
+    payload: { email?: string; phone?: string }
+  ): Promise<{ subscribed: boolean; productName: string }> {
+    return apiPost(`/api/v1/products/${encodeURIComponent(slugOrId)}/stock-alert`, payload);
   },
 };

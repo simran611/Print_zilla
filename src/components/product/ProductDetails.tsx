@@ -1,10 +1,13 @@
 import React, { useState } from 'react';
 import {
+  Bell,
   Check,
   Heart,
+  MapPin,
   Minus,
   PackageCheck,
   Plus,
+  Share2,
   ShieldCheck,
   ShoppingBag,
   Sparkles,
@@ -12,6 +15,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
+import { productService } from '../../services/productService';
 import type { Product } from '../../types';
 import { PriceDisplay } from '../common/PriceDisplay';
 import { RatingStars } from '../common/RatingStars';
@@ -30,7 +34,25 @@ export const ProductDetails: React.FC<ProductDetailsProps> = ({ product }) => {
   const [quantity, setQuantity] = useState(1);
   const [customWeightInput, setCustomWeightInput] = useState('');
   const [customNote, setCustomNote] = useState('');
-  const { addToCart, buyNow, isWishlisted, toggleWishlist } = useStore();
+  const [pinCodeInput, setPinCodeInput] = useState(() => {
+    try {
+      return localStorage.getItem('print_zilla_pincode_v1') || '';
+    } catch {
+      return '';
+    }
+  });
+  const [pincodeResult, setPincodeResult] = useState<{
+    pinCode: string;
+    zone: string;
+    estimatedDeliveryText: string;
+    codAvailable: boolean;
+    expressCourier: string;
+  } | null>(null);
+  const [checkingPin, setCheckingPin] = useState(false);
+  const [stockAlertEmail, setStockAlertEmail] = useState('');
+  const [stockAlertBusy, setStockAlertBusy] = useState(false);
+  const [stockAlertDone, setStockAlertDone] = useState(false);
+  const { addToCart, buyNow, isWishlisted, toggleWishlist, pushToast, user } = useStore();
 
   const wishlisted = isWishlisted(product.id);
   const ratePerGram = product.pricePerGramInr ?? 5;
@@ -286,39 +308,45 @@ export const ProductDetails: React.FC<ProductDetailsProps> = ({ product }) => {
         )}
       </div>
 
-      {/* Quantity + CTA Buttons */}
+      {/* Quantity + Bulk Savings + CTA Buttons */}
       <div className="space-y-3 pt-1">
-        <div className="flex items-center gap-4">
-          <span className="text-xs font-bold uppercase tracking-wider text-[#111111]">
-            Quantity
-          </span>
-          <div className="inline-flex items-center border border-[#E6E2D8] rounded-lg bg-white">
-            <button
-              type="button"
-              onClick={() => setQuantity((q) => Math.max(1, q - 1))}
-              aria-label="Decrease quantity"
-              className="w-9 h-9 flex items-center justify-center hover:bg-zinc-50 cursor-pointer"
-            >
-              <Minus className="w-4 h-4" />
-            </button>
-            <span className="w-10 text-center text-sm font-bold">{quantity}</span>
-            <button
-              type="button"
-              onClick={() => setQuantity((q) => Math.min(10, q + 1))}
-              aria-label="Increase quantity"
-              className="w-9 h-9 flex items-center justify-center hover:bg-zinc-50 cursor-pointer"
-            >
-              <Plus className="w-4 h-4" />
-            </button>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-4">
+            <span className="text-xs font-bold uppercase tracking-wider text-[#111111]">
+              Quantity
+            </span>
+            <div className="inline-flex items-center border border-[#E6E2D8] rounded-lg bg-white">
+              <button
+                type="button"
+                onClick={() => setQuantity((q) => Math.max(1, q - 1))}
+                aria-label="Decrease quantity"
+                className="w-9 h-9 flex items-center justify-center hover:bg-zinc-50 cursor-pointer"
+              >
+                <Minus className="w-4 h-4" />
+              </button>
+              <span className="w-10 text-center text-sm font-bold">{quantity}</span>
+              <button
+                type="button"
+                onClick={() => setQuantity((q) => Math.min(10, q + 1))}
+                aria-label="Increase quantity"
+                className="w-9 h-9 flex items-center justify-center hover:bg-zinc-50 cursor-pointer"
+              >
+                <Plus className="w-4 h-4" />
+              </button>
+            </div>
           </div>
+
+          <span className="px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-[11px] font-bold text-emerald-700">
+            Buy 2+ Save 5% • Buy 5+ Save 10%
+          </span>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 pt-2">
+        <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 pt-2">
           <button
             type="button"
             disabled={!isOptionAvailable}
             onClick={handleAdd}
-            className="sm:col-span-5 h-12 rounded-xl border border-[#111111] bg-white text-[#111111] font-bold text-sm tracking-wide inline-flex items-center justify-center gap-2 hover:bg-[#FAF9F6] transition cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+            className="sm:col-span-4 h-12 rounded-xl border border-[#111111] bg-white text-[#111111] font-bold text-sm tracking-wide inline-flex items-center justify-center gap-2 hover:bg-[#FAF9F6] transition cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
           >
             <ShoppingBag className="w-4 h-4" />
             {isOptionAvailable ? 'ADD TO CART' : 'NOT AVAILABLE'}
@@ -338,7 +366,7 @@ export const ProductDetails: React.FC<ProductDetailsProps> = ({ product }) => {
             type="button"
             onClick={() => toggleWishlist(product)}
             aria-label="Toggle wishlist"
-            className={`sm:col-span-2 h-12 rounded-xl border flex items-center justify-center transition cursor-pointer ${
+            className={`sm:col-span-1.5 h-12 rounded-xl border flex items-center justify-center transition cursor-pointer ${
               wishlisted
                 ? 'border-[#C69A3B] bg-[#FAF3DE] text-[#9E7722]'
                 : 'border-[#E6E2D8] bg-white text-zinc-700 hover:border-[#C69A3B]'
@@ -346,6 +374,137 @@ export const ProductDetails: React.FC<ProductDetailsProps> = ({ product }) => {
           >
             <Heart className={`w-5 h-5 ${wishlisted ? 'fill-[#C69A3B]' : ''}`} />
           </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              const shareUrl = window.location.href;
+              const shareText = `Check out "${product.name}" (₹${displayPrice}) on Print Zilla: ${shareUrl}`;
+              if (navigator.share) {
+                void navigator.share({ title: product.name, text: shareText, url: shareUrl }).catch(() => {});
+              } else {
+                window.open(
+                  `https://wa.me/?text=${encodeURIComponent(shareText)}`,
+                  '_blank',
+                  'noopener,noreferrer'
+                );
+              }
+              void navigator.clipboard?.writeText(shareUrl).catch(() => {});
+            }}
+            aria-label="Share on WhatsApp"
+            title="Share on WhatsApp / Copy Link"
+            className="sm:col-span-1.5 h-12 rounded-xl border border-[#E6E2D8] bg-white text-zinc-700 hover:border-[#C69A3B] flex items-center justify-center transition cursor-pointer"
+          >
+            <Share2 className="w-4 h-4 text-[#9E7722]" />
+          </button>
+        </div>
+
+        {/* Out-of-stock Notify Me subscription */}
+        {!isOptionAvailable && (
+          <div className="bg-[#FAF3DE]/50 border border-[#DFC067] rounded-xl p-3.5 space-y-2">
+            <p className="text-xs font-bold text-[#111111] flex items-center gap-1.5">
+              <Bell className="w-3.5 h-3.5 text-[#9E7722]" />
+              {stockAlertDone
+                ? 'Alert saved! We will notify you as soon as this model is back in stock.'
+                : 'Currently out of stock — get notified as soon as studio slots reopen'}
+            </p>
+            {!stockAlertDone && (
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={stockAlertEmail}
+                  onChange={(e) => setStockAlertEmail(e.target.value)}
+                  placeholder={user.email || user.phone || 'Enter email or mobile number'}
+                  className="flex-1 h-9 px-3 rounded-lg bg-white border border-[#E6E2D8] text-xs"
+                />
+                <button
+                  type="button"
+                  disabled={stockAlertBusy}
+                  onClick={async () => {
+                    const val = stockAlertEmail.trim() || user.email || user.phone;
+                    if (!val) {
+                      pushToast({ title: 'Enter an email or phone number', variant: 'error' });
+                      return;
+                    }
+                    setStockAlertBusy(true);
+                    try {
+                      await productService.subscribeStockAlert(
+                        product.slug,
+                        val.includes('@') ? { email: val } : { phone: val }
+                      );
+                      setStockAlertDone(true);
+                      pushToast({
+                        title: 'Back-in-stock alert active',
+                        description: `We'll alert ${val} when ${product.name} returns.`,
+                        variant: 'gold',
+                      });
+                    } catch (err) {
+                      pushToast({
+                        title: 'Could not save alert',
+                        description: err instanceof Error ? err.message : 'Try again',
+                        variant: 'error',
+                      });
+                    } finally {
+                      setStockAlertBusy(false);
+                    }
+                  }}
+                  className="px-3.5 h-9 rounded-lg bg-[#111111] text-[#EAD28B] text-xs font-bold cursor-pointer disabled:opacity-50"
+                >
+                  {stockAlertBusy ? 'Saving...' : 'Notify Me'}
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Pincode Delivery & COD Serviceability Checker */}
+        <div className="bg-[#FAF9F6] border border-[#E6E2D8] rounded-xl p-3.5 space-y-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <MapPin className="w-4 h-4 text-[#9E7722] shrink-0" />
+            <span className="text-xs font-bold text-[#111111]">Check Delivery &amp; COD:</span>
+            <input
+              type="text"
+              inputMode="numeric"
+              maxLength={6}
+              value={pinCodeInput}
+              onChange={(e) => setPinCodeInput(e.target.value.replace(/\D/g, '').slice(0, 6))}
+              placeholder="Enter 6-digit PIN"
+              className="w-36 h-8 px-2.5 rounded-lg bg-white border border-[#E6E2D8] text-xs font-semibold"
+            />
+            <button
+              type="button"
+              disabled={checkingPin || pinCodeInput.length < 6}
+              onClick={async () => {
+                setCheckingPin(true);
+                try {
+                  const res = await productService.checkPincode(pinCodeInput);
+                  setPincodeResult(res);
+                  try {
+                    localStorage.setItem('print_zilla_pincode_v1', res.pinCode);
+                  } catch {
+                    // ignore
+                  }
+                } catch (err) {
+                  pushToast({
+                    title: 'Invalid PIN code',
+                    description: err instanceof Error ? err.message : 'Enter a valid 6-digit Indian PIN',
+                    variant: 'error',
+                  });
+                } finally {
+                  setCheckingPin(false);
+                }
+              }}
+              className="px-3 h-8 rounded-lg bg-[#111111] text-[#EAD28B] text-xs font-bold cursor-pointer disabled:opacity-50"
+            >
+              {checkingPin ? 'Checking...' : 'Check'}
+            </button>
+          </div>
+          {pincodeResult && (
+            <p className="text-xs text-emerald-700 font-medium pl-6">
+              Delivered by <strong>{pincodeResult.estimatedDeliveryText}</strong> ({pincodeResult.expressCourier}) •{' '}
+              {pincodeResult.codAvailable ? 'Cash on Delivery Available' : 'Prepaid Only'} • Free shipping above ₹999
+            </p>
+          )}
         </div>
       </div>
 

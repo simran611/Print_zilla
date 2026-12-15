@@ -8,6 +8,7 @@ interface PriceSummaryCardProps {
   ctaLabel?: string;
   onCtaClick?: () => void;
   hideCta?: boolean;
+  coupon?: { code: string; title: string; discountInr: number } | null;
 }
 
 export const PriceSummaryCard: React.FC<PriceSummaryCardProps> = ({
@@ -15,7 +16,12 @@ export const PriceSummaryCard: React.FC<PriceSummaryCardProps> = ({
   ctaLabel = 'PROCEED TO CHECKOUT',
   onCtaClick,
   hideCta = false,
+  coupon = null,
 }) => {
+  const couponSaving = coupon?.discountInr ?? 0;
+  const finalTotal = Math.max(0, summary.grandTotal - couponSaving);
+  const totalSaved = summary.totalDiscount + couponSaving;
+
   return (
     <div className="bg-white border border-[#E6E2D8] rounded-xl p-5 space-y-4 sticky top-28">
       <h2 className="text-xs font-bold uppercase tracking-widest text-zinc-500 pb-3 border-b border-zinc-100">
@@ -29,8 +35,20 @@ export const PriceSummaryCard: React.FC<PriceSummaryCardProps> = ({
         </div>
         <div className="flex items-center justify-between text-emerald-700 font-medium">
           <span>Atelier Discount</span>
-          <span>− {formatINR(summary.totalDiscount)}</span>
+          <span>− {formatINR(Math.max(0, summary.totalDiscount - (summary.bulkDiscountInr ?? 0)))}</span>
         </div>
+        {(summary.bulkDiscountInr ?? 0) > 0 && (
+          <div className="flex items-center justify-between text-emerald-700 font-semibold">
+            <span>Bulk Tier Savings ({summary.bulkDiscountPercent}% Off)</span>
+            <span>− {formatINR(summary.bulkDiscountInr ?? 0)}</span>
+          </div>
+        )}
+        {coupon && couponSaving > 0 && (
+          <div className="flex items-center justify-between text-[#9E7722] font-bold">
+            <span>Coupon ({coupon.code})</span>
+            <span>− {formatINR(couponSaving)}</span>
+          </div>
+        )}
         <div className="flex items-center justify-between text-zinc-700">
           <span>Insured Delivery</span>
           {summary.deliveryFee === 0 ? (
@@ -44,14 +62,14 @@ export const PriceSummaryCard: React.FC<PriceSummaryCardProps> = ({
       <div className="pt-3 border-t border-dashed border-zinc-200 flex items-center justify-between">
         <span className="text-base font-extrabold text-[#111111]">Total Amount</span>
         <span className="text-xl font-extrabold text-[#111111]">
-          {formatINR(summary.grandTotal)}
+          {formatINR(finalTotal)}
         </span>
       </div>
 
-      {summary.totalDiscount > 0 && (
+      {totalSaved > 0 && (
         <div className="bg-[#FAF3DE] border border-[#DFC067] rounded-lg px-3 py-2 flex items-center gap-2 text-xs font-bold text-[#8E6919]">
           <Sparkles className="w-4 h-4 shrink-0" />
-          You saved {formatINR(summary.totalDiscount)} on this order
+          You saved {formatINR(totalSaved)} on this order
         </div>
       )}
 

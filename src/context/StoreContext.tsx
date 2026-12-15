@@ -18,6 +18,7 @@ import type {
   CartSummary,
   MaterialType,
   Order,
+  OrderReturnRequestItem,
   OrderStatus,
   PaymentMethodType,
   Product,
@@ -114,6 +115,7 @@ interface StoreContextValue {
     address?: OptionalSignupAddress;
   }) => Promise<void>;
   loginWithPassword: (params: { emailOrPhone: string; password: string }) => Promise<void>;
+  loginWithGoogle: (idToken: string) => Promise<void>;
   registerWithPassword: (params: {
     fullName: string;
     phone?: string;
@@ -124,6 +126,10 @@ interface StoreContextValue {
   logout: () => Promise<void>;
   updateProfile: (updates: Partial<UserProfile>) => Promise<void>;
 
+  appliedCoupon: { code: string; title: string; discountInr: number } | null;
+  applyCouponCode: (code: string) => Promise<{ code: string; title: string; discountInr: number }>;
+  clearCouponCode: () => void;
+
   addresses: Address[];
   addAddress: (addr: Omit<Address, 'id'>) => Promise<Address>;
   removeAddress: (id: string) => Promise<void>;
@@ -133,7 +139,22 @@ interface StoreContextValue {
   placeOrder: (params: {
     address: Address;
     paymentMethod: PaymentMethodType;
+    couponCode?: string;
+    isGift?: boolean;
+    giftMessage?: string;
+    gstin?: string;
   }) => Promise<Order>;
+  cancelOrder: (orderNumber: string, reason?: string) => Promise<Order>;
+  requestOrderReturn: (
+    orderNumber: string,
+    payload: {
+      type: 'RETURN' | 'REPLACEMENT';
+      reason: string;
+      note?: string;
+      photoUrl?: string;
+    }
+  ) => Promise<void>;
+  reorderItems: (order: Order) => Promise<void>;
 
   // Notifications & Web Push (app closed support)
   notifications: UserNotification[];
@@ -175,17 +196,23 @@ function computeCartSummary(items: CartItem[]): CartSummary {
     subtotalOriginal += unitOriginal * item.quantity;
     subtotalDiscounted += item.product.price * item.quantity;
   }
+  const bulkDiscountPercent = itemCount >= 5 ? 10 : itemCount >= 2 ? 5 : 0;
+  const bulkDiscountInr =
+    bulkDiscountPercent > 0 ? Math.round((subtotalDiscounted * bulkDiscountPercent) / 100) : 0;
+  const netSubtotal = Math.max(0, subtotalDiscounted - bulkDiscountInr);
   const deliveryFee =
-    itemCount === 0 || subtotalDiscounted >= FREE_DELIVERY_THRESHOLD_INR
+    itemCount === 0 || netSubtotal >= FREE_DELIVERY_THRESHOLD_INR
       ? 0
       : STANDARD_DELIVERY_FEE_INR;
   return {
     subtotalOriginal,
-    subtotalDiscounted,
-    totalDiscount: Math.max(0, subtotalOriginal - subtotalDiscounted),
+    subtotalDiscounted: netSubtotal,
+    totalDiscount: Math.max(0, subtotalOriginal - netSubtotal),
+    bulkDiscountPercent,
+    bulkDiscountInr,
     deliveryFee,
     freeDeliveryThreshold: FREE_DELIVERY_THRESHOLD_INR,
-    grandTotal: subtotalDiscounted + deliveryFee,
+    grandTotal: netSubtotal + deliveryFee,
     itemCount,
   };
 }
@@ -258,6 +285,8 @@ interface BackendCartResponse {
     subtotalMrpInr: number;
     subtotalInr: number;
     discountInr: number;
+    bulkDiscountPercent?: number;
+    bulkDiscountInr?: number;
     deliveryFeeInr: number;
     totalInr: number;
     freeDeliveryRemainingInr: number;
@@ -269,11 +298,17 @@ interface BackendOrderPayload {
   createdAt: string;
   estimatedDelivery: string;
   status: string;
+  paymentStatus?: string;
   paymentMethod: PaymentMethodType;
   subtotalMrpInr: number;
   discountInr: number;
+  couponCode?: string | null;
+  couponDiscountInr?: number;
   deliveryFeeInr: number;
   totalAmount: number;
+  isGift?: boolean;
+  giftMessage?: string | null;
+  gstin?: string | null;
   address: Address;
   items: Array<{
     id: string;
@@ -293,10 +328,13 @@ interface BackendOrderPayload {
     note: string | null;
     createdAt: string;
   }>;
+  returnRequests?: OrderReturnRequestItem[];
 }
 
-function mapStatusToUi(raw: string): OrderStatus {
+function mapStatusToUi(raw: string): OrderStatus | 'Cancelled' {
   switch (raw) {
+    case 'CANCELLED':
+      return 'Cancelled';
     case 'PRINTING':
       return '3D Printing in Progress';
     case 'QUALITY_INSPECTION':
@@ -367,7 +405,7 @@ function mapBackendOrder(o: BackendOrderPayload): Order {
     'Shipped',
     'Delivered',
   ];
-  const currentIdx = Math.max(0, stages.indexOf(mappedStatus));
+  const currentIdx = mappedStatus === 'Cancelled' ? 0 : Math.max(0, stages.indexOf(mappedStatus));
 
   return {
     id: o.id,
@@ -378,12 +416,19 @@ function mapBackendOrder(o: BackendOrderPayload): Order {
     }),
     estimatedDelivery: o.estimatedDelivery,
     status: mappedStatus,
+    paymentStatus: o.paymentStatus,
     address: o.address,
     paymentMethod: o.paymentMethod,
     subtotalOriginal: o.subtotalMrpInr,
     discount: o.discountInr,
+    couponCode: o.couponCode ?? null,
+    couponDiscountInr: o.couponDiscountInr ?? 0,
     deliveryFee: o.deliveryFeeInr,
     totalAmount: o.totalAmount,
+    isGift: o.isGift,
+    giftMessage: o.giftMessage ?? null,
+    gstin: o.gstin ?? null,
+    returnRequests: o.returnRequests ?? [],
     items: o.items.map((item) => ({
       id: item.id,
       productId: item.productId ?? item.id,
@@ -487,6 +532,11 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [savedForLater, setSavedForLater] = useState<SavedForLaterItem[]>([]);
   const [cartSummary, setCartSummary] = useState<CartSummary>(EMPTY_CART_SUMMARY);
   const [orders, setOrders] = useState<Order[]>([]);
+  const [appliedCoupon, setAppliedCoupon] = useState<{
+    code: string;
+    title: string;
+    discountInr: number;
+  } | null>(null);
   const [notifications, setNotifications] = useState<UserNotification[]>([]);
   const seenNotificationIdsRef = useRef<Set<string>>(new Set());
   const pendingOnlineOrderRef = useRef<{
@@ -578,10 +628,13 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         };
       })
     );
+    const netSub = Math.max(0, res.summary.subtotalInr - (res.summary.bulkDiscountInr ?? 0));
     setCartSummary({
       subtotalOriginal: res.summary.subtotalMrpInr,
-      subtotalDiscounted: res.summary.subtotalInr,
+      subtotalDiscounted: netSub,
       totalDiscount: res.summary.discountInr,
+      bulkDiscountPercent: res.summary.bulkDiscountPercent ?? 0,
+      bulkDiscountInr: res.summary.bulkDiscountInr ?? 0,
       deliveryFee: res.summary.deliveryFeeInr,
       freeDeliveryThreshold: 999,
       grandTotal: res.summary.totalInr,
@@ -700,6 +753,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             email: string | null;
             phone: string | null;
             tier: string;
+            rewardPoints?: number;
             createdAt: string;
           };
           addresses: Address[];
@@ -718,6 +772,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           year: 'numeric',
         }),
         tier: meRes.user.tier === 'Gold Atelier Member' ? 'Gold Atelier Member' : 'Standard',
+        rewardPoints: meRes.user.rewardPoints ?? 0,
       });
       setAddresses(meRes.addresses);
       applyCartPayload(cartRes);
@@ -963,6 +1018,30 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     });
   };
 
+  const loginWithGoogle: StoreContextValue['loginWithGoogle'] = async (idToken) => {
+    const res = await apiPost<{
+      token: string;
+      user: {
+        fullName: string;
+        email: string | null;
+        phone: string | null;
+        tier: string;
+        rewardPoints?: number;
+        createdAt: string;
+      };
+      addresses: Address[];
+    }>('/api/v1/auth/google', {
+      idToken,
+      deviceId: getOrCreateDeviceId(),
+      deviceName: navigator.userAgent.slice(0, 120),
+    });
+    await finalizeAuthenticatedSession(res);
+    pushToast({
+      title: `Signed in as ${res.user.fullName}`,
+      variant: 'gold',
+    });
+  };
+
   const registerWithPassword: StoreContextValue['registerWithPassword'] = async (params) => {
     const res = await apiPost<{
       token: string;
@@ -1193,7 +1272,38 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setAddresses((prev) => prev.map((a) => ({ ...a, isDefault: a.id === id })));
   };
 
-  const placeOrder: StoreContextValue['placeOrder'] = async ({ address, paymentMethod }) => {
+  const applyCouponCode: StoreContextValue['applyCouponCode'] = async (code) => {
+    const res = await apiPost<{
+      valid: boolean;
+      code: string;
+      title: string;
+      discountInr: number;
+    }>('/api/v1/coupons/validate', {
+      code: code.trim(),
+      subtotalInr: cartSummary.subtotalDiscounted,
+    });
+    const next = { code: res.code, title: res.title, discountInr: res.discountInr };
+    setAppliedCoupon(next);
+    pushToast({
+      title: `Coupon ${res.code} applied`,
+      description: `Extra ₹${res.discountInr} saved on this order.`,
+      variant: 'gold',
+    });
+    return next;
+  };
+
+  const clearCouponCode = () => {
+    setAppliedCoupon(null);
+  };
+
+  const placeOrder: StoreContextValue['placeOrder'] = async ({
+    address,
+    paymentMethod,
+    couponCode,
+    isGift,
+    giftMessage,
+    gstin,
+  }) => {
     const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
       address.id
     );
@@ -1204,6 +1314,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       referralCode = undefined;
     }
 
+    const effectiveCouponCode = (couponCode ?? appliedCoupon?.code)?.trim() || undefined;
     const isOnlinePayment = paymentMethod !== 'COD';
     const existingPending =
       isOnlinePayment &&
@@ -1221,6 +1332,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       const created = await apiPost<{ order: BackendOrderPayload }>('/api/v1/orders', {
         paymentMethod,
         deferCartClear: isOnlinePayment,
+        ...(effectiveCouponCode ? { couponCode: effectiveCouponCode } : {}),
+        ...(isGift ? { isGift: true, giftMessage: giftMessage?.trim() || undefined } : {}),
+        ...(gstin?.trim() ? { gstin: gstin.trim() } : {}),
         ...(referralCode ? { referralCode } : {}),
         ...(isUuid
           ? { addressId: address.id }
@@ -1295,6 +1409,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
 
     pendingOnlineOrderRef.current = null;
+    setAppliedCoupon(null);
     const mapped = mapBackendOrder(finalized);
     setOrders((prev) => [mapped, ...prev]);
     setCart([]);
@@ -1302,6 +1417,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       subtotalOriginal: 0,
       subtotalDiscounted: 0,
       totalDiscount: 0,
+      bulkDiscountPercent: 0,
+      bulkDiscountInr: 0,
       deliveryFee: 0,
       freeDeliveryThreshold: 999,
       grandTotal: 0,
@@ -1313,6 +1430,55 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       .catch(() => {});
 
     return mapped;
+  };
+
+  const cancelOrder: StoreContextValue['cancelOrder'] = async (orderNumber, reason) => {
+    const res = await apiPost<{ order: BackendOrderPayload }>(
+      `/api/v1/orders/${encodeURIComponent(orderNumber)}/cancel`,
+      { reason: reason || 'Cancelled by customer' }
+    );
+    const mapped = mapBackendOrder(res.order);
+    setOrders((prev) => prev.map((o) => (o.id === mapped.id ? mapped : o)));
+    pushToast({
+      title: `Order ${mapped.id} cancelled`,
+      description:
+        mapped.paymentStatus === 'REFUNDED'
+          ? 'Refund has been initiated.'
+          : 'Your order was cancelled before printing began.',
+      variant: 'gold',
+    });
+    return mapped;
+  };
+
+  const requestOrderReturn: StoreContextValue['requestOrderReturn'] = async (
+    orderNumber,
+    payload
+  ) => {
+    await apiPost(`/api/v1/orders/${encodeURIComponent(orderNumber)}/return-request`, payload);
+    const ordRes = await apiGet<{ items: BackendOrderPayload[] }>('/api/v1/orders');
+    setOrders(ordRes.items.map(mapBackendOrder));
+    pushToast({
+      title: `${payload.type === 'REPLACEMENT' ? 'Replacement' : 'Return'} request submitted`,
+      description: 'Our studio team will review and respond within 24 hours.',
+      variant: 'gold',
+    });
+  };
+
+  const reorderItems: StoreContextValue['reorderItems'] = async (order) => {
+    for (const item of order.items) {
+      await executeAddToCart(item.product, {
+        size: item.selectedSize,
+        color: item.selectedColor,
+        customWeightGrams: item.customWeightGrams,
+        customNote: item.customNote,
+        quantity: item.quantity,
+      }, { silentToast: true });
+    }
+    pushToast({
+      title: `Added ${order.items.length} item(s) back to your cart`,
+      variant: 'gold',
+    });
+    navigate('/cart');
   };
 
   const unreadNotificationsCount = useMemo(
@@ -1364,9 +1530,13 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         requestPhoneOtp,
         verifyPhoneOtp,
         loginWithPassword,
+        loginWithGoogle,
         registerWithPassword,
         logout,
         updateProfile,
+        appliedCoupon,
+        applyCouponCode,
+        clearCouponCode,
         addresses,
         addAddress,
         removeAddress,
@@ -1374,6 +1544,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         paymentMethods,
         orders,
         placeOrder,
+        cancelOrder,
+        requestOrderReturn,
+        reorderItems,
         notifications,
         unreadNotificationsCount,
         markNotificationRead,

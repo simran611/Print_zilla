@@ -12,6 +12,7 @@ import {
 } from '../services/notificationGateway.js';
 import {
   buildNotificationGatewayFromEnv,
+  dispatchUserNotification,
   notifyStudioAdmins,
 } from '../services/notificationService.js';
 import { getRazorpayMode, isRazorpayConfigured } from '../services/razorpayService.js';
@@ -1642,5 +1643,232 @@ export async function registerAdminModuleRoutes(
       updated: true,
       settings: serializeStoreSettings(updated),
     };
+  });
+
+  // -------------------------------------------------------------------------
+  // 7. COUPONS, PRODUCT Q&A, AND RETURN / REPLACEMENT REQUESTS
+  // -------------------------------------------------------------------------
+  app.get('/api/v1/admin/coupons', async (request) => {
+    ensureAdminAccess(request);
+    const items = await prisma.coupon.findMany({
+      orderBy: { createdAt: 'desc' },
+    });
+    return {
+      items: items.map((c) => ({
+        id: c.id,
+        code: c.code,
+        title: c.title,
+        discountType: c.discountType,
+        discountValue: c.discountValue,
+        minOrderInr: Math.round(c.minOrderPaise / 100),
+        maxDiscountInr: c.maxDiscountPaise ? Math.round(c.maxDiscountPaise / 100) : null,
+        maxUses: c.maxUses,
+        usedCount: c.usedCount,
+        firstOrderOnly: c.firstOrderOnly,
+        isActive: c.isActive,
+        expiresAt: c.expiresAt?.toISOString() ?? null,
+        createdAt: c.createdAt.toISOString(),
+      })),
+    };
+  });
+
+  app.post('/api/v1/admin/coupons', async (request, reply) => {
+    ensureAdminAccess(request);
+    const body = z
+      .object({
+        code: z.string().trim().min(2).max(48),
+        title: z.string().trim().min(2).max(160),
+        discountType: z.enum(['PERCENT', 'FLAT']),
+        discountValue: z.coerce.number().int().min(1).max(100_000),
+        minOrderInr: z.coerce.number().int().min(0).max(500_000).default(0),
+        maxDiscountInr: z.coerce.number().int().min(1).max(500_000).optional().nullable(),
+        maxUses: z.coerce.number().int().min(1).max(1_000_000).optional().nullable(),
+        firstOrderOnly: z.boolean().default(false),
+        isActive: z.boolean().default(true),
+        expiresAt: z.string().datetime().optional().nullable(),
+      })
+      .parse(request.body);
+
+    const created = await prisma.coupon.create({
+      data: {
+        code: body.code.toUpperCase().replace(/[^A-Z0-9_-]/g, ''),
+        title: body.title,
+        discountType: body.discountType,
+        discountValue:
+          body.discountType === 'PERCENT'
+            ? Math.min(90, body.discountValue)
+            : body.discountValue,
+        minOrderPaise: body.minOrderInr * 100,
+        maxDiscountPaise: body.maxDiscountInr ? body.maxDiscountInr * 100 : null,
+        maxUses: body.maxUses ?? null,
+        firstOrderOnly: body.firstOrderOnly,
+        isActive: body.isActive,
+        expiresAt: body.expiresAt ? new Date(body.expiresAt) : null,
+      },
+    });
+    return reply.status(201).send({ coupon: created });
+  });
+
+  app.patch('/api/v1/admin/coupons/:id', async (request) => {
+    ensureAdminAccess(request);
+    const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
+    const body = z
+      .object({
+        isActive: z.boolean().optional(),
+        title: z.string().trim().min(2).max(160).optional(),
+        discountValue: z.coerce.number().int().min(1).max(100_000).optional(),
+      })
+      .parse(request.body);
+
+    const updated = await prisma.coupon.update({
+      where: { id },
+      data: {
+        ...(body.isActive !== undefined ? { isActive: body.isActive } : {}),
+        ...(body.title !== undefined ? { title: body.title } : {}),
+        ...(body.discountValue !== undefined ? { discountValue: body.discountValue } : {}),
+      },
+    });
+    return { coupon: updated };
+  });
+
+  app.delete('/api/v1/admin/coupons/:id', async (request) => {
+    ensureAdminAccess(request);
+    const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
+    await prisma.coupon.delete({ where: { id } });
+    return { deleted: true, id };
+  });
+
+  app.get('/api/v1/admin/questions', async (request) => {
+    ensureAdminAccess(request);
+    const items = await prisma.productQuestion.findMany({
+      orderBy: [{ answer: 'asc' }, { createdAt: 'desc' }],
+      take: 60,
+      include: {
+        product: { select: { name: true, slug: true } },
+      },
+    });
+    return {
+      items: items.map((q) => ({
+        id: q.id,
+        productId: q.productId,
+        productName: q.product.name,
+        productSlug: q.product.slug,
+        askerName: q.askerName,
+        question: q.question,
+        answer: q.answer,
+        answeredBy: q.answeredBy,
+        answeredAt: q.answeredAt?.toISOString() ?? null,
+        isPublished: q.isPublished,
+        createdAt: q.createdAt.toISOString(),
+      })),
+    };
+  });
+
+  app.patch('/api/v1/admin/questions/:id/answer', async (request) => {
+    ensureAdminAccess(request);
+    const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
+    const body = z
+      .object({
+        answer: z.string().trim().min(2).max(1000),
+        answeredBy: z.string().trim().max(120).default('Print Zilla Studio'),
+        isPublished: z.boolean().default(true),
+      })
+      .parse(request.body);
+
+    const updated = await prisma.productQuestion.update({
+      where: { id },
+      data: {
+        answer: body.answer,
+        answeredBy: body.answeredBy,
+        answeredAt: new Date(),
+        isPublished: body.isPublished,
+      },
+      include: { product: { select: { name: true, slug: true } } },
+    });
+
+    invalidateAllCatalogCaches();
+
+    if (updated.userId) {
+      void dispatchUserNotification({
+        prisma,
+        userId: updated.userId,
+        title: `Question Answered: ${updated.product.name}`,
+        body: body.answer.slice(0, 160),
+        type: 'PRODUCT_QA',
+        linkUrl: `/product/${updated.product.slug}`,
+        gateway: buildNotificationGatewayFromEnv(env),
+        sendEmail: true,
+      }).catch(() => {});
+    }
+
+    return { updated: true, id: updated.id, answer: updated.answer };
+  });
+
+  app.delete('/api/v1/admin/questions/:id', async (request) => {
+    ensureAdminAccess(request);
+    const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
+    await prisma.productQuestion.delete({ where: { id } });
+    invalidateAllCatalogCaches();
+    return { deleted: true, id };
+  });
+
+  app.get('/api/v1/admin/return-requests', async (request) => {
+    ensureAdminAccess(request);
+    const items = await prisma.orderReturnRequest.findMany({
+      orderBy: { createdAt: 'desc' },
+      take: 60,
+      include: {
+        user: { select: { fullName: true, phone: true, email: true } },
+      },
+    });
+    return {
+      items: items.map((r) => ({
+        id: r.id,
+        orderId: r.orderId,
+        orderNumber: r.orderNumber,
+        type: r.type,
+        reason: r.reason,
+        note: r.note,
+        photoUrl: r.photoUrl,
+        status: r.status,
+        adminNote: r.adminNote,
+        customerName: r.user.fullName,
+        customerPhone: r.user.phone,
+        createdAt: r.createdAt.toISOString(),
+      })),
+    };
+  });
+
+  app.patch('/api/v1/admin/return-requests/:id', async (request) => {
+    ensureAdminAccess(request);
+    const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
+    const body = z
+      .object({
+        status: z.enum(['REQUESTED', 'APPROVED', 'REJECTED', 'COMPLETED']),
+        adminNote: z.string().trim().max(500).optional(),
+      })
+      .parse(request.body);
+
+    const updated = await prisma.orderReturnRequest.update({
+      where: { id },
+      data: {
+        status: body.status,
+        ...(body.adminNote !== undefined ? { adminNote: body.adminNote } : {}),
+      },
+    });
+
+    void dispatchUserNotification({
+      prisma,
+      userId: updated.userId,
+      title: `${updated.type} Request ${updated.status} (${updated.orderNumber})`,
+      body: body.adminNote || `Your ${updated.type.toLowerCase()} request is now ${updated.status.toLowerCase()}.`,
+      type: 'ORDER_UPDATE',
+      linkUrl: '/account',
+      gateway: buildNotificationGatewayFromEnv(env),
+      sendSms: true,
+      sendEmail: true,
+    }).catch(() => {});
+
+    return { updated: true, request: updated };
   });
 }

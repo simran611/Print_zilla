@@ -32,8 +32,20 @@ export interface Review {
   title: string;
   comment: string;
   variant: string;
+  photoUrls?: string[];
   verifiedPurchase: boolean;
   helpfulCount: number;
+}
+
+export interface ProductQuestion {
+  id: string;
+  askerName: string;
+  question: string;
+  answer: string | null;
+  answeredBy?: string | null;
+  answeredAt?: string | null;
+  helpfulCount: number;
+  createdAt: string;
 }
 
 export interface ProductAttribution {
@@ -101,6 +113,7 @@ export interface Product {
   sections: ('trending' | 'bestsellers' | 'new-arrivals' | 'personalized' | 'under-500')[];
   specifications: ProductSpecifications;
   reviews: Review[];
+  questions?: ProductQuestion[];
   attribution?: ProductAttribution;
 }
 

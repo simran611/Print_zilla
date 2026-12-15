@@ -108,6 +108,7 @@ model User {
   role              UserRole  @default(CUSTOMER)
   tier              String    @default("Standard") @db.VarChar(64)
   isActive          Boolean   @default(true) @map("is_active")
+  rewardPoints      Int       @default(0) @map("reward_points")
   tamperStrikeCount Int       @default(0) @map("tamper_strike_count")
   blockedUntil      DateTime? @map("blocked_until")
   permanentlyBanned Boolean   @default(false) @map("permanently_banned")
@@ -127,6 +128,9 @@ model User {
   pushSubscriptions   PushSubscription[]
   notifications       Notification[]
   productReviews      ProductReview[]
+  productQuestions    ProductQuestion[]
+  returnRequests      OrderReturnRequest[]
+  stockAlerts         StockAlertSubscription[]
 
   @@index([deletedAt])
   @@map("users")
@@ -283,6 +287,8 @@ model Product {
   cartItems      CartItem[]
   orderItems     OrderItem[]
   reviews        ProductReview[]
+  questions      ProductQuestion[]
+  stockAlerts    StockAlertSubscription[]
 
   @@index([publishStatus, categoryId])
   @@index([sellingPricePaise])
@@ -298,6 +304,8 @@ model ProductReview {
   title              String    @db.VarChar(160)
   comment            String    @db.Text
   variantLabel       String?   @map("variant_label") @db.VarChar(120)
+  photoUrls          String[]  @default([]) @map("photo_urls")
+  helpfulCount       Int       @default(0) @map("helpful_count")
   isVerifiedPurchase Boolean   @default(false) @map("is_verified_purchase")
   createdAt          DateTime  @default(now()) @map("created_at")
   updatedAt          DateTime  @updatedAt @map("updated_at")
@@ -456,8 +464,13 @@ model Order {
   paymentMethod           PaymentMethodType @map("payment_method")
   subtotalMrpPaise        Int               @map("subtotal_mrp_paise")
   discountPaise           Int               @map("discount_paise")
+  couponCode              String?           @map("coupon_code") @db.VarChar(48)
+  couponDiscountPaise     Int               @default(0) @map("coupon_discount_paise")
   deliveryFeePaise        Int               @map("delivery_fee_paise")
   totalAmountPaise        Int               @map("total_amount_paise")
+  isGift                  Boolean           @default(false) @map("is_gift")
+  giftMessage             String?           @map("gift_message") @db.VarChar(300)
+  gstin                   String?           @db.VarChar(24)
   shippingAddressSnapshot Json              @map("shipping_address_snapshot")
   estimatedDeliveryDate   DateTime?         @map("estimated_delivery_date")
   trackingNumber          String?           @map("tracking_number") @db.VarChar(120)
@@ -468,9 +481,10 @@ model Order {
   updatedAt               DateTime          @updatedAt @map("updated_at")
 
   user          User                 @relation(fields: [userId], references: [id], onDelete: Restrict)
-  items         OrderItem[]
-  payments      Payment[]
-  statusHistory OrderStatusHistory[]
+  items          OrderItem[]
+  payments       Payment[]
+  statusHistory  OrderStatusHistory[]
+  returnRequests OrderReturnRequest[]
 
   @@index([userId, createdAt])
   @@index([status, createdAt])
@@ -903,4 +917,105 @@ model StoreAnalyticsEvent {
   @@index([categorySlug, eventType])
   @@index([visitorKey, createdAt])
   @@map("store_analytics_events")
+}
+
+// ---------------------------------------------------------------------------
+// Coupons, Product Q&A, Order Returns & Back-in-Stock Alerts
+// ---------------------------------------------------------------------------
+
+enum CouponDiscountType {
+  PERCENT
+  FLAT
+}
+
+enum OrderReturnType {
+  CANCEL
+  RETURN
+  REPLACEMENT
+}
+
+enum OrderReturnStatus {
+  REQUESTED
+  APPROVED
+  REJECTED
+  COMPLETED
+}
+
+model Coupon {
+  id               String             @id @default(uuid()) @db.Uuid
+  code             String             @unique @db.VarChar(48)
+  title            String             @db.VarChar(160)
+  discountType     CouponDiscountType @default(PERCENT) @map("discount_type")
+  discountValue    Int                @map("discount_value")
+  minOrderPaise    Int                @default(0) @map("min_order_paise")
+  maxDiscountPaise Int?               @map("max_discount_paise")
+  maxUses          Int?               @map("max_uses")
+  usedCount        Int                @default(0) @map("used_count")
+  firstOrderOnly   Boolean            @default(false) @map("first_order_only")
+  isActive         Boolean            @default(true) @map("is_active")
+  expiresAt        DateTime?          @map("expires_at")
+  createdAt        DateTime           @default(now()) @map("created_at")
+  updatedAt        DateTime           @updatedAt @map("updated_at")
+
+  @@index([code, isActive])
+  @@map("coupons")
+}
+
+model ProductQuestion {
+  id           String    @id @default(uuid()) @db.Uuid
+  productId    String    @map("product_id") @db.Uuid
+  userId       String?   @map("user_id") @db.Uuid
+  askerName    String    @map("asker_name") @db.VarChar(120)
+  question     String    @db.Text
+  answer       String?   @db.Text
+  answeredBy   String?   @map("answered_by") @db.VarChar(120)
+  answeredAt   DateTime? @map("answered_at")
+  isPublished  Boolean   @default(true) @map("is_published")
+  helpfulCount Int       @default(0) @map("helpful_count")
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
+
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  user    User?   @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([productId, isPublished, createdAt])
+  @@map("product_questions")
+}
+
+model OrderReturnRequest {
+  id          String            @id @default(uuid()) @db.Uuid
+  orderId     String            @map("order_id") @db.Uuid
+  orderNumber String            @map("order_number") @db.VarChar(32)
+  userId      String            @map("user_id") @db.Uuid
+  type        OrderReturnType
+  reason      String            @db.VarChar(200)
+  note        String?           @db.Text
+  photoUrl    String?           @map("photo_url") @db.Text
+  status      OrderReturnStatus @default(REQUESTED)
+  adminNote   String?           @map("admin_note") @db.Text
+  createdAt   DateTime          @default(now()) @map("created_at")
+  updatedAt   DateTime          @updatedAt @map("updated_at")
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([orderId, createdAt])
+  @@index([status, createdAt])
+  @@map("order_return_requests")
+}
+
+model StockAlertSubscription {
+  id         String    @id @default(uuid()) @db.Uuid
+  productId  String    @map("product_id") @db.Uuid
+  userId     String?   @map("user_id") @db.Uuid
+  email      String?   @db.VarChar(255)
+  phone      String?   @db.VarChar(32)
+  notifiedAt DateTime? @map("notified_at")
+  createdAt  DateTime  @default(now()) @map("created_at")
+
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  user    User?   @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([productId, notifiedAt])
+  @@map("stock_alert_subscriptions")
 }

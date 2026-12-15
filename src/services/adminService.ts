@@ -563,6 +563,56 @@ export const adminService = {
     );
     return data.settings;
   },
+
+  async listCoupons(): Promise<AdminCouponItem[]> {
+    const data = await apiGet<{ items: AdminCouponItem[] }>('/api/v1/admin/coupons');
+    return data.items;
+  },
+
+  async createCoupon(payload: {
+    code: string;
+    title: string;
+    discountType: 'PERCENT' | 'FLAT';
+    discountValue: number;
+    minOrderInr?: number;
+    maxDiscountInr?: number | null;
+    firstOrderOnly?: boolean;
+  }): Promise<void> {
+    await apiPost('/api/v1/admin/coupons', payload);
+  },
+
+  async updateCoupon(id: string, payload: { isActive?: boolean }): Promise<void> {
+    await apiPatch(`/api/v1/admin/coupons/${encodeURIComponent(id)}`, payload);
+  },
+
+  async deleteCoupon(id: string): Promise<void> {
+    await apiDelete(`/api/v1/admin/coupons/${encodeURIComponent(id)}`);
+  },
+
+  async listQuestions(): Promise<AdminQuestionItem[]> {
+    const data = await apiGet<{ items: AdminQuestionItem[] }>('/api/v1/admin/questions');
+    return data.items;
+  },
+
+  async answerQuestion(id: string, answer: string): Promise<void> {
+    await apiPatch(`/api/v1/admin/questions/${encodeURIComponent(id)}/answer`, { answer });
+  },
+
+  async deleteQuestion(id: string): Promise<void> {
+    await apiDelete(`/api/v1/admin/questions/${encodeURIComponent(id)}`);
+  },
+
+  async listReturnRequests(): Promise<AdminReturnRequestItem[]> {
+    const data = await apiGet<{ items: AdminReturnRequestItem[] }>('/api/v1/admin/return-requests');
+    return data.items;
+  },
+
+  async updateReturnRequest(
+    id: string,
+    payload: { status: 'REQUESTED' | 'APPROVED' | 'REJECTED' | 'COMPLETED'; adminNote?: string }
+  ): Promise<void> {
+    await apiPatch(`/api/v1/admin/return-requests/${encodeURIComponent(id)}`, payload);
+  },
 };
 
 export interface AdminSystemHealth {
@@ -859,6 +909,51 @@ export interface AdminNotificationItem {
   tab: 'orders' | 'quotes' | 'analytics' | 'feedback';
   createdAt: string;
   unread: boolean;
+}
+
+export interface AdminCouponItem {
+  id: string;
+  code: string;
+  title: string;
+  discountType: 'PERCENT' | 'FLAT';
+  discountValue: number;
+  minOrderInr: number;
+  maxDiscountInr: number | null;
+  maxUses: number | null;
+  usedCount: number;
+  firstOrderOnly: boolean;
+  isActive: boolean;
+  expiresAt: string | null;
+  createdAt: string;
+}
+
+export interface AdminQuestionItem {
+  id: string;
+  productId: string;
+  productName: string;
+  productSlug: string;
+  askerName: string;
+  question: string;
+  answer: string | null;
+  answeredBy: string | null;
+  answeredAt: string | null;
+  isPublished: boolean;
+  createdAt: string;
+}
+
+export interface AdminReturnRequestItem {
+  id: string;
+  orderId: string;
+  orderNumber: string;
+  type: 'CANCEL' | 'RETURN' | 'REPLACEMENT';
+  reason: string;
+  note: string | null;
+  photoUrl: string | null;
+  status: 'REQUESTED' | 'APPROVED' | 'REJECTED' | 'COMPLETED';
+  adminNote: string | null;
+  customerName: string;
+  customerPhone: string | null;
+  createdAt: string;
 }
 
 export interface AdminSettingsResponse {

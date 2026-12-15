@@ -3,6 +3,11 @@ import type { FastifyInstance } from 'fastify';
 import type { OrderStatus, PaymentMethodType, PrismaClient } from '@prisma/client';
 import { z } from 'zod';
 import { AppError } from '../middleware/errorHandler.js';
+import {
+  calculateBulkDiscount,
+  calculateRewardPointsEarned,
+  validateAndComputeCoupon,
+} from '../services/commerceFeatures.js';
 import { isEmailGatewayConfigured } from '../services/notificationGateway.js';
 import {
   dispatchUserNotification,
@@ -48,6 +53,10 @@ const placeOrderSchema = z.object({
   addressId: z.string().uuid().optional(),
   shippingAddress: shippingAddressSchema.optional(),
   referralCode: z.string().trim().max(64).optional(),
+  couponCode: z.string().trim().max(48).optional(),
+  isGift: z.boolean().optional().default(false),
+  giftMessage: z.string().trim().max(300).optional(),
+  gstin: z.string().trim().max(24).optional(),
   deferCartClear: z.boolean().optional().default(false),
   items: z
     .array(
@@ -102,8 +111,13 @@ function serializeOrder(order: {
   paymentMethod: PaymentMethodType;
   subtotalMrpPaise: number;
   discountPaise: number;
+  couponCode?: string | null;
+  couponDiscountPaise?: number;
   deliveryFeePaise: number;
   totalAmountPaise: number;
+  isGift?: boolean;
+  giftMessage?: string | null;
+  gstin?: string | null;
   shippingAddressSnapshot: unknown;
   estimatedDeliveryDate: Date | null;
   trackingNumber: string | null;
@@ -129,6 +143,14 @@ function serializeOrder(order: {
     note: string | null;
     createdAt: Date;
   }>;
+  returnRequests?: Array<{
+    id: string;
+    type: string;
+    reason: string;
+    status: string;
+    adminNote: string | null;
+    createdAt: Date;
+  }>;
 }) {
   return {
     id: order.orderNumber,
@@ -139,8 +161,13 @@ function serializeOrder(order: {
     paymentMethod: order.paymentMethod,
     subtotalMrpInr: Math.round(order.subtotalMrpPaise / 100),
     discountInr: Math.round(order.discountPaise / 100),
+    couponCode: order.couponCode ?? null,
+    couponDiscountInr: Math.round((order.couponDiscountPaise ?? 0) / 100),
     deliveryFeeInr: Math.round(order.deliveryFeePaise / 100),
     totalAmount: Math.round(order.totalAmountPaise / 100),
+    isGift: Boolean(order.isGift),
+    giftMessage: order.giftMessage ?? null,
+    gstin: order.gstin ?? null,
     address: order.shippingAddressSnapshot,
     estimatedDelivery: order.estimatedDeliveryDate
       ? order.estimatedDeliveryDate.toLocaleDateString('en-IN', {
@@ -171,6 +198,14 @@ function serializeOrder(order: {
       toStatus: h.toStatus,
       note: h.note,
       createdAt: h.createdAt.toISOString(),
+    })),
+    returnRequests: order.returnRequests?.map((r) => ({
+      id: r.id,
+      type: r.type,
+      reason: r.reason,
+      status: r.status,
+      adminNote: r.adminNote,
+      createdAt: r.createdAt.toISOString(),
     })),
   };
 }
@@ -207,6 +242,42 @@ export async function registerOrderRoutes(
     };
   });
 
+  app.post('/api/v1/coupons/validate', async (request) => {
+    const auth = getOptionalAuthUser(request, jwtSecret);
+    const body = z
+      .object({
+        code: z.string().trim().min(1).max(48),
+        subtotalInr: z.coerce.number().min(0),
+      })
+      .parse(request.body);
+
+    const subtotalPaise = Math.round(body.subtotalInr * 100);
+    const { coupon, couponDiscountPaise } = await validateAndComputeCoupon({
+      prisma,
+      code: body.code,
+      subtotalAfterBulkPaise: subtotalPaise,
+      userId: auth?.userId ?? null,
+    });
+
+    const finalSubtotalPaise = Math.max(0, subtotalPaise - couponDiscountPaise);
+    const deliveryFeePaise =
+      finalSubtotalPaise >= FREE_DELIVERY_THRESHOLD_PAISE || finalSubtotalPaise === 0
+        ? 0
+        : STANDARD_DELIVERY_FEE_PAISE;
+
+    return {
+      valid: true,
+      code: coupon.code,
+      title: coupon.title,
+      discountType: coupon.discountType,
+      discountValue: coupon.discountValue,
+      discountInr: Math.round(couponDiscountPaise / 100),
+      finalSubtotalInr: Math.round(finalSubtotalPaise / 100),
+      deliveryFeeInr: Math.round(deliveryFeePaise / 100),
+      totalInr: Math.round((finalSubtotalPaise + deliveryFeePaise) / 100),
+    };
+  });
+
   app.get('/api/v1/orders', async (request) => {
     const auth = await requireActiveSession(request, prisma, jwtSecret);
     const orders = await prisma.order.findMany({
@@ -215,6 +286,7 @@ export async function registerOrderRoutes(
       include: {
         items: true,
         statusHistory: { orderBy: { createdAt: 'asc' } },
+        returnRequests: { orderBy: { createdAt: 'desc' } },
       },
     });
     return { items: orders.map(serializeOrder) };
@@ -480,12 +552,32 @@ export async function registerOrderRoutes(
       });
     }
 
+    const totalItemQty = requestedLines.reduce((acc, l) => acc + l.quantity, 0);
+    const { bulkDiscountPaise } = calculateBulkDiscount(subtotalSellingPaise, totalItemQty);
+    const afterBulkPaise = Math.max(0, subtotalSellingPaise - bulkDiscountPaise);
+
+    let appliedCouponCode: string | null = null;
+    let couponDiscountPaise = 0;
+    let couponIdToIncrement: string | null = null;
+    if (body.couponCode?.trim()) {
+      const validated = await validateAndComputeCoupon({
+        prisma,
+        code: body.couponCode,
+        subtotalAfterBulkPaise: afterBulkPaise,
+        userId: auth.userId,
+      });
+      appliedCouponCode = validated.coupon.code;
+      couponDiscountPaise = validated.couponDiscountPaise;
+      couponIdToIncrement = validated.coupon.id;
+    }
+
+    const netMerchandisePaise = Math.max(0, afterBulkPaise - couponDiscountPaise);
     const deliveryFeePaise =
-      subtotalSellingPaise >= FREE_DELIVERY_THRESHOLD_PAISE
+      netMerchandisePaise >= FREE_DELIVERY_THRESHOLD_PAISE
         ? 0
         : STANDARD_DELIVERY_FEE_PAISE;
-    const totalAmountPaise = subtotalSellingPaise + deliveryFeePaise;
-    const discountPaise = Math.max(0, subtotalMrpPaise - subtotalSellingPaise);
+    const totalAmountPaise = netMerchandisePaise + deliveryFeePaise;
+    const discountPaise = Math.max(0, subtotalMrpPaise - netMerchandisePaise);
 
     const orderCreateOp = prisma.order.create({
       data: {
@@ -496,8 +588,13 @@ export async function registerOrderRoutes(
         paymentMethod: body.paymentMethod,
         subtotalMrpPaise,
         discountPaise,
+        couponCode: appliedCouponCode,
+        couponDiscountPaise,
         deliveryFeePaise,
         totalAmountPaise,
+        isGift: body.isGift ?? false,
+        giftMessage: body.giftMessage?.trim() || null,
+        gstin: body.gstin?.trim().toUpperCase() || null,
         shippingAddressSnapshot: addressSnapshot as object,
         estimatedDeliveryDate: formatEstimatedDelivery(),
         items: { create: orderItemsCreate },
@@ -514,26 +611,48 @@ export async function registerOrderRoutes(
             fromStatus: null,
             toStatus: 'ORDER_PLACED',
             changedByUserId: auth.userId,
-            note: `Order placed via ${body.paymentMethod}.`,
+            note: `Order placed via ${body.paymentMethod}${appliedCouponCode ? ` (Coupon ${appliedCouponCode})` : ''}.`,
           },
         },
       },
       include: {
         items: true,
         statusHistory: { orderBy: { createdAt: 'asc' } },
+        returnRequests: { orderBy: { createdAt: 'desc' } },
       },
     });
 
     const shouldClearCartNow = Boolean(dbCart) && !body.deferCartClear;
-    const [order] = shouldClearCartNow
-      ? await prisma.$transaction([
-          orderCreateOp,
-          prisma.cartItem.updateMany({
-            where: { cartId: dbCart!.id, savedForLater: false, deletedAt: null },
-            data: { deletedAt: new Date() },
-          }),
-        ])
-      : [await orderCreateOp];
+    const txOps: Array<any> = [orderCreateOp];
+    if (shouldClearCartNow) {
+      txOps.push(
+        prisma.cartItem.updateMany({
+          where: { cartId: dbCart!.id, savedForLater: false, deletedAt: null },
+          data: { deletedAt: new Date() },
+        })
+      );
+    }
+    if (couponIdToIncrement) {
+      txOps.push(
+        prisma.coupon.update({
+          where: { id: couponIdToIncrement },
+          data: { usedCount: { increment: 1 } },
+        })
+      );
+    }
+    if (body.paymentMethod === 'COD') {
+      const earnedPts = calculateRewardPointsEarned(totalAmountPaise);
+      if (earnedPts > 0) {
+        txOps.push(
+          prisma.user.update({
+            where: { id: auth.userId },
+            data: { rewardPoints: { increment: earnedPts } },
+          })
+        );
+      }
+    }
+    const [order] =
+      txOps.length > 1 ? await prisma.$transaction(txOps) : [await orderCreateOp];
 
     const postOrderTasks: Promise<unknown>[] = [
       dispatchUserNotification({
@@ -771,6 +890,17 @@ export async function registerOrderRoutes(
       data: { deletedAt: new Date() },
     });
 
+    const earnedRewardPts = calculateRewardPointsEarned(order.totalAmountPaise);
+    const rewardOp =
+      order.paymentStatus !== 'PAID' && earnedRewardPts > 0
+        ? [
+            prisma.user.update({
+              where: { id: auth.userId },
+              data: { rewardPoints: { increment: earnedRewardPts } },
+            }),
+          ]
+        : [];
+
     const updated = order.payments[0]
       ? (
           await prisma.$transaction([
@@ -786,9 +916,10 @@ export async function registerOrderRoutes(
               },
             }),
             clearCartOp,
+            ...rewardOp,
           ])
         )[0]
-      : (await prisma.$transaction([orderUpdateOp, clearCartOp]))[0];
+      : (await prisma.$transaction([orderUpdateOp, clearCartOp, ...rewardOp]))[0];
 
     await Promise.allSettled([
       dispatchUserNotification({
@@ -1097,5 +1228,176 @@ export async function registerOrderRoutes(
       data: { deletedAt: new Date(), status: 'CANCELLED' },
     });
     return { softDeleted: true, id: existing.id };
+  });
+
+  app.post('/api/v1/orders/:orderNumber/cancel', async (request) => {
+    const auth = await requireActiveSession(request, prisma, jwtSecret);
+    const { orderNumber } = z.object({ orderNumber: z.string().min(3) }).parse(request.params);
+    const body = z
+      .object({
+        reason: z.string().trim().min(3).max(200).default('Cancelled by customer'),
+      })
+      .parse(request.body ?? {});
+    const normalized = orderNumber.startsWith('#') ? orderNumber : `#${orderNumber}`;
+
+    const existing = await prisma.order.findFirst({
+      where: {
+        deletedAt: null,
+        OR: [{ id: orderNumber }, { orderNumber: normalized }, { orderNumber }],
+      },
+      include: { items: true },
+    });
+    if (!existing) throw new AppError('Order not found', 404, 'ORDER_NOT_FOUND');
+    if (existing.userId !== auth.userId) {
+      await recordTamperAttempt({
+        prisma,
+        userId: auth.userId,
+        ipAddress: request.ip,
+        endpoint: `/api/v1/orders/${orderNumber}/cancel`,
+        reason: 'Attempted unauthorized cancel on another user order.',
+      });
+    }
+    if (existing.status === 'CANCELLED') {
+      throw new AppError('This order is already cancelled.', 400, 'ALREADY_CANCELLED');
+    }
+    if (['SHIPPED', 'DELIVERED'].includes(existing.status)) {
+      throw new AppError(
+        'Orders already shipped or delivered cannot be cancelled. Submit a Return/Replacement request instead.',
+        400,
+        'CANNOT_CANCEL_SHIPPED'
+      );
+    }
+
+    const nextPaymentStatus = existing.paymentStatus === 'PAID' ? 'REFUNDED' : existing.paymentStatus;
+    const updated = await prisma.$transaction(async (tx) => {
+      await tx.orderStatusHistory.create({
+        data: {
+          orderId: existing.id,
+          fromStatus: existing.status,
+          toStatus: 'CANCELLED',
+          changedByUserId: auth.userId,
+          note: `Customer cancelled: ${body.reason}`,
+        },
+      });
+      await tx.orderReturnRequest.create({
+        data: {
+          orderId: existing.id,
+          orderNumber: existing.orderNumber,
+          userId: auth.userId,
+          type: 'CANCEL',
+          reason: body.reason,
+          status: 'APPROVED',
+        },
+      });
+      return tx.order.update({
+        where: { id: existing.id },
+        data: { status: 'CANCELLED', paymentStatus: nextPaymentStatus },
+        include: {
+          items: true,
+          statusHistory: { orderBy: { createdAt: 'asc' } },
+          returnRequests: { orderBy: { createdAt: 'desc' } },
+        },
+      });
+    });
+
+    await Promise.allSettled([
+      dispatchUserNotification({
+        prisma,
+        userId: existing.userId,
+        title: `Order ${existing.orderNumber} Cancelled`,
+        body:
+          nextPaymentStatus === 'REFUNDED'
+            ? 'Your order has been cancelled and refund initiated.'
+            : 'Your order has been cancelled as requested.',
+        type: 'ORDER_UPDATE',
+        linkUrl: '/account',
+        gateway: effectiveGateway,
+        sendSms: true,
+        sendEmail: true,
+      }),
+      notifyStudioAdmins({
+        prisma,
+        title: `Order Cancelled: ${existing.orderNumber}`,
+        body: `Customer cancelled before shipping. Reason: ${body.reason}`,
+        type: 'ORDER_CANCELLED',
+        linkUrl: '/admin',
+        gateway: effectiveGateway,
+      }),
+    ]);
+
+    return { order: serializeOrder(updated) };
+  });
+
+  app.post('/api/v1/orders/:orderNumber/return-request', async (request, reply) => {
+    const auth = await requireActiveSession(request, prisma, jwtSecret);
+    const { orderNumber } = z.object({ orderNumber: z.string().min(3) }).parse(request.params);
+    const body = z
+      .object({
+        type: z.enum(['RETURN', 'REPLACEMENT']).default('REPLACEMENT'),
+        reason: z.string().trim().min(3).max(200),
+        note: z.string().trim().max(1000).optional(),
+        photoUrl: z.string().max(450_000).optional(),
+      })
+      .parse(request.body);
+    const normalized = orderNumber.startsWith('#') ? orderNumber : `#${orderNumber}`;
+
+    const existing = await prisma.order.findFirst({
+      where: {
+        deletedAt: null,
+        OR: [{ id: orderNumber }, { orderNumber: normalized }, { orderNumber }],
+      },
+    });
+    if (!existing) throw new AppError('Order not found', 404, 'ORDER_NOT_FOUND');
+    if (existing.userId !== auth.userId) {
+      await recordTamperAttempt({
+        prisma,
+        userId: auth.userId,
+        ipAddress: request.ip,
+        endpoint: `/api/v1/orders/${orderNumber}/return-request`,
+        reason: 'IDOR attempt to submit return on another user order.',
+      });
+    }
+
+    const safePhoto =
+      body.photoUrl &&
+      /^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/i.test(body.photoUrl)
+        ? body.photoUrl
+        : null;
+
+    const reqRow = await prisma.orderReturnRequest.create({
+      data: {
+        orderId: existing.id,
+        orderNumber: existing.orderNumber,
+        userId: auth.userId,
+        type: body.type,
+        reason: body.reason,
+        note: body.note ?? null,
+        photoUrl: safePhoto,
+        status: 'REQUESTED',
+      },
+    });
+
+    await Promise.allSettled([
+      dispatchUserNotification({
+        prisma,
+        userId: auth.userId,
+        title: `${body.type === 'REPLACEMENT' ? 'Replacement' : 'Return'} Requested for ${existing.orderNumber}`,
+        body: 'Our studio quality team received your request and will respond within 24 hours.',
+        type: 'ORDER_UPDATE',
+        linkUrl: '/account',
+        gateway: effectiveGateway,
+        sendEmail: true,
+      }),
+      notifyStudioAdmins({
+        prisma,
+        title: `${body.type} Request: ${existing.orderNumber}`,
+        body: `Reason: ${body.reason}`,
+        type: 'RETURN_REQUEST',
+        linkUrl: '/admin',
+        gateway: effectiveGateway,
+      }),
+    ]);
+
+    return reply.status(201).send({ request: reqRow });
   });
 }

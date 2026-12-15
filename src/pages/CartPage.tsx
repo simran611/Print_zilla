@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Bookmark, ShoppingBag, Trash2 } from 'lucide-react';
+import { Bookmark, ShoppingBag, Tag, Trash2, X } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 import { CartItem } from '../components/cart/CartItem';
 import { PriceSummaryCard } from '../components/cart/PriceSummaryCard';
@@ -20,9 +20,15 @@ export const CartPage: React.FC = () => {
     saveItemForLater,
     moveSavedToCart,
     removeSavedItem,
+    appliedCoupon,
+    applyCouponCode,
+    clearCouponCode,
+    pushToast,
   } = useStore();
   const navigate = useNavigate();
   const [recommended, setRecommended] = useState<Product[]>([]);
+  const [couponInput, setCouponInput] = useState('');
+  const [applyingCoupon, setApplyingCoupon] = useState(false);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -66,9 +72,64 @@ export const CartPage: React.FC = () => {
             ))}
           </div>
 
-          <div className="lg:col-span-4">
+          <div className="lg:col-span-4 space-y-4">
+            <div className="bg-white border border-[#E6E2D8] rounded-xl p-4 space-y-2.5">
+              <p className="text-xs font-extrabold uppercase tracking-wider text-zinc-600 flex items-center gap-1.5">
+                <Tag className="w-3.5 h-3.5 text-[#9E7722]" />
+                Apply Promo Code
+              </p>
+              {appliedCoupon ? (
+                <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-[#FAF3DE] border border-[#DFC067] text-xs font-bold text-[#8E6919]">
+                  <span>
+                    {appliedCoupon.code} (−₹{appliedCoupon.discountInr})
+                  </span>
+                  <button
+                    type="button"
+                    onClick={clearCouponCode}
+                    className="p-0.5 hover:text-black cursor-pointer"
+                    aria-label="Remove coupon"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              ) : (
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={couponInput}
+                    onChange={(e) => setCouponInput(e.target.value.toUpperCase())}
+                    placeholder="Try WELCOME10 or PRINT100"
+                    className="flex-1 h-9 px-3 rounded-lg border border-[#E6E2D8] text-xs font-bold uppercase"
+                  />
+                  <button
+                    type="button"
+                    disabled={applyingCoupon || !couponInput.trim()}
+                    onClick={async () => {
+                      setApplyingCoupon(true);
+                      try {
+                        await applyCouponCode(couponInput);
+                        setCouponInput('');
+                      } catch (err) {
+                        pushToast({
+                          title: 'Coupon invalid',
+                          description: err instanceof Error ? err.message : 'Check code and try again',
+                          variant: 'error',
+                        });
+                      } finally {
+                        setApplyingCoupon(false);
+                      }
+                    }}
+                    className="px-3.5 h-9 rounded-lg bg-[#111111] text-[#EAD28B] text-xs font-bold cursor-pointer disabled:opacity-50"
+                  >
+                    {applyingCoupon ? '...' : 'Apply'}
+                  </button>
+                </div>
+              )}
+            </div>
+
             <PriceSummaryCard
               summary={cartSummary}
+              coupon={appliedCoupon}
               ctaLabel="PROCEED TO CHECKOUT"
               onCtaClick={() => navigate('/checkout')}
             />

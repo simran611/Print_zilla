@@ -4,12 +4,17 @@ import {
   CheckCircle2,
   Clock,
   CreditCard,
+  FileDown,
   Heart,
   LogOut,
   MapPin,
   Package,
+  RotateCcw,
+  ShoppingBag,
+  Sparkles,
   Truck,
   User,
+  XCircle,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { AuthPanel } from '../components/auth/AuthModal';
@@ -17,6 +22,7 @@ import { EmptyState } from '../components/common/EmptyState';
 import { ProductGrid } from '../components/product/ProductGrid';
 import { useStore } from '../context/StoreContext';
 import { formatINR } from '../utils/format';
+import { openPrintableInvoice } from '../utils/invoice';
 
 type AccountTab =
   | 'profile'
@@ -46,11 +52,20 @@ export const AccountPage: React.FC<{ defaultTab?: AccountTab }> = ({
     enablePushNotifications,
     markNotificationRead,
     markAllNotificationsRead,
+    cancelOrder,
+    requestOrderReturn,
+    reorderItems,
     pushToast,
   } = useStore();
 
   const [activeTab, setActiveTab] = useState<AccountTab>(defaultTab);
   const [trackingOrderId, setTrackingOrderId] = useState(orders[0]?.id ?? '');
+  const [returnOrderTarget, setReturnOrderTarget] = useState<string | null>(null);
+  const [returnType, setReturnType] = useState<'REPLACEMENT' | 'RETURN'>('REPLACEMENT');
+  const [returnReason, setReturnReason] = useState('Damaged during shipping');
+  const [returnNote, setReturnNote] = useState('');
+  const [returnPhoto, setReturnPhoto] = useState('');
+  const [orderActionBusy, setOrderActionBusy] = useState<string | null>(null);
 
   if (!isAuthenticated) {
     return (
@@ -143,9 +158,13 @@ export const AccountPage: React.FC<{ defaultTab?: AccountTab }> = ({
                   <p className="font-bold text-[#111111] mt-1">{user.phone || 'Not added yet'}</p>
                 </div>
                 <div className="p-4 rounded-xl bg-[#FAF9F6] border border-[#E6E2D8]">
-                  <p className="text-xs text-zinc-500">Membership</p>
+                  <p className="text-xs text-zinc-500">Membership &amp; Rewards</p>
                   <p className="font-bold text-[#9E7722] mt-1">
                     {user.tier} (Since {user.memberSince})
+                  </p>
+                  <p className="text-xs font-extrabold text-[#111111] mt-1 flex items-center gap-1">
+                    <Sparkles className="w-3.5 h-3.5 text-[#9E7722]" />
+                    {user.rewardPoints ?? 0} Atelier Reward Points
                   </p>
                 </div>
               </div>
@@ -244,10 +263,70 @@ export const AccountPage: React.FC<{ defaultTab?: AccountTab }> = ({
                           Placed on {order.createdAt} • Est. Delivery {order.estimatedDelivery}
                         </p>
                       </div>
-                      <div className="flex items-center gap-3">
+                      <div className="flex flex-wrap items-center gap-2">
                         <span className="px-3 py-1 rounded-full text-xs font-bold bg-[#FAF3DE] border border-[#DFC067] text-[#8E6919]">
                           Status: {order.status}
                         </span>
+                        <button
+                          type="button"
+                          onClick={() => openPrintableInvoice(order)}
+                          className="px-3 py-1.5 rounded-lg border border-[#E6E2D8] text-xs font-bold text-[#111111] hover:bg-[#FAF9F6] inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <FileDown className="w-3.5 h-3.5 text-[#9E7722]" />
+                          Invoice
+                        </button>
+                        <button
+                          type="button"
+                          disabled={orderActionBusy === `reorder-${order.id}`}
+                          onClick={async () => {
+                            setOrderActionBusy(`reorder-${order.id}`);
+                            try {
+                              await reorderItems(order);
+                            } finally {
+                              setOrderActionBusy(null);
+                            }
+                          }}
+                          className="px-3 py-1.5 rounded-lg border border-[#E6E2D8] text-xs font-bold text-[#111111] hover:bg-[#FAF9F6] inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                        >
+                          <ShoppingBag className="w-3.5 h-3.5 text-[#9E7722]" />
+                          Buy Again
+                        </button>
+                        {order.status === 'Order Placed' && (
+                          <button
+                            type="button"
+                            disabled={orderActionBusy === `cancel-${order.id}`}
+                            onClick={async () => {
+                              setOrderActionBusy(`cancel-${order.id}`);
+                              try {
+                                await cancelOrder(order.id);
+                              } catch (err) {
+                                pushToast({
+                                  title: 'Cancel failed',
+                                  description: err instanceof Error ? err.message : 'Try again',
+                                  variant: 'error',
+                                });
+                              } finally {
+                                setOrderActionBusy(null);
+                              }
+                            }}
+                            className="px-3 py-1.5 rounded-lg border border-red-200 text-xs font-bold text-red-600 hover:bg-red-50 inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                          >
+                            <XCircle className="w-3.5 h-3.5" />
+                            Cancel Order
+                          </button>
+                        )}
+                        {(order.status === 'Shipped' || order.status === 'Delivered') && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setReturnOrderTarget((prev) => (prev === order.id ? null : order.id))
+                            }
+                            className="px-3 py-1.5 rounded-lg border border-[#E6E2D8] text-xs font-bold text-zinc-700 hover:bg-[#FAF9F6] inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <RotateCcw className="w-3.5 h-3.5 text-[#9E7722]" />
+                            Return / Replace
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => {
@@ -260,6 +339,110 @@ export const AccountPage: React.FC<{ defaultTab?: AccountTab }> = ({
                         </button>
                       </div>
                     </div>
+
+                    {order.returnRequests && order.returnRequests.length > 0 && (
+                      <div className="bg-[#FAF9F6] border border-[#E6E2D8] rounded-xl p-3 text-xs space-y-1">
+                        {order.returnRequests.map((req) => (
+                          <p key={req.id} className="font-semibold text-zinc-700">
+                            {req.type} ({req.status}): {req.reason}
+                            {req.adminNote ? ` — Studio note: ${req.adminNote}` : ''}
+                          </p>
+                        ))}
+                      </div>
+                    )}
+
+                    {returnOrderTarget === order.id && (
+                      <form
+                        onSubmit={async (e) => {
+                          e.preventDefault();
+                          setOrderActionBusy(`return-${order.id}`);
+                          try {
+                            await requestOrderReturn(order.id, {
+                              type: returnType,
+                              reason: returnReason,
+                              note: returnNote.trim() || undefined,
+                              photoUrl: returnPhoto || undefined,
+                            });
+                            setReturnOrderTarget(null);
+                            setReturnNote('');
+                            setReturnPhoto('');
+                          } catch (err) {
+                            pushToast({
+                              title: 'Request failed',
+                              description: err instanceof Error ? err.message : 'Try again',
+                              variant: 'error',
+                            });
+                          } finally {
+                            setOrderActionBusy(null);
+                          }
+                        }}
+                        className="bg-[#FAF9F6] border border-[#DFC067] rounded-xl p-4 space-y-2.5 text-xs"
+                      >
+                        <p className="font-bold text-[#111111]">
+                          Request Replacement or Return for {order.id}
+                        </p>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          <select
+                            value={returnType}
+                            onChange={(e) => setReturnType(e.target.value as 'REPLACEMENT' | 'RETURN')}
+                            className="h-9 px-2.5 rounded-lg border border-[#E6E2D8] bg-white"
+                          >
+                            <option value="REPLACEMENT">Free Broken-Print Replacement</option>
+                            <option value="RETURN">7-Day Return &amp; Refund</option>
+                          </select>
+                          <select
+                            value={returnReason}
+                            onChange={(e) => setReturnReason(e.target.value)}
+                            className="h-9 px-2.5 rounded-lg border border-[#E6E2D8] bg-white"
+                          >
+                            <option>Damaged during shipping</option>
+                            <option>Wrong size or color received</option>
+                            <option>Print finish / structural defect</option>
+                            <option>Item missing in package</option>
+                          </select>
+                        </div>
+                        <textarea
+                          rows={2}
+                          value={returnNote}
+                          onChange={(e) => setReturnNote(e.target.value)}
+                          placeholder="Describe issue or share unboxing note..."
+                          className="w-full p-2.5 rounded-lg border border-[#E6E2D8] bg-white"
+                        />
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <label className="text-[11px] font-semibold text-[#9E7722] cursor-pointer">
+                            {returnPhoto ? 'Photo attached ✓' : 'Attach unboxing photo (optional)'}
+                            <input
+                              type="file"
+                              accept="image/png,image/jpeg,image/webp"
+                              className="hidden"
+                              onChange={(e) => {
+                                const file = e.target.files?.[0];
+                                if (!file) return;
+                                const r = new FileReader();
+                                r.onload = () => setReturnPhoto(String(r.result ?? ''));
+                                r.readAsDataURL(file);
+                              }}
+                            />
+                          </label>
+                          <div className="flex gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setReturnOrderTarget(null)}
+                              className="px-3 py-1.5 rounded-lg border border-[#E6E2D8] bg-white font-semibold cursor-pointer"
+                            >
+                              Close
+                            </button>
+                            <button
+                              type="submit"
+                              disabled={orderActionBusy === `return-${order.id}`}
+                              className="px-4 py-1.5 rounded-lg bg-[#111111] text-[#EAD28B] font-bold cursor-pointer disabled:opacity-50"
+                            >
+                              Submit Request
+                            </button>
+                          </div>
+                        </div>
+                      </form>
+                    )}
 
                     <div className="space-y-2.5">
                       {order.items.map((item) => (

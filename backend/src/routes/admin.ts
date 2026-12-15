@@ -8,10 +8,12 @@ import type { AppEnv } from '../config/env.js';
 import { createProviderByType } from '../integrations/makerworld/providerFactory.js';
 import { AppError } from '../middleware/errorHandler.js';
 import { runMakerWorldSync } from '../services/catalogSyncService.js';
+import { sendTransactionalEmail } from '../services/notificationGateway.js';
 import {
   buildNotificationGatewayFromEnv,
   dispatchUserNotification,
 } from '../services/notificationService.js';
+import { sendTransactionalSms } from '../services/smsService.js';
 import { isSafeExternalHttpUrl } from '../services/pipelineGuard.js';
 import { calculateWeightBasedPricePaise } from '../services/pricingEngine.js';
 import { requireAdminUser } from '../utils/auth.js';
@@ -852,6 +854,59 @@ export async function registerAdminRoutes(
     });
 
     invalidateAllCatalogCaches();
+
+    if (!existing.isAvailable && updated.isAvailable) {
+      void (async () => {
+        const subs = await prisma.stockAlertSubscription.findMany({
+          where: { productId: updated.id, notifiedAt: null },
+          take: 100,
+        });
+        if (subs.length === 0) return;
+
+        await prisma.stockAlertSubscription.updateMany({
+          where: { id: { in: subs.map((s) => s.id) } },
+          data: { notifiedAt: new Date() },
+        });
+
+        await Promise.allSettled(
+          subs.map((s) =>
+            s.userId
+              ? dispatchUserNotification({
+                  prisma,
+                  userId: s.userId,
+                  title: `Back in Stock: ${updated.name}`,
+                  body: `Good news! "${updated.name}" is now available to order on Print Zilla.`,
+                  type: 'STOCK_ALERT',
+                  linkUrl: `/product/${updated.slug}`,
+                  gateway,
+                  sendSms: true,
+                  sendEmail: true,
+                })
+              : Promise.all([
+                  s.email
+                    ? sendTransactionalEmail({
+                        to: s.email,
+                        subject: `Back in Stock: ${updated.name}`,
+                        title: `${updated.name} is Back in Stock`,
+                        body: `You asked to be notified when "${updated.name}" returned. Order now before studio print slots fill up.`,
+                        ctaLabel: 'View Product',
+                        ctaUrl: `${gateway.storefrontBaseUrl ?? 'https://print-zilla.vercel.app'}/product/${updated.slug}`,
+                        config: gateway.email,
+                      })
+                    : Promise.resolve(),
+                  s.phone
+                    ? sendTransactionalSms({
+                        phone: s.phone,
+                        message: `Print Zilla Alert: "${updated.name}" is back in stock! Order now.`,
+                        sms: gateway.sms,
+                      })
+                    : Promise.resolve(),
+                ])
+          )
+        );
+      })().catch(() => {});
+    }
+
     return {
       updated: true,
       product: {

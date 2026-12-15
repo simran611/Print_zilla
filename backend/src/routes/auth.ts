@@ -90,6 +90,7 @@ function sanitizeUser(u: {
   phoneVerified: boolean;
   role: 'CUSTOMER' | 'ADMIN' | 'SUPER_ADMIN';
   tier: string;
+  rewardPoints?: number;
   createdAt: Date;
 }) {
   return {
@@ -100,6 +101,7 @@ function sanitizeUser(u: {
     phoneVerified: u.phoneVerified,
     role: u.role,
     tier: u.tier,
+    rewardPoints: u.rewardPoints ?? 0,
     createdAt: u.createdAt.toISOString(),
   };
 }
@@ -142,9 +144,96 @@ export async function registerAuthRoutes(
     smsProvider?: string;
     smsConfig?: SmsConfig;
     vapid?: VapidConfig;
+    googleClientId?: string;
   }
 ) {
-  const { jwtSecret, smsProvider = 'console', smsConfig } = options;
+  const { jwtSecret, smsProvider = 'console', smsConfig, googleClientId } = options;
+
+  app.get('/api/v1/auth/google/config', async () => {
+    const cid = googleClientId?.trim() || '';
+    return { enabled: Boolean(cid), clientId: cid || null };
+  });
+
+  app.post('/api/v1/auth/google', async (request, reply) => {
+    const cid = googleClientId?.trim();
+    if (!cid) {
+      throw new AppError(
+        'Google Sign-In is not configured on this server yet.',
+        503,
+        'GOOGLE_AUTH_NOT_CONFIGURED'
+      );
+    }
+
+    const body = z
+      .object({
+        idToken: z.string().min(20),
+        deviceId: z.string().trim().max(128).optional(),
+        deviceName: z.string().trim().max(160).optional(),
+      })
+      .parse(request.body);
+
+    const verifyRes = await fetch(
+      `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(body.idToken)}`
+    );
+    if (!verifyRes.ok) {
+      throw new AppError('Invalid Google sign-in token.', 401, 'INVALID_GOOGLE_TOKEN');
+    }
+    const tokenInfo = (await verifyRes.json()) as {
+      aud?: string;
+      email?: string;
+      name?: string;
+    };
+
+    if (tokenInfo.aud !== cid || !tokenInfo.email) {
+      throw new AppError('Google token audience or email mismatch.', 401, 'INVALID_GOOGLE_TOKEN');
+    }
+
+    const email = tokenInfo.email.toLowerCase();
+    let user = await prisma.user.findUnique({
+      where: { email },
+      include: {
+        addresses: {
+          where: { deletedAt: null },
+          orderBy: [{ isDefault: 'desc' }, { createdAt: 'desc' }],
+        },
+      },
+    });
+
+    if (!user) {
+      user = await prisma.user.create({
+        data: {
+          email,
+          fullName: tokenInfo.name?.trim() || email.split('@')[0],
+          passwordHash: hashPassword(crypto.randomBytes(24).toString('hex')),
+          phoneVerified: false,
+          tier: 'Standard',
+        },
+        include: {
+          addresses: {
+            where: { deletedAt: null },
+            orderBy: [{ isDefault: 'desc' }, { createdAt: 'desc' }],
+          },
+        },
+      });
+    } else {
+      assertLoginAllowed(user);
+    }
+
+    const session = await issueDeviceSession({
+      prisma,
+      user,
+      jwtSecret,
+      deviceId: body.deviceId,
+      deviceName: body.deviceName,
+    });
+
+    return reply.status(200).send({
+      token: session.token,
+      sessionExpiresAt: session.expiresAt.toISOString(),
+      user: sanitizeUser(user),
+      addresses: user.addresses,
+    });
+  });
 
   app.post('/api/v1/auth/otp/request', async (request) => {
     const body = otpRequestSchema.parse(request.body);

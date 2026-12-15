@@ -23,6 +23,8 @@ export interface CartSummary {
   subtotalOriginal: number;
   subtotalDiscounted: number;
   totalDiscount: number;
+  bulkDiscountPercent?: number;
+  bulkDiscountInr?: number;
   deliveryFee: number;
   freeDeliveryThreshold: number;
   grandTotal: number;

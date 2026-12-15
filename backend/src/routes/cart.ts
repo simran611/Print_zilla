@@ -2,6 +2,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { PrismaClient } from '@prisma/client';
 import { z } from 'zod';
 import { AppError } from '../middleware/errorHandler.js';
+import { calculateBulkDiscount } from '../services/commerceFeatures.js';
 import { calculateWeightBasedPricePaise } from '../services/pricingEngine.js';
 import { rejectTamperedPayloadFields } from '../services/securityGuard.js';
 import { extractBearerToken, requireActiveSession } from '../utils/auth.js';
@@ -88,6 +89,8 @@ async function buildCartResponse(prisma: PrismaClient, cartId: string | null) {
         subtotalMrpInr: 0,
         subtotalInr: 0,
         discountInr: 0,
+        bulkDiscountPercent: 0,
+        bulkDiscountInr: 0,
         deliveryFeeInr: 0,
         totalInr: 0,
         freeDeliveryRemainingInr: Math.round(FREE_DELIVERY_THRESHOLD_PAISE / 100),
@@ -164,11 +167,13 @@ async function buildCartResponse(prisma: PrismaClient, cartId: string | null) {
     }
   }
 
+  const { bulkDiscountPercent, bulkDiscountPaise } = calculateBulkDiscount(subtotalPaise, itemCount);
+  const netSubtotalPaise = Math.max(0, subtotalPaise - bulkDiscountPaise);
   const deliveryFeePaise =
-    itemCount === 0 || subtotalPaise >= FREE_DELIVERY_THRESHOLD_PAISE
+    itemCount === 0 || netSubtotalPaise >= FREE_DELIVERY_THRESHOLD_PAISE
       ? 0
       : STANDARD_DELIVERY_FEE_PAISE;
-  const totalPaise = subtotalPaise + deliveryFeePaise;
+  const totalPaise = netSubtotalPaise + deliveryFeePaise;
 
   return {
     items: activeItems,
@@ -177,11 +182,13 @@ async function buildCartResponse(prisma: PrismaClient, cartId: string | null) {
       itemCount,
       subtotalMrpInr: Math.round(subtotalMrpPaise / 100),
       subtotalInr: Math.round(subtotalPaise / 100),
-      discountInr: Math.round(Math.max(0, subtotalMrpPaise - subtotalPaise) / 100),
+      discountInr: Math.round(Math.max(0, subtotalMrpPaise - netSubtotalPaise) / 100),
+      bulkDiscountPercent,
+      bulkDiscountInr: Math.round(bulkDiscountPaise / 100),
       deliveryFeeInr: Math.round(deliveryFeePaise / 100),
       totalInr: Math.round(totalPaise / 100),
       freeDeliveryRemainingInr: Math.round(
-        Math.max(0, FREE_DELIVERY_THRESHOLD_PAISE - subtotalPaise) / 100
+        Math.max(0, FREE_DELIVERY_THRESHOLD_PAISE - netSubtotalPaise) / 100
       ),
     },
   };

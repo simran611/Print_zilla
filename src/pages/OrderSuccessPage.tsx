@@ -1,9 +1,10 @@
 import React from 'react';
-import { Check, MapPin, Package, Truck } from 'lucide-react';
+import { Check, FileDown, MapPin, Package, Truck } from 'lucide-react';
 import { Link, useLocation } from 'react-router-dom';
 import { useStore } from '../context/StoreContext';
 import type { Order } from '../types';
 import { formatINR } from '../utils/format';
+import { openPrintableInvoice } from '../utils/invoice';
 
 export const OrderSuccessPage: React.FC = () => {
   const location = useLocation();
@@ -107,6 +108,14 @@ export const OrderSuccessPage: React.FC = () => {
           >
             TRACK ORDER
           </Link>
+          <button
+            type="button"
+            onClick={() => openPrintableInvoice(order)}
+            className="h-12 px-5 rounded-xl border border-[#111111] bg-white text-[#111111] font-bold text-sm inline-flex items-center justify-center gap-2 hover:bg-[#FAF9F6] cursor-pointer"
+          >
+            <FileDown className="w-4 h-4" />
+            DOWNLOAD INVOICE
+          </button>
           <Link
             to="/shop"
             className="flex-1 h-12 rounded-xl gold-outline-btn font-bold text-sm tracking-wide inline-flex items-center justify-center"

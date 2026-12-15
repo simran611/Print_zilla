@@ -1,13 +1,75 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Lock, MapPin, Phone, ShieldAlert, Smartphone, User, X } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
+import { apiGet } from '../../services/apiClient';
 
 export const AuthPanel: React.FC<{
   onSuccess?: () => void;
   promptReason?: string | null;
 }> = ({ onSuccess, promptReason }) => {
-  const { requestPhoneOtp, verifyPhoneOtp, loginWithPassword, registerWithPassword, pushToast } =
-    useStore();
+  const {
+    requestPhoneOtp,
+    verifyPhoneOtp,
+    loginWithPassword,
+    loginWithGoogle,
+    registerWithPassword,
+    pushToast,
+  } = useStore();
+  const [googleClientId, setGoogleClientId] = useState<string | null>(null);
+  const googleBtnRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    apiGet<{ enabled: boolean; clientId: string | null }>('/api/v1/auth/google/config')
+      .then((res) => {
+        if (res.enabled && res.clientId) setGoogleClientId(res.clientId);
+      })
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (!googleClientId || !googleBtnRef.current) return;
+    const renderGoogleButton = () => {
+      const g = (window as unknown as {
+        google?: {
+          accounts?: {
+            id?: {
+              initialize: (opts: Record<string, unknown>) => void;
+              renderButton: (el: HTMLElement, opts: Record<string, unknown>) => void;
+            };
+          };
+        };
+      }).google;
+      if (!g?.accounts?.id || !googleBtnRef.current) return;
+      g.accounts.id.initialize({
+        client_id: googleClientId,
+        callback: (resp: { credential?: string }) => {
+          if (resp.credential) {
+            void loginWithGoogle(resp.credential).then(() => onSuccess?.());
+          }
+        },
+      });
+      g.accounts.id.renderButton(googleBtnRef.current, {
+        theme: 'outline',
+        size: 'large',
+        width: 340,
+      });
+    };
+
+    if ((window as unknown as { google?: unknown }).google) {
+      renderGoogleButton();
+      return;
+    }
+    const existing = document.querySelector('script[src="https://accounts.google.com/gsi/client"]');
+    if (!existing) {
+      const script = document.createElement('script');
+      script.src = 'https://accounts.google.com/gsi/client';
+      script.async = true;
+      script.onload = renderGoogleButton;
+      document.body.appendChild(script);
+    } else {
+      existing.addEventListener('load', renderGoogleButton, { once: true });
+    }
+  }, [googleClientId, loginWithGoogle, onSuccess]);
 
   const [mode, setMode] = useState<'otp' | 'password'>('otp');
   const [authAction, setAuthAction] = useState<'login' | 'register'>('login');
@@ -491,6 +553,15 @@ export const AuthPanel: React.FC<{
             {busy ? 'PLEASE WAIT...' : authAction === 'login' ? 'LOGIN' : 'CREATE ACCOUNT'}
           </button>
         </form>
+      )}
+
+      {googleClientId && (
+        <div className="pt-2 space-y-2 border-t border-[#E6E2D8]">
+          <p className="text-[11px] text-center font-semibold text-zinc-400">
+            OR CONTINUE INSTANTLY
+          </p>
+          <div ref={googleBtnRef} className="flex justify-center" />
+        </div>
       )}
     </div>
   );

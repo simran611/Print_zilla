@@ -33,6 +33,7 @@ import {
 import { Link } from 'react-router-dom';
 import { ChatsAnalyticsPanel } from '../components/admin/ChatsAnalyticsPanel';
 import { FeedbackLeadsPanel } from '../components/admin/FeedbackLeadsPanel';
+import { MarketplaceOpsPanel } from '../components/admin/MarketplaceOpsPanel';
 import { PartnersPanel } from '../components/admin/PartnersPanel';
 import { SettingsPanel } from '../components/admin/SettingsPanel';
 import { SystemHealthPanel } from '../components/admin/SystemHealthPanel';
@@ -62,6 +63,7 @@ type AdminTab =
   | 'products'
   | 'customers'
   | 'sync'
+  | 'ops'
   | 'analytics'
   | 'feedback'
   | 'partners'
@@ -640,6 +642,7 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
     { id: 'products', label: 'Products', icon: <Package className="w-4 h-4" /> },
     { id: 'customers', label: 'Customers', icon: <Users className="w-4 h-4" /> },
     { id: 'sync', label: 'Sync Sources', icon: <Globe className="w-4 h-4" /> },
+    { id: 'ops', label: 'Offers, Q&A & Returns', icon: <RotateCcw className="w-4 h-4" /> },
     { id: 'analytics', label: 'Chats & Analytics', icon: <BarChart3 className="w-4 h-4" /> },
     { id: 'feedback', label: 'Feedback & Leads', icon: <Inbox className="w-4 h-4" /> },
     { id: 'partners', label: 'Partner Links & Earnings', icon: <Link2 className="w-4 h-4" /> },
@@ -2488,6 +2491,9 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
               </div>
             </div>
           )}
+
+          {/* OFFERS, Q&A & RETURNS TAB */}
+          {tab === 'ops' && <MarketplaceOpsPanel onToast={pushToast} />}
 
           {/* CHATS & ANALYTICS TAB */}
           {tab === 'analytics' && <ChatsAnalyticsPanel onToast={pushToast} />}

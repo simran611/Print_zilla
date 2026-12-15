@@ -29,19 +29,35 @@ export interface OrderTimelineStep {
   current?: boolean;
 }
 
+export interface OrderReturnRequestItem {
+  id: string;
+  type: 'CANCEL' | 'RETURN' | 'REPLACEMENT';
+  reason: string;
+  status: 'REQUESTED' | 'APPROVED' | 'REJECTED' | 'COMPLETED';
+  adminNote?: string | null;
+  createdAt: string;
+}
+
 export interface Order {
   id: string; // e.g., #PZ102938
   createdAt: string;
   estimatedDelivery: string;
-  status: OrderStatus;
+  status: OrderStatus | 'Cancelled';
+  paymentStatus?: string;
   items: CartItem[];
   address: Address;
   paymentMethod: PaymentMethodType;
   subtotalOriginal: number;
   discount: number;
+  couponCode?: string | null;
+  couponDiscountInr?: number;
   deliveryFee: number;
   totalAmount: number;
+  isGift?: boolean;
+  giftMessage?: string | null;
+  gstin?: string | null;
   timeline: OrderTimelineStep[];
+  returnRequests?: OrderReturnRequestItem[];
 }
 
 export interface UserProfile {
@@ -50,6 +66,7 @@ export interface UserProfile {
   phone: string;
   memberSince: string;
   tier: 'Gold Atelier Member' | 'Standard';
+  rewardPoints?: number;
 }
 
 export interface SavedPaymentMethod {

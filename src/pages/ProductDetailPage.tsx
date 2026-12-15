@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { ChevronRight, ShieldCheck, Star } from 'lucide-react';
+import { ChevronRight, ImagePlus, MessageSquare, ShieldCheck, Star, ThumbsUp, X } from 'lucide-react';
 import { Link, useParams } from 'react-router-dom';
 import { EmptyState, ErrorState } from '../components/common/EmptyState';
 import { ProductDetailSkeleton } from '../components/common/Skeletons';
@@ -16,7 +16,7 @@ import { productService, type ProductDetailResponse } from '../services/productS
 export const ProductDetailPage: React.FC = () => {
   const { slug } = useParams<{ slug: string }>();
   const { recordProductView, isAuthenticated, openAuthModal, pushToast } = useStore();
-  const [activeTab, setActiveTab] = useState<'description' | 'specs' | 'delivery' | 'reviews'>(
+  const [activeTab, setActiveTab] = useState<'description' | 'specs' | 'delivery' | 'reviews' | 'qa'>(
     'description'
   );
   const initialDetail = slug ? productService.getCachedProductDetail(slug) ?? null : null;
@@ -27,7 +27,11 @@ export const ProductDetailPage: React.FC = () => {
   const [reviewRating, setReviewRating] = useState(5);
   const [reviewTitle, setReviewTitle] = useState('');
   const [reviewComment, setReviewComment] = useState('');
+  const [reviewPhotos, setReviewPhotos] = useState<string[]>([]);
   const [submittingReview, setSubmittingReview] = useState(false);
+  const [questionText, setQuestionText] = useState('');
+  const [askerName, setAskerName] = useState('');
+  const [submittingQuestion, setSubmittingQuestion] = useState(false);
 
   const loadProduct = useCallback(
     async (signal?: AbortSignal) => {
@@ -157,12 +161,13 @@ export const ProductDetailPage: React.FC = () => {
             { id: 'specs', label: 'Specifications' },
             { id: 'delivery', label: 'Delivery & Care' },
             { id: 'reviews', label: `Reviews (${product.reviews.length || product.reviewCount})` },
+            { id: 'qa', label: `Q&A (${product.questions?.length ?? 0})` },
           ].map((tab) => (
             <button
               key={tab.id}
               type="button"
               onClick={() =>
-                setActiveTab(tab.id as 'description' | 'specs' | 'delivery' | 'reviews')
+                setActiveTab(tab.id as 'description' | 'specs' | 'delivery' | 'reviews' | 'qa')
               }
               className={`px-4 py-2 rounded-lg text-xs sm:text-sm font-bold transition cursor-pointer ${
                 activeTab === tab.id
@@ -289,6 +294,7 @@ export const ProductDetailPage: React.FC = () => {
                       title: reviewTitle.trim(),
                       comment: reviewComment.trim(),
                       variantLabel: detail.product.sizes[0],
+                      photoUrls: reviewPhotos,
                     });
                     setDetail((prev) =>
                       prev
@@ -308,6 +314,7 @@ export const ProductDetailPage: React.FC = () => {
                     );
                     setReviewTitle('');
                     setReviewComment('');
+                    setReviewPhotos([]);
                     pushToast({
                       title: 'Review published',
                       description: `Product rating updated to ${res.rating}★`,
@@ -367,6 +374,45 @@ export const ProductDetailPage: React.FC = () => {
                   placeholder="Share print quality, finish, sizing, or delivery feedback..."
                   className="w-full p-3 rounded-lg border border-[#E6E2D8] text-sm"
                 />
+                <div className="flex flex-wrap items-center gap-3">
+                  <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#E6E2D8] bg-[#FAF9F6] text-xs font-semibold text-zinc-700 hover:border-[#C69A3B] cursor-pointer">
+                    <ImagePlus className="w-4 h-4 text-[#9E7722]" />
+                    Add Print Photos (max 3)
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      multiple
+                      className="hidden"
+                      onChange={async (e) => {
+                        const files = Array.from(e.target.files ?? []).slice(0, 3 - reviewPhotos.length);
+                        const loaded = await Promise.all(
+                          files.map(
+                            (file) =>
+                              new Promise<string>((resolve) => {
+                                const reader = new FileReader();
+                                reader.onload = () => resolve(String(reader.result ?? ''));
+                                reader.readAsDataURL(file);
+                              })
+                          )
+                        );
+                        setReviewPhotos((prev) => [...prev, ...loaded.filter(Boolean)].slice(0, 3));
+                        e.target.value = '';
+                      }}
+                    />
+                  </label>
+                  {reviewPhotos.map((src, idx) => (
+                    <div key={idx} className="relative w-12 h-12 rounded-lg overflow-hidden border border-[#E6E2D8]">
+                      <img src={src} alt="Review upload" className="w-full h-full object-cover" />
+                      <button
+                        type="button"
+                        onClick={() => setReviewPhotos((prev) => prev.filter((_, i) => i !== idx))}
+                        className="absolute top-0 right-0 bg-black/70 text-white p-0.5 cursor-pointer"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
                 <button
                   type="submit"
                   disabled={submittingReview}
@@ -391,6 +437,139 @@ export const ProductDetailPage: React.FC = () => {
                 <p className="text-xs text-zinc-500 mt-1">
                   Product rating is calculated directly from customer reviews. Be the first to review!
                 </p>
+              </div>
+            )}
+          </div>
+        )}
+
+        {activeTab === 'qa' && (
+          <div className="space-y-6 max-w-4xl">
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (!detail || !questionText.trim()) return;
+                setSubmittingQuestion(true);
+                try {
+                  const res = await productService.askQuestion(detail.product.slug, {
+                    question: questionText.trim(),
+                    askerName: askerName.trim() || undefined,
+                  });
+                  setDetail((prev) =>
+                    prev
+                      ? {
+                          ...prev,
+                          product: {
+                            ...prev.product,
+                            questions: [res.question, ...(prev.product.questions ?? [])],
+                          },
+                        }
+                      : prev
+                  );
+                  setQuestionText('');
+                  pushToast({
+                    title: 'Question submitted',
+                    description: 'Our 3D printing team will answer shortly.',
+                    variant: 'gold',
+                  });
+                } catch (err) {
+                  pushToast({
+                    title: 'Could not submit question',
+                    description: err instanceof Error ? err.message : 'Please try again',
+                    variant: 'error',
+                  });
+                } finally {
+                  setSubmittingQuestion(false);
+                }
+              }}
+              className="bg-white border border-[#E6E2D8] rounded-xl p-5 space-y-3"
+            >
+              <h3 className="text-sm font-bold text-[#111111] flex items-center gap-2">
+                <MessageSquare className="w-4 h-4 text-[#9E7722]" />
+                Have a question about sizing, finish, or durability?
+              </h3>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                {!isAuthenticated && (
+                  <input
+                    type="text"
+                    value={askerName}
+                    onChange={(e) => setAskerName(e.target.value)}
+                    placeholder="Your name"
+                    className="h-10 px-3 rounded-lg border border-[#E6E2D8] text-sm"
+                  />
+                )}
+                <input
+                  type="text"
+                  required
+                  minLength={5}
+                  maxLength={600}
+                  value={questionText}
+                  onChange={(e) => setQuestionText(e.target.value)}
+                  placeholder="Ask e.g. Is this waterproof or safe outdoors?"
+                  className={`${isAuthenticated ? 'sm:col-span-3' : 'sm:col-span-2'} h-10 px-3 rounded-lg border border-[#E6E2D8] text-sm`}
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={submittingQuestion}
+                className="px-4 py-2 rounded-lg bg-[#111111] text-[#EAD28B] text-xs font-bold cursor-pointer disabled:opacity-50"
+              >
+                {submittingQuestion ? 'Posting...' : 'Ask Studio'}
+              </button>
+            </form>
+
+            {product.questions && product.questions.length > 0 ? (
+              <div className="space-y-3">
+                {product.questions.map((q) => (
+                  <div
+                    key={q.id}
+                    className="bg-white border border-[#E6E2D8] rounded-xl p-4 space-y-2"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <p className="text-sm font-bold text-[#111111]">Q: {q.question}</p>
+                        <p className="text-[11px] text-zinc-500">Asked by {q.askerName}</p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void productService.markQuestionHelpful(q.id).then((r) => {
+                            setDetail((prev) =>
+                              prev
+                                ? {
+                                    ...prev,
+                                    product: {
+                                      ...prev.product,
+                                      questions: prev.product.questions?.map((item) =>
+                                        item.id === q.id ? { ...item, helpfulCount: r.helpfulCount } : item
+                                      ),
+                                    },
+                                  }
+                                : prev
+                            );
+                          });
+                        }}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded border border-[#E6E2D8] text-[11px] text-zinc-600 hover:border-[#C69A3B] cursor-pointer"
+                      >
+                        <ThumbsUp className="w-3 h-3" />
+                        {q.helpfulCount}
+                      </button>
+                    </div>
+                    {q.answer ? (
+                      <div className="bg-[#FAF9F6] border border-[#EFECE4] rounded-lg p-3 text-xs text-zinc-800">
+                        <span className="font-bold text-[#9E7722]">{q.answeredBy || 'Print Zilla Studio'}:</span>{' '}
+                        {q.answer}
+                      </div>
+                    ) : (
+                      <p className="text-xs italic text-zinc-400">
+                        Awaiting studio engineering reply...
+                      </p>
+                    )}
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="bg-white border border-[#E6E2D8] rounded-xl p-6 text-center text-xs text-zinc-500">
+                No questions asked yet. Ask the studio above!
               </div>
             )}
           </div>
