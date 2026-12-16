@@ -1,6 +1,13 @@
 import type { FastifyInstance } from 'fastify';
 import type { PrismaClient } from '@prisma/client';
 import { z } from 'zod';
+import { isFirestoreConfigured } from '../db/firestore.js';
+import {
+  appendFirestoreChatMessage,
+  createFirestoreChatThread,
+  getFirestoreChatById,
+  listSupportChatsForCaller,
+} from '../services/firestoreStore.js';
 import { getOptionalAuthUser } from '../utils/auth.js';
 import { getOrCreateStoreSettings, serializeStoreSettings } from './adminModules.js';
 
@@ -66,7 +73,7 @@ export async function registerStoreEngagementRoutes(
     });
   });
 
-  // Storefront customer live support chats (scoped cleanly to caller guestToken / userId)
+  // Storefront customer live support chats (Cloud Firestore when configured, Prisma fallback)
   app.get('/api/v1/support/chats', async (request) => {
     const auth = getOptionalAuthUser(request, jwtSecret);
     const guestTokenHeader = request.headers['x-guest-token'];
@@ -77,6 +84,28 @@ export async function registerStoreEngagementRoutes(
 
     if (!auth && !guestToken) {
       return { items: [] };
+    }
+
+    if (isFirestoreConfigured()) {
+      const threads = await listSupportChatsForCaller({
+        userId: auth?.userId ?? null,
+        guestToken,
+      });
+      return {
+        items: threads.map((t) => ({
+          id: t.id,
+          subject: t.subject,
+          status: t.status,
+          lastMessageAt: t.lastMessageAt,
+          messages: t.messages.map((m) => ({
+            id: m.id,
+            senderType: m.senderType,
+            senderName: m.senderName,
+            body: m.body,
+            createdAt: m.createdAt,
+          })),
+        })),
+      };
     }
 
     const threads = await prisma.chatThread.findMany({
@@ -126,6 +155,39 @@ export async function registerStoreEngagementRoutes(
         message: z.string().trim().min(1).max(2000),
       })
       .parse(request.body);
+
+    if (isFirestoreConfigured()) {
+      const thread = await createFirestoreChatThread({
+        guestToken,
+        userId: auth?.userId ?? null,
+        customerName: body.customerName,
+        customerPhone: body.customerPhone || null,
+        customerEmail: body.customerEmail || null,
+        subject: body.subject,
+        channel: 'WEB_CHAT',
+        status: 'OPEN',
+        unreadAdminCount: 1,
+        initialSenderType: 'CUSTOMER',
+        initialSenderName: body.customerName,
+        initialBody: body.message,
+      });
+
+      return reply.status(201).send({
+        thread: {
+          id: thread.id,
+          subject: thread.subject,
+          status: thread.status,
+          lastMessageAt: thread.lastMessageAt,
+          messages: thread.messages.map((m) => ({
+            id: m.id,
+            senderType: m.senderType,
+            senderName: m.senderName,
+            body: m.body,
+            createdAt: m.createdAt,
+          })),
+        },
+      });
+    }
 
     const now = new Date();
     const thread = await prisma.chatThread.create({
@@ -178,13 +240,55 @@ export async function registerStoreEngagementRoutes(
         ? guestTokenHeader.trim().slice(0, 128)
         : null;
 
-    const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
+    const { id } = z.object({ id: z.string().min(1) }).parse(request.params);
     const body = z
       .object({
         customerName: z.string().trim().min(1).max(160).default('Customer'),
         body: z.string().trim().min(1).max(2000),
       })
       .parse(request.body);
+
+    if (isFirestoreConfigured()) {
+      const existingFs = await getFirestoreChatById(id);
+      if (!existingFs) {
+        return reply.status(404).send({
+          error: { code: 'CHAT_NOT_FOUND', message: 'Chat thread not found' },
+        });
+      }
+
+      const ownsByUser = auth && existingFs.userId && existingFs.userId === auth.userId;
+      const ownsByGuest =
+        guestToken && existingFs.guestToken && existingFs.guestToken === guestToken;
+      if (!ownsByUser && !ownsByGuest) {
+        return reply.status(403).send({
+          error: { code: 'FORBIDDEN', message: 'Not authorized to post to this chat thread' },
+        });
+      }
+
+      const appended = await appendFirestoreChatMessage({
+        threadId: id,
+        senderType: 'CUSTOMER',
+        senderName: body.customerName,
+        body: body.body,
+        nextStatus: 'OPEN',
+        incrementUnreadAdmin: true,
+      });
+      if (!appended) {
+        return reply.status(404).send({
+          error: { code: 'CHAT_NOT_FOUND', message: 'Chat thread not found' },
+        });
+      }
+
+      return reply.status(201).send({
+        message: {
+          id: appended.message.id,
+          senderType: appended.message.senderType,
+          senderName: appended.message.senderName,
+          body: appended.message.body,
+          createdAt: appended.message.createdAt,
+        },
+      });
+    }
 
     const existing = await prisma.chatThread.findUnique({ where: { id } });
     if (!existing) {

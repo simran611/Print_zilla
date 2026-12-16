@@ -38,6 +38,8 @@ export interface FirestoreProductReview {
   title: string;
   comment: string;
   variantLabel: string | null;
+  photoUrls?: string[];
+  helpfulCount?: number;
   isVerifiedPurchase: boolean;
   deletedAt: string | null;
   createdAt: string;
@@ -252,7 +254,11 @@ export async function listFirestoreProductReviews(
   return snap.docs
     .map((d) => ({ ...(d.data() as FirestoreProductReview), id: d.id }))
     .filter((r) => !r.deletedAt)
-    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    .sort((a, b) => {
+      const helpDiff = (b.helpfulCount ?? 0) - (a.helpfulCount ?? 0);
+      if (helpDiff !== 0) return helpDiff;
+      return b.createdAt.localeCompare(a.createdAt);
+    })
     .slice(0, limit);
 }
 
@@ -272,6 +278,8 @@ export async function upsertFirestoreProductReview(params: {
   title: string;
   comment: string;
   variantLabel: string | null;
+  photoUrls?: string[];
+  helpfulCount?: number;
   isVerifiedPurchase: boolean;
   existingId?: string;
   createdAt?: string;
@@ -298,6 +306,8 @@ export async function upsertFirestoreProductReview(params: {
     title: params.title,
     comment: params.comment,
     variantLabel: params.variantLabel,
+    photoUrls: params.photoUrls ?? existing?.photoUrls ?? [],
+    helpfulCount: params.helpfulCount ?? existing?.helpfulCount ?? 0,
     isVerifiedPurchase: params.isVerifiedPurchase,
     deletedAt: null,
     createdAt: existing?.createdAt ?? params.createdAt ?? now,
@@ -354,4 +364,36 @@ export async function softDeleteFirestoreProductReview(
       : 0;
 
   return { ratingAvg, reviewCount };
+}
+
+export async function incrementFirestoreProductReviewHelpful(
+  reviewId: string
+): Promise<{ id: string; helpfulCount: number } | null> {
+  const db = getFirestoreClient();
+  const col = db.collection(REVIEWS_COLLECTION);
+
+  let targetRef: FirebaseFirestore.DocumentReference | null = null;
+  const direct = await col.doc(reviewId).get();
+  if (direct.exists) {
+    targetRef = direct.ref;
+  } else {
+    const byId = await col.where('id', '==', reviewId).limit(1).get();
+    if (!byId.empty) {
+      targetRef = byId.docs[0].ref;
+    }
+  }
+  if (!targetRef) return null;
+
+  return db.runTransaction(async (tx) => {
+    const snap = await tx.get(targetRef);
+    if (!snap.exists) return null;
+    const data = snap.data() as FirestoreProductReview;
+    if (data.deletedAt) return null;
+    const nextHelpful = (data.helpfulCount ?? 0) + 1;
+    tx.update(targetRef, {
+      helpfulCount: nextHelpful,
+      updatedAt: new Date().toISOString(),
+    });
+    return { id: data.id ?? snap.id, helpfulCount: nextHelpful };
+  });
 }

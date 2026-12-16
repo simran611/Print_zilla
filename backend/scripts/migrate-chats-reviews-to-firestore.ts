@@ -1,6 +1,7 @@
 import 'dotenv/config';
 import { PrismaClient } from '@prisma/client';
 import {
+  appendFirestoreChatMessage,
   createFirestoreChatThread,
   getFirestoreChatById,
   upsertFirestoreProductReview,
@@ -34,6 +35,14 @@ async function main() {
           initialBody: first.body,
           createdAt: t.createdAt.toISOString(),
         });
+        for (const extra of t.messages.slice(1)) {
+          await appendFirestoreChatMessage({
+            threadId: t.id,
+            senderType: extra.senderType,
+            senderName: extra.senderName,
+            body: extra.body,
+          });
+        }
         migratedChats++;
       }
     }
@@ -55,6 +64,8 @@ async function main() {
         title: r.title,
         comment: r.comment,
         variantLabel: r.variantLabel,
+        photoUrls: r.photoUrls,
+        helpfulCount: r.helpfulCount,
         isVerifiedPurchase: r.isVerifiedPurchase,
         existingId: r.id,
         createdAt: r.createdAt.toISOString(),

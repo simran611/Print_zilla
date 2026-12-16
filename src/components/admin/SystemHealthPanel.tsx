@@ -524,7 +524,7 @@ export const SystemHealthPanel: React.FC<Props> = ({ onToast }) => {
           )}
 
           {/* Core Services Grid */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <div className="bg-white rounded-xl border border-[#E6E2D8] p-4 space-y-2 shadow-2xs">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-bold text-zinc-800 flex items-center gap-2">
@@ -604,6 +604,42 @@ export const SystemHealthPanel: React.FC<Props> = ({ onToast }) => {
               <p className="text-[11px] text-zinc-500">
                 {health.catalog.images.pending} pending • {health.catalog.images.failed} failed •{' '}
                 {health.catalog.unavailableProducts} out of stock
+              </p>
+            </div>
+
+            <div className="bg-white rounded-xl border border-[#E6E2D8] p-4 space-y-2 shadow-2xs">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-zinc-800 flex items-center gap-2">
+                  <Sparkles className="w-4 h-4 text-[#9E7722]" />
+                  Firestore (Chats &amp; Reviews)
+                </span>
+                <span
+                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold border inline-flex items-center gap-1 ${
+                    !health.services.firestore?.configured
+                      ? 'bg-zinc-100 text-zinc-600 border-zinc-200'
+                      : health.services.firestore.ok
+                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                        : 'bg-amber-50 text-amber-800 border-amber-200'
+                  }`}
+                >
+                  {!health.services.firestore?.configured
+                    ? 'Postgres Mode'
+                    : health.services.firestore.ok
+                      ? 'Connected'
+                      : 'Degraded'}
+                </span>
+              </div>
+              <p className="text-2xl font-extrabold text-[#111111]">
+                {health.services.firestore?.configured
+                  ? `${health.services.firestore.latencyMs} ms`
+                  : 'Off'}
+              </p>
+              <p className="text-[11px] text-zinc-500">
+                {health.services.firestore?.configured
+                  ? health.services.firestore.ok
+                    ? 'Live support_chats & product_reviews active (1 GiB Spark free tier).'
+                    : health.services.firestore.error ?? 'Firestore unreachable.'
+                  : 'Set FIREBASE_* env vars to store chats & reviews in Cloud Firestore.'}
               </p>
             </div>
           </div>

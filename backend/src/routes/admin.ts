@@ -5,9 +5,14 @@ import type { FastifyInstance } from 'fastify';
 import type { PrismaClient } from '@prisma/client';
 import { z } from 'zod';
 import type { AppEnv } from '../config/env.js';
+import { isFirestoreConfigured } from '../db/firestore.js';
 import { createProviderByType } from '../integrations/makerworld/providerFactory.js';
 import { AppError } from '../middleware/errorHandler.js';
 import { runMakerWorldSync } from '../services/catalogSyncService.js';
+import {
+  listFirestoreProductReviews,
+  softDeleteFirestoreProductReview,
+} from '../services/firestoreStore.js';
 import { sendTransactionalEmail } from '../services/notificationGateway.js';
 import {
   buildNotificationGatewayFromEnv,
@@ -588,6 +593,7 @@ export async function registerAdminRoutes(
     const isUuid =
       /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
 
+    const useFirestore = isFirestoreConfigured();
     const product = await prisma.product.findFirst({
       where: isUuid ? { OR: [{ id }, { slug: id }] } : { slug: id },
       include: {
@@ -597,17 +603,23 @@ export async function registerAdminRoutes(
           where: { deletedAt: null },
           orderBy: [{ estimatedFilamentG: 'asc' }, { sizeLabel: 'asc' }],
         },
-        reviews: {
-          where: { deletedAt: null },
-          orderBy: { createdAt: 'desc' },
-          take: 30,
-          include: { user: { select: { fullName: true } } },
-        },
       },
     });
     if (!product) {
       throw new AppError('Product not found', 404, 'PRODUCT_NOT_FOUND');
     }
+
+    const [firestoreReviews, prismaReviews] = await Promise.all([
+      useFirestore ? listFirestoreProductReviews(product.id, 30).catch(() => []) : Promise.resolve(null),
+      !useFirestore
+        ? prisma.productReview.findMany({
+            where: { productId: product.id, deletedAt: null },
+            orderBy: { createdAt: 'desc' },
+            take: 30,
+            include: { user: { select: { fullName: true } } },
+          })
+        : Promise.resolve([]),
+    ]);
 
     // Group variants by sizeLabel so admin can edit weight-tier price & availability cleanly
     const tierMap = new Map<
@@ -662,16 +674,27 @@ export async function registerAdminRoutes(
         reviewCount: product.reviewCount,
         publishStatus: product.publishStatus,
         variants: [...tierMap.values()],
-        reviews: product.reviews.map((r) => ({
-          id: r.id,
-          userName: r.user.fullName,
-          rating: r.rating,
-          title: r.title,
-          comment: r.comment,
-          variantLabel: r.variantLabel,
-          verifiedPurchase: r.isVerifiedPurchase,
-          createdAt: r.createdAt.toISOString(),
-        })),
+        reviews: firestoreReviews
+          ? firestoreReviews.map((r) => ({
+              id: r.id,
+              userName: r.userName,
+              rating: r.rating,
+              title: r.title,
+              comment: r.comment,
+              variantLabel: r.variantLabel,
+              verifiedPurchase: r.isVerifiedPurchase,
+              createdAt: r.createdAt,
+            }))
+          : prismaReviews.map((r) => ({
+              id: r.id,
+              userName: r.user.fullName,
+              rating: r.rating,
+              title: r.title,
+              comment: r.comment,
+              variantLabel: r.variantLabel,
+              verifiedPurchase: r.isVerifiedPurchase,
+              createdAt: r.createdAt.toISOString(),
+            })),
       },
     };
   });
@@ -925,8 +948,25 @@ export async function registerAdminRoutes(
   app.delete('/api/v1/admin/products/:productId/reviews/:reviewId', async (request) => {
     ensureAdminAccess(request);
     const { productId, reviewId } = z
-      .object({ productId: z.string().uuid(), reviewId: z.string().uuid() })
+      .object({ productId: z.string().uuid(), reviewId: z.string().min(1) })
       .parse(request.params);
+
+    if (isFirestoreConfigured()) {
+      const fsStats = await softDeleteFirestoreProductReview(productId, reviewId);
+      if (!fsStats) {
+        throw new AppError('Review not found', 404, 'REVIEW_NOT_FOUND');
+      }
+      await prisma.product.update({
+        where: { id: productId },
+        data: { ratingAvg: fsStats.ratingAvg, reviewCount: fsStats.reviewCount },
+      });
+      invalidateAllCatalogCaches();
+      return {
+        deleted: true,
+        ratingAvg: fsStats.ratingAvg,
+        reviewCount: fsStats.reviewCount,
+      };
+    }
 
     const existing = await prisma.productReview.findFirst({
       where: { id: reviewId, productId, deletedAt: null },

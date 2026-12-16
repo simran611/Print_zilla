@@ -6,11 +6,17 @@ import type { Redis } from 'ioredis';
 import { z } from 'zod';
 import { resolveCategoryImage } from '../config/categoryImages.js';
 import type { AppEnv } from '../config/env.js';
+import { isFirestoreConfigured } from '../db/firestore.js';
 import { FetchLayerMakerWorldProvider } from '../integrations/makerworld/fetchlayer.provider.js';
 import type { IMakerWorldProvider } from '../integrations/makerworld/types.js';
 import { AppError } from '../middleware/errorHandler.js';
 import { runMakerWorldSync } from '../services/catalogSyncService.js';
 import { estimateDeliveryForPinCode } from '../services/commerceFeatures.js';
+import {
+  incrementFirestoreProductReviewHelpful,
+  listFirestoreProductReviews,
+  upsertFirestoreProductReview,
+} from '../services/firestoreStore.js';
 import {
   getImageStorageDir,
   mimeFromStorageKey,
@@ -1482,14 +1488,31 @@ export async function registerCatalogRoutes(
           take: 4,
           include: PRODUCT_SERIALIZE_INCLUDE,
         }),
-        prisma.productReview.findMany({
-          where: { productId: product.id, deletedAt: null },
-          orderBy: [{ helpfulCount: 'desc' }, { createdAt: 'desc' }],
-          take: 50,
-          include: {
-            user: { select: { fullName: true } },
-          },
-        }),
+        isFirestoreConfigured()
+          ? listFirestoreProductReviews(product.id, 50)
+              .then((fsRows): SerializedReviewRow[] =>
+                fsRows.map((r) => ({
+                  id: r.id,
+                  rating: r.rating,
+                  title: r.title,
+                  comment: r.comment,
+                  variantLabel: r.variantLabel,
+                  photoUrls: r.photoUrls ?? [],
+                  helpfulCount: r.helpfulCount ?? 0,
+                  isVerifiedPurchase: r.isVerifiedPurchase,
+                  createdAt: new Date(r.createdAt),
+                  user: { fullName: r.userName },
+                }))
+              )
+              .catch(() => [] as SerializedReviewRow[])
+          : prisma.productReview.findMany({
+              where: { productId: product.id, deletedAt: null },
+              orderBy: [{ helpfulCount: 'desc' }, { createdAt: 'desc' }],
+              take: 50,
+              include: {
+                user: { select: { fullName: true } },
+              },
+            }),
         prisma.productQuestion.findMany({
           where: { productId: product.id, isPublished: true },
           orderBy: [{ helpfulCount: 'desc' }, { createdAt: 'desc' }],
@@ -1553,6 +1576,48 @@ export async function registerCatalogRoutes(
         },
       },
     });
+
+    if (isFirestoreConfigured()) {
+      const reviewer = await prisma.user.findUnique({
+        where: { id: auth.userId },
+        select: { fullName: true },
+      });
+      const fsResult = await upsertFirestoreProductReview({
+        productId: product.id,
+        userId: auth.userId,
+        userName: reviewer?.fullName ?? 'Print Zilla Customer',
+        rating: body.rating,
+        title: body.title,
+        comment: body.comment,
+        variantLabel: body.variantLabel || null,
+        photoUrls: sanitizedPhotos,
+        isVerifiedPurchase: verifiedOrderCount > 0,
+      });
+
+      await prisma.product.update({
+        where: { id: product.id },
+        data: { ratingAvg: fsResult.ratingAvg, reviewCount: fsResult.reviewCount },
+      });
+
+      invalidateAllCatalogCaches();
+
+      return reply.status(201).send({
+        review: {
+          id: fsResult.review.id,
+          userName: fsResult.review.userName,
+          rating: fsResult.review.rating,
+          date: fsResult.review.createdAt,
+          title: fsResult.review.title,
+          comment: fsResult.review.comment,
+          variant: fsResult.review.variantLabel ?? 'Standard',
+          photoUrls: fsResult.review.photoUrls ?? [],
+          verifiedPurchase: fsResult.review.isVerifiedPurchase,
+          helpfulCount: fsResult.review.helpfulCount ?? 0,
+        },
+        rating: fsResult.ratingAvg,
+        reviewCount: fsResult.reviewCount,
+      });
+    }
 
     const result = await prisma.$transaction(async (tx) => {
       const savedReview = await tx.productReview.upsert({
@@ -1627,7 +1692,16 @@ export async function registerCatalogRoutes(
   });
 
   app.post('/api/v1/reviews/:reviewId/helpful', async (request) => {
-    const { reviewId } = z.object({ reviewId: z.string().uuid() }).parse(request.params);
+    const { reviewId } = z.object({ reviewId: z.string().min(1) }).parse(request.params);
+    if (isFirestoreConfigured()) {
+      const fsUpdated = await incrementFirestoreProductReviewHelpful(reviewId);
+      if (!fsUpdated) {
+        throw new AppError('Review not found', 404, 'REVIEW_NOT_FOUND');
+      }
+      invalidateAllCatalogCaches();
+      return fsUpdated;
+    }
+
     const updated = await prisma.productReview.update({
       where: { id: reviewId },
       data: { helpfulCount: { increment: 1 } },

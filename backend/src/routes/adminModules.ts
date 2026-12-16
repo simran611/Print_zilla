@@ -3,8 +3,17 @@ import type { PrismaClient } from '@prisma/client';
 import type { Redis } from 'ioredis';
 import { z } from 'zod';
 import type { AppEnv } from '../config/env.js';
+import { checkFirestoreHealth, isFirestoreConfigured } from '../db/firestore.js';
 import { checkDatabaseHealth } from '../db/prisma.js';
 import { checkRedisHealth } from '../db/redis.js';
+import {
+  appendFirestoreChatMessage,
+  createFirestoreChatThread,
+  getFirestoreChatById,
+  listAllActiveFirestoreReviews,
+  listAllAdminChats,
+  updateFirestoreChatThread,
+} from '../services/firestoreStore.js';
 import {
   collectInfrastructureTelemetry,
   shouldSendCriticalAlert,
@@ -134,9 +143,11 @@ export async function registerAdminModuleRoutes(
     const now = new Date();
     const last24h = new Date(now.getTime() - 24 * 60 * 60 * 1000);
 
+    const useFirestore = isFirestoreConfigured();
     const [
       database,
       redisHealth,
+      firestoreHealth,
       publishedProducts,
       archivedProducts,
       unavailableProducts,
@@ -154,6 +165,7 @@ export async function registerAdminModuleRoutes(
     ] = await Promise.all([
       checkDatabaseHealth(prisma),
       checkRedisHealth(redis),
+      checkFirestoreHealth(),
       prisma.product.count({ where: { publishStatus: 'PUBLISHED', deletedAt: null } }),
       prisma.product.count({ where: { publishStatus: 'ARCHIVED' } }),
       prisma.product.count({
@@ -163,7 +175,11 @@ export async function registerAdminModuleRoutes(
       prisma.productImage.count({ where: { cacheStatus: 'PENDING', deletedAt: null } }),
       prisma.productImage.count({ where: { cacheStatus: 'FAILED', deletedAt: null } }),
       prisma.customPrintQuote.count({ where: { deletedAt: null } }),
-      prisma.productReview.count({ where: { deletedAt: null } }),
+      useFirestore
+        ? listAllActiveFirestoreReviews()
+            .then((rows) => rows.length)
+            .catch(() => 0)
+        : prisma.productReview.count({ where: { deletedAt: null } }),
       prisma.catalogSyncLog.findMany({ orderBy: { startedAt: 'desc' }, take: 20 }),
       prisma.catalogSyncLog.count({
         where: { status: 'FAILED', startedAt: { gte: last24h } },
@@ -173,7 +189,11 @@ export async function registerAdminModuleRoutes(
       }),
       prisma.securityViolationLog.count({ where: { createdAt: { gte: last24h } } }),
       prisma.user.count({ where: { permanentlyBanned: true, deletedAt: null } }),
-      prisma.chatThread.count({ where: { status: { not: 'RESOLVED' } } }),
+      useFirestore
+        ? listAllAdminChats('ALL')
+            .then((rows) => rows.filter((c) => c.status !== 'RESOLVED').length)
+            .catch(() => 0)
+        : prisma.chatThread.count({ where: { status: { not: 'RESOLVED' } } }),
     ]);
 
     const mem = process.memoryUsage();
@@ -208,6 +228,17 @@ export async function registerAdminModuleRoutes(
       }
     }
 
+    if (firestoreHealth.configured && !firestoreHealth.ok) {
+      infra.warnings.unshift({
+        id: 'firestore-unreachable',
+        platform: 'neon',
+        severity: 'warning',
+        title: 'Cloud Firestore connection degraded',
+        detail: firestoreHealth.error ?? 'Unable to reach Firebase Cloud Firestore.',
+        actionHint: 'Verify Firestore API status and FIREBASE_* service account env vars.',
+      });
+    }
+
     const lastSucceededSync = recentSyncLogs.find((l) => l.status === 'SUCCEEDED') ?? null;
     const lastFailedSync = recentSyncLogs.find((l) => l.status === 'FAILED') ?? null;
     const runs24h = recentSyncLogs.filter((l) => l.startedAt >= last24h).length;
@@ -235,6 +266,7 @@ export async function registerAdminModuleRoutes(
       services: {
         postgres: database,
         redis: redisHealth,
+        firestore: firestoreHealth,
       },
       platforms: {
         neon: infra.neon,
@@ -346,13 +378,36 @@ export async function registerAdminModuleRoutes(
           _count: { select: { orders: { where: { deletedAt: null } } } },
         },
       }),
-      prisma.productReview.findMany({
-        where: { deletedAt: null },
-        select: { rating: true },
-      }),
-      prisma.chatThread.findMany({
-        select: { id: true, status: true, unreadAdminCount: true, createdAt: true },
-      }),
+      isFirestoreConfigured()
+        ? listAllActiveFirestoreReviews()
+            .then((rows) => rows.map((r) => ({ rating: Number(r.rating) })))
+            .catch(() => [] as Array<{ rating: number }>)
+        : prisma.productReview.findMany({
+            where: { deletedAt: null },
+            select: { rating: true },
+          }),
+      isFirestoreConfigured()
+        ? listAllAdminChats('ALL')
+            .then((rows) =>
+              rows.map((c) => ({
+                id: c.id,
+                status: c.status,
+                unreadAdminCount: c.unreadAdminCount,
+                createdAt: new Date(c.createdAt),
+              }))
+            )
+            .catch(
+              () =>
+                [] as Array<{
+                  id: string;
+                  status: string;
+                  unreadAdminCount: number;
+                  createdAt: Date;
+                }>
+            )
+        : prisma.chatThread.findMany({
+            select: { id: true, status: true, unreadAdminCount: true, createdAt: true },
+          }),
       prisma.partnerLink.findMany({
         select: {
           clicksCount: true,
@@ -816,7 +871,7 @@ export async function registerAdminModuleRoutes(
   });
 
   // -------------------------------------------------------------------------
-  // 3. CHATS
+  // 3. CHATS (Cloud Firestore when configured, Prisma fallback)
   // -------------------------------------------------------------------------
   app.get('/api/v1/admin/chats', async (request) => {
     ensureAdminAccess(request);
@@ -825,6 +880,30 @@ export async function registerAdminModuleRoutes(
         status: z.enum(['ALL', 'OPEN', 'PENDING', 'RESOLVED']).default('ALL'),
       })
       .parse(request.query);
+
+    if (isFirestoreConfigured()) {
+      const threads = await listAllAdminChats(status);
+      return {
+        items: threads.map((t) => {
+          const lastMsg = t.messages[t.messages.length - 1];
+          return {
+            id: t.id,
+            customerName: t.customerName,
+            customerPhone: t.customerPhone,
+            customerEmail: t.customerEmail,
+            subject: t.subject,
+            channel: t.channel,
+            status: t.status,
+            unreadAdminCount: t.unreadAdminCount,
+            messagesCount: t.messages.length,
+            lastMessagePreview: lastMsg?.body ?? '',
+            lastMessageSender: lastMsg?.senderType ?? null,
+            lastMessageAt: t.lastMessageAt,
+            createdAt: t.createdAt,
+          };
+        }),
+      };
+    }
 
     const threads = await prisma.chatThread.findMany({
       where: status === 'ALL' ? undefined : { status },
@@ -859,7 +938,38 @@ export async function registerAdminModuleRoutes(
 
   app.get('/api/v1/admin/chats/:id', async (request) => {
     ensureAdminAccess(request);
-    const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
+    const { id } = z.object({ id: z.string().min(1) }).parse(request.params);
+
+    if (isFirestoreConfigured()) {
+      const fsThread = await getFirestoreChatById(id);
+      if (!fsThread) {
+        throw new AppError('Chat conversation not found', 404, 'CHAT_NOT_FOUND');
+      }
+      if (fsThread.unreadAdminCount > 0) {
+        await updateFirestoreChatThread(id, { unreadAdminCount: 0 });
+      }
+      return {
+        thread: {
+          id: fsThread.id,
+          customerName: fsThread.customerName,
+          customerPhone: fsThread.customerPhone,
+          customerEmail: fsThread.customerEmail,
+          subject: fsThread.subject,
+          channel: fsThread.channel,
+          status: fsThread.status,
+          unreadAdminCount: 0,
+          lastMessageAt: fsThread.lastMessageAt,
+          createdAt: fsThread.createdAt,
+          messages: fsThread.messages.map((m) => ({
+            id: m.id,
+            senderType: m.senderType,
+            senderName: m.senderName,
+            body: m.body,
+            createdAt: m.createdAt,
+          })),
+        },
+      };
+    }
 
     const thread = await prisma.chatThread.findUnique({
       where: { id },
@@ -914,6 +1024,22 @@ export async function registerAdminModuleRoutes(
       })
       .parse(request.body);
 
+    if (isFirestoreConfigured()) {
+      const thread = await createFirestoreChatThread({
+        customerName: body.customerName,
+        customerPhone: body.customerPhone || null,
+        customerEmail: body.customerEmail || null,
+        subject: body.subject,
+        channel: body.channel,
+        status: 'OPEN',
+        unreadAdminCount: 0,
+        initialSenderType: 'ADMIN',
+        initialSenderName: 'Print Zilla Concierge',
+        initialBody: body.message,
+      });
+      return reply.status(201).send({ thread });
+    }
+
     const now = new Date();
     const thread = await prisma.chatThread.create({
       data: {
@@ -941,7 +1067,7 @@ export async function registerAdminModuleRoutes(
 
   app.post('/api/v1/admin/chats/:id/messages', async (request, reply) => {
     ensureAdminAccess(request);
-    const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
+    const { id } = z.object({ id: z.string().min(1) }).parse(request.params);
     const body = z
       .object({
         body: z.string().trim().min(1).max(2000),
@@ -949,6 +1075,29 @@ export async function registerAdminModuleRoutes(
         status: z.enum(['OPEN', 'PENDING', 'RESOLVED']).optional(),
       })
       .parse(request.body);
+
+    if (isFirestoreConfigured()) {
+      const appended = await appendFirestoreChatMessage({
+        threadId: id,
+        senderType: 'ADMIN',
+        senderName: body.senderName,
+        body: body.body,
+        nextStatus: body.status,
+        resetUnreadAdmin: true,
+      });
+      if (!appended) {
+        throw new AppError('Chat conversation not found', 404, 'CHAT_NOT_FOUND');
+      }
+      return reply.status(201).send({
+        message: {
+          id: appended.message.id,
+          senderType: appended.message.senderType,
+          senderName: appended.message.senderName,
+          body: appended.message.body,
+          createdAt: appended.message.createdAt,
+        },
+      });
+    }
 
     const thread = await prisma.chatThread.findUnique({ where: { id } });
     if (!thread) {
@@ -988,13 +1137,31 @@ export async function registerAdminModuleRoutes(
 
   app.patch('/api/v1/admin/chats/:id', async (request) => {
     ensureAdminAccess(request);
-    const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
+    const { id } = z.object({ id: z.string().min(1) }).parse(request.params);
     const body = z
       .object({
         status: z.enum(['OPEN', 'PENDING', 'RESOLVED']).optional(),
         subject: z.string().trim().min(2).max(200).optional(),
       })
       .parse(request.body);
+
+    if (isFirestoreConfigured()) {
+      const updatedFs = await updateFirestoreChatThread(id, {
+        ...(body.status ? { status: body.status } : {}),
+        ...(body.subject ? { subject: body.subject } : {}),
+        unreadAdminCount: 0,
+      });
+      if (!updatedFs) {
+        throw new AppError('Chat conversation not found', 404, 'CHAT_NOT_FOUND');
+      }
+      return {
+        thread: {
+          id: updatedFs.id,
+          status: updatedFs.status,
+          subject: updatedFs.subject,
+        },
+      };
+    }
 
     const updated = await prisma.chatThread.update({
       where: { id },
@@ -1019,26 +1186,104 @@ export async function registerAdminModuleRoutes(
   // -------------------------------------------------------------------------
   app.get('/api/v1/admin/feedback-leads', async (request) => {
     ensureAdminAccess(request);
-    const [leads, reviews] = await Promise.all([
+    const useFirestore = isFirestoreConfigured();
+    const [leads, prismaReviews, fsRawReviews] = await Promise.all([
       prisma.feedbackLead.findMany({
         orderBy: { createdAt: 'desc' },
         take: 200,
       }),
-      prisma.productReview.findMany({
-        where: { deletedAt: null },
-        orderBy: { createdAt: 'desc' },
-        take: 100,
-        include: {
-          product: { select: { id: true, name: true, slug: true } },
-          user: { select: { fullName: true, phone: true } },
-        },
-      }),
+      useFirestore
+        ? Promise.resolve([])
+        : prisma.productReview.findMany({
+            where: { deletedAt: null },
+            orderBy: { createdAt: 'desc' },
+            take: 100,
+            include: {
+              product: { select: { id: true, name: true, slug: true } },
+              user: { select: { fullName: true, phone: true } },
+            },
+          }),
+      useFirestore ? listAllActiveFirestoreReviews().catch(() => []) : Promise.resolve([]),
     ]);
 
+    let formattedReviews: Array<{
+      id: string;
+      productId: string;
+      productName: string;
+      productSlug: string;
+      customerName: string;
+      customerPhone: string | null;
+      rating: number;
+      title: string;
+      comment: string;
+      variantLabel: string | null;
+      verifiedPurchase: boolean;
+      createdAt: string;
+    }>;
+
+    if (useFirestore) {
+      const sortedReviews = [...fsRawReviews]
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+        .slice(0, 100);
+      const productIds = Array.from(new Set(sortedReviews.map((r) => r.productId)));
+      const userIds = Array.from(new Set(sortedReviews.map((r) => r.userId)));
+      const [products, users] = await Promise.all([
+        productIds.length > 0
+          ? prisma.product.findMany({
+              where: { id: { in: productIds } },
+              select: { id: true, name: true, slug: true },
+            })
+          : Promise.resolve([]),
+        userIds.length > 0
+          ? prisma.user.findMany({
+              where: { id: { in: userIds } },
+              select: { id: true, phone: true },
+            })
+          : Promise.resolve([]),
+      ]);
+      const productMap = new Map(products.map((p) => [p.id, p]));
+      const userPhoneMap = new Map(users.map((u) => [u.id, u.phone]));
+      formattedReviews = sortedReviews.map((r) => {
+        const prod = productMap.get(r.productId);
+        return {
+          id: r.id,
+          productId: r.productId,
+          productName: prod?.name ?? 'Product',
+          productSlug: prod?.slug ?? r.productId,
+          customerName: r.userName,
+          customerPhone: userPhoneMap.get(r.userId) ?? null,
+          rating: r.rating,
+          title: r.title,
+          comment: r.comment,
+          variantLabel: r.variantLabel,
+          verifiedPurchase: r.isVerifiedPurchase,
+          createdAt: r.createdAt,
+        };
+      });
+    } else {
+      formattedReviews = prismaReviews.map((r) => ({
+        id: r.id,
+        productId: r.product.id,
+        productName: r.product.name,
+        productSlug: r.product.slug,
+        customerName: r.user.fullName,
+        customerPhone: r.user.phone,
+        rating: r.rating,
+        title: r.title,
+        comment: r.comment,
+        variantLabel: r.variantLabel,
+        verifiedPurchase: r.isVerifiedPurchase,
+        createdAt: r.createdAt.toISOString(),
+      }));
+    }
+
     const avgRating =
-      reviews.length > 0
+      formattedReviews.length > 0
         ? Number(
-            (reviews.reduce((sum, r) => sum + r.rating, 0) / reviews.length).toFixed(2)
+            (
+              formattedReviews.reduce((sum, r) => sum + Number(r.rating), 0) /
+              formattedReviews.length
+            ).toFixed(2)
           )
         : 0;
 
@@ -1047,7 +1292,7 @@ export async function registerAdminModuleRoutes(
         totalLeads: leads.length,
         newLeads: leads.filter((l) => l.status === 'NEW').length,
         bulkInquiries: leads.filter((l) => l.type === 'BULK_INQUIRY').length,
-        totalReviews: reviews.length,
+        totalReviews: formattedReviews.length,
         averageRating: avgRating,
       },
       leads: leads.map((l) => ({
@@ -1066,20 +1311,7 @@ export async function registerAdminModuleRoutes(
         createdAt: l.createdAt.toISOString(),
         updatedAt: l.updatedAt.toISOString(),
       })),
-      reviews: reviews.map((r) => ({
-        id: r.id,
-        productId: r.product.id,
-        productName: r.product.name,
-        productSlug: r.product.slug,
-        customerName: r.user.fullName,
-        customerPhone: r.user.phone,
-        rating: r.rating,
-        title: r.title,
-        comment: r.comment,
-        variantLabel: r.variantLabel,
-        verifiedPurchase: r.isVerifiedPurchase,
-        createdAt: r.createdAt.toISOString(),
-      })),
+      reviews: formattedReviews,
     };
   });
 
@@ -1469,18 +1701,39 @@ export async function registerAdminModuleRoutes(
           createdAt: true,
         },
       }),
-      prisma.chatThread.findMany({
-        where: { status: 'OPEN' },
-        orderBy: { lastMessageAt: 'desc' },
-        take: 6,
-        select: {
-          id: true,
-          customerName: true,
-          subject: true,
-          unreadAdminCount: true,
-          lastMessageAt: true,
-        },
-      }),
+      isFirestoreConfigured()
+        ? listAllAdminChats('OPEN')
+            .then((rows) =>
+              rows.slice(0, 6).map((c) => ({
+                id: c.id,
+                customerName: c.customerName,
+                subject: c.subject,
+                unreadAdminCount: c.unreadAdminCount,
+                lastMessageAt: new Date(c.lastMessageAt),
+              }))
+            )
+            .catch(
+              () =>
+                [] as Array<{
+                  id: string;
+                  customerName: string;
+                  subject: string;
+                  unreadAdminCount: number;
+                  lastMessageAt: Date;
+                }>
+            )
+        : prisma.chatThread.findMany({
+            where: { status: 'OPEN' },
+            orderBy: { lastMessageAt: 'desc' },
+            take: 6,
+            select: {
+              id: true,
+              customerName: true,
+              subject: true,
+              unreadAdminCount: true,
+              lastMessageAt: true,
+            },
+          }),
       prisma.feedbackLead.findMany({
         where: { status: 'NEW' },
         orderBy: { createdAt: 'desc' },
