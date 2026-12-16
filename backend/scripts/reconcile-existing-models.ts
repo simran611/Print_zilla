@@ -4,6 +4,7 @@ import { disconnectPrisma, getPrismaClient } from '../src/db/prisma.js';
 import { createMakerWorldProvider } from '../src/integrations/makerworld/providerFactory.js';
 import type {
   MakerWorldDesignMetadata,
+  MakerWorldImageCandidate,
   MakerWorldPrintProfileSpec,
 } from '../src/integrations/makerworld/types.js';
 import { resolveStoreCategory } from '../src/services/categoryMapper.js';
@@ -141,8 +142,8 @@ async function main() {
       : [];
 
     const rawImages = Array.isArray(rawModel.images) ? rawModel.images : [];
-    const imageCandidates = rawImages
-      .map((img) => {
+    const imageCandidates: MakerWorldImageCandidate[] = rawImages
+      .map((img): MakerWorldImageCandidate | null => {
         if (typeof img === 'string') {
           return {
             url: img,
@@ -180,6 +181,8 @@ async function main() {
 
     const parsedProfiles = parseRawProfiles(rawModel);
 
+    const printsCount = mw.product?.externalPrintsCount ?? readNum(rawModel.printCount ?? rawModel.prints) ?? 0;
+
     const rawMetadata: MakerWorldDesignMetadata = {
       providerSource: 'fetchlayer',
       makerworldModelId: mw.makerworldModelId,
@@ -204,7 +207,7 @@ async function main() {
       isPrintable: true,
       downloadsCount: mw.downloadsCount,
       likesCount: mw.likesCount,
-      printsCount: mw.printsCount,
+      printsCount,
       ratingAvg: Number(mw.ratingAvg),
       printProfiles: parsedProfiles,
       providerNotes: [],
@@ -411,7 +414,7 @@ async function main() {
           imageRightsStatus: nextImageRightsStatus,
           publishStatus: nextPublishStatus,
           reviewCount: 0,
-          externalPrintsCount: mw.printsCount,
+          externalPrintsCount: printsCount,
           shortDescription: generated.shortDescription.slice(0, 500),
           description: generated.description,
         },
@@ -484,7 +487,7 @@ async function main() {
           mrpInr: pricing.mrpPaise / 100,
           needsSpecReview,
           reviewCount: 0,
-          externalPrintsCount: mw.printsCount,
+          externalPrintsCount: printsCount,
           variantsCount,
           variantPricesSummary: updatedVariants.map((v) => ({
             sku: v.sku,
