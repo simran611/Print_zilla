@@ -138,7 +138,7 @@ export async function runMakerWorldSync(params: {
       allNotes.push(...searchRes.providerNotes);
       cursor = searchRes.nextCursor;
 
-      for (const summaryItem of searchRes.items) {
+      const processItem = async (summaryItem: (typeof searchRes.items)[number]) => {
         modelsFetched++;
 
         try {
@@ -180,7 +180,7 @@ export async function runMakerWorldSync(params: {
           if (!guard.ok) {
             allNotes.push(guard.reason);
             modelsHeldForReview++;
-            continue;
+            return;
           }
           if (guard.guardNotes.length > 0) {
             allNotes.push(...guard.guardNotes.map((n) => `${guard.model.makerworldModelId}: ${n}`));
@@ -563,7 +563,18 @@ export async function runMakerWorldSync(params: {
           const msg = itemErr instanceof Error ? itemErr.message : String(itemErr);
           allNotes.push(`Isolated item error for ${summaryItem.makerworldModelId}: ${msg}`);
         }
-      }
+      };
+
+      const itemConcurrency = 3;
+      let itemCursor = 0;
+      await Promise.all(
+        Array.from({ length: Math.min(itemConcurrency, searchRes.items.length) }, async () => {
+          while (itemCursor < searchRes.items.length) {
+            const idx = itemCursor++;
+            await processItem(searchRes.items[idx]);
+          }
+        })
+      );
 
       if (!searchRes.hasMore || !cursor) {
         break;

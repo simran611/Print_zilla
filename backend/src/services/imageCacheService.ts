@@ -41,7 +41,7 @@ async function downloadValidateAndStoreImage(params: {
 
   try {
     const directRes = await fetch(sourceUrl, {
-      signal: AbortSignal.timeout(15_000),
+      signal: AbortSignal.timeout(4_500),
       redirect: 'follow',
     });
     const declaredLength = Number(directRes.headers.get('content-length') ?? '0');
@@ -154,12 +154,12 @@ export async function cacheProductImages(params: {
     await fs.mkdir(STORAGE_DIR, { recursive: true });
   }
 
-  const uniqueUrls = [...new Set(imageUrls)].slice(0, 4);
+  const uniqueUrls = [...new Set(imageUrls)].slice(0, 2);
   let recorded = 0;
   let cachedCount = 0;
 
-  for (let idx = 0; idx < uniqueUrls.length; idx++) {
-    const sourceUrl = uniqueUrls[idx];
+  await Promise.all(
+    uniqueUrls.map(async (sourceUrl, idx) => {
 
     let record = await prisma.productImage.findFirst({
       where: { productId, sourceUrl },
@@ -198,12 +198,12 @@ export async function cacheProductImages(params: {
     recorded++;
 
     if (!canCacheBinary) {
-      continue;
+      return;
     }
 
     if (record.cacheStatus === 'CACHED' && record.cachedStorageKey) {
       cachedCount++;
-      continue;
+      return;
     }
 
     try {
@@ -234,7 +234,8 @@ export async function cacheProductImages(params: {
         },
       });
     }
-  }
+  })
+  );
 
   return { recorded, cachedCount };
 }
