@@ -2,13 +2,14 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { PrismaClient } from '@prisma/client';
 import type { AppEnv } from '../config/env.js';
+import { getFirestoreClient, isFirestoreConfigured } from '../db/firestore.js';
 import { getImageStorageDir } from './imageCacheService.js';
 
 export type QuotaHealthStatus = 'ok' | 'warning' | 'critical';
 
 export interface InfrastructureWarning {
   id: string;
-  platform: 'neon' | 'vercel' | 'github' | 'storage' | 'sync' | 'runtime';
+  platform: 'neon' | 'firestore' | 'vercel' | 'github' | 'storage' | 'sync' | 'runtime';
   severity: 'critical' | 'warning' | 'info';
   title: string;
   detail: string;
@@ -87,8 +88,30 @@ export interface GitHubRepoTelemetry {
   note: string;
 }
 
+export interface FirestoreQuotaTelemetry {
+  configured: boolean;
+  reachable: boolean;
+  projectId: string | null;
+  planLabel: string;
+  usedMb: number;
+  usedKb: number;
+  limitMb: number;
+  remainingMb: number;
+  usedPercent: number;
+  status: QuotaHealthStatus;
+  chatThreadsCount: number;
+  chatMessagesCount: number;
+  reviewsCount: number;
+  totalDocuments: number;
+  oversizedDocsCount: number;
+  dailyFreeReads: number;
+  dailyFreeWrites: number;
+  note: string;
+}
+
 export interface InfrastructureTelemetry {
   neon: NeonQuotaTelemetry;
+  firestore: FirestoreQuotaTelemetry;
   fileStorage: FileStorageTelemetry;
   vercel: VercelPlatformTelemetry;
   github: GitHubRepoTelemetry;
@@ -235,6 +258,106 @@ async function queryPostgresStorageStats(prisma: PrismaClient): Promise<{
   }
 }
 
+interface FirestoreStorageSnapshot {
+  reachable: boolean;
+  projectId: string | null;
+  chatThreadsCount: number;
+  chatMessagesCount: number;
+  reviewsCount: number;
+  measuredBytes: number;
+  oversizedDocsCount: number;
+}
+
+function readConfiguredFirebaseProjectId(env: AppEnv): string | null {
+  const rawJson = (env.FIREBASE_SERVICE_ACCOUNT_JSON || process.env.FIREBASE_SERVICE_ACCOUNT_JSON || '').trim();
+  if (rawJson) {
+    try {
+      const parsed = JSON.parse(rawJson) as { project_id?: string; projectId?: string };
+      const pid = (parsed.project_id ?? parsed.projectId ?? '').trim();
+      if (pid) return pid;
+    } catch {
+      // ignore parse error
+    }
+  }
+  const direct = (env.FIREBASE_PROJECT_ID || process.env.FIREBASE_PROJECT_ID || '').trim();
+  return direct || null;
+}
+
+async function measureFirestoreStorage(
+  env: AppEnv,
+  forceRefresh = false
+): Promise<FirestoreStorageSnapshot> {
+  const projectId = readConfiguredFirebaseProjectId(env);
+  if (env.NODE_ENV === 'test' || !isFirestoreConfigured()) {
+    return {
+      reachable: false,
+      projectId,
+      chatThreadsCount: 0,
+      chatMessagesCount: 0,
+      reviewsCount: 0,
+      measuredBytes: 0,
+      oversizedDocsCount: 0,
+    };
+  }
+
+  const cacheKey = `firestore-storage:${projectId ?? 'default'}`;
+  const cached = remoteCache.get(cacheKey);
+  if (!forceRefresh && cached && Date.now() - cached.fetchedAt < CACHE_TTL_MS) {
+    return cached.data as FirestoreStorageSnapshot;
+  }
+
+  try {
+    const db = getFirestoreClient();
+    const [chatSnap, reviewSnap] = await Promise.all([
+      db.collection('support_chats').get(),
+      db.collection('product_reviews').get(),
+    ]);
+
+    let measuredBytes = 0;
+    let chatMessagesCount = 0;
+    let oversizedDocsCount = 0;
+
+    for (const doc of chatSnap.docs) {
+      const data = doc.data() as { messages?: unknown[] };
+      if (Array.isArray(data.messages)) {
+        chatMessagesCount += data.messages.length;
+      }
+      const docBytes = Buffer.byteLength(JSON.stringify(data), 'utf8') + 128;
+      measuredBytes += docBytes;
+      if (docBytes >= 700 * 1024) oversizedDocsCount++;
+    }
+
+    for (const doc of reviewSnap.docs) {
+      const data = doc.data();
+      const docBytes = Buffer.byteLength(JSON.stringify(data), 'utf8') + 128;
+      measuredBytes += docBytes;
+      if (docBytes >= 700 * 1024) oversizedDocsCount++;
+    }
+
+    const snapshot: FirestoreStorageSnapshot = {
+      reachable: true,
+      projectId,
+      chatThreadsCount: chatSnap.size,
+      chatMessagesCount,
+      reviewsCount: reviewSnap.size,
+      measuredBytes,
+      oversizedDocsCount,
+    };
+    remoteCache.set(cacheKey, { fetchedAt: Date.now(), data: snapshot });
+    return snapshot;
+  } catch {
+    return {
+      reachable: false,
+      projectId,
+      chatThreadsCount: 0,
+      chatMessagesCount: 0,
+      reviewsCount: 0,
+      measuredBytes: 0,
+      oversizedDocsCount: 0,
+    };
+  }
+}
+
 export function shouldSendCriticalAlert(warningId: string, nowMs = Date.now()): boolean {
   const prev = criticalAlertCooldown.get(warningId);
   if (prev && nowMs - prev < 6 * 60 * 60 * 1000) {
@@ -273,9 +396,10 @@ export async function collectInfrastructureTelemetry(params: {
   const vercelApiConfigured = Boolean(env.VERCEL_TOKEN?.trim() && env.VERCEL_PROJECT_ID?.trim());
   const repoSlug = (env.GITHUB_REPO || 'simran611/Print_zilla').trim();
 
-  const [pgStats, dirStats, neonApiData, githubApiData, vercelApiData] = await Promise.all([
+  const [pgStats, dirStats, fsStats, neonApiData, githubApiData, vercelApiData] = await Promise.all([
     queryPostgresStorageStats(prisma),
     inspectImageDirectory(storageDir),
+    measureFirestoreStorage(env, forceRefresh),
     !isTest && neonApiConfigured
       ? fetchJsonCached<{
           project?: {
@@ -469,6 +593,45 @@ export async function collectInfrastructureTelemetry(params: {
         : 'GitHub API temporarily unreachable or rate-limited; set GITHUB_TOKEN if repo is private.',
   };
 
+  // 4b. Cloud Firestore Storage
+  const fsConfigured = isFirestoreConfigured();
+  const fsLimitMb = env.FIRESTORE_STORAGE_LIMIT_MB;
+  const fsUsedMb = toMb(fsStats.measuredBytes);
+  const fsUsedKb = Number((fsStats.measuredBytes / 1024).toFixed(1));
+  const fsRemainingMb = Number(Math.max(0, fsLimitMb - fsUsedMb).toFixed(2));
+  const fsUsedPercent = Number(
+    Math.min(100, (fsUsedMb / Math.max(1, fsLimitMb)) * 100).toFixed(2)
+  );
+  const firestore: FirestoreQuotaTelemetry = {
+    configured: fsConfigured,
+    reachable: fsStats.reachable,
+    projectId: fsStats.projectId,
+    planLabel:
+      fsLimitMb >= 1024
+        ? `Firebase Spark (${(fsLimitMb / 1024).toFixed(0)} GiB)`
+        : `Firestore (${fsLimitMb} MB)`,
+    usedMb: fsUsedMb,
+    usedKb: fsUsedKb,
+    limitMb: fsLimitMb,
+    remainingMb: fsRemainingMb,
+    usedPercent: fsUsedPercent,
+    status: fsConfigured && !fsStats.reachable && !isTest ? 'warning' : classifyPercent(fsUsedPercent),
+    chatThreadsCount: fsStats.chatThreadsCount,
+    chatMessagesCount: fsStats.chatMessagesCount,
+    reviewsCount: fsStats.reviewsCount,
+    totalDocuments: fsStats.chatThreadsCount + fsStats.reviewsCount,
+    oversizedDocsCount: fsStats.oversizedDocsCount,
+    dailyFreeReads: 50_000,
+    dailyFreeWrites: 20_000,
+    note: fsStats.reachable
+      ? `Measured live across ${fsStats.chatThreadsCount} chat thread(s) & ${fsStats.reviewsCount} review doc(s). Spark free tier: 1 GiB storage, 50k reads/day, 20k writes/day.`
+      : fsConfigured
+        ? isTest
+          ? 'Firestore storage probe skipped in test environment.'
+          : 'Firebase credentials configured; Firestore collection metrics temporarily unavailable.'
+        : 'Firebase credentials not configured; chats & reviews fall back to Neon Postgres.',
+  };
+
   // 5. Proactive Pre-Breakage Warnings
   const warnings: InfrastructureWarning[] = [];
 
@@ -542,6 +705,39 @@ export async function collectInfrastructureTelemetry(params: {
     });
   }
 
+  if (firestore.reachable && firestore.usedPercent >= 85) {
+    warnings.push({
+      id: 'firestore-storage-critical',
+      platform: 'firestore',
+      severity: 'critical',
+      title: `Cloud Firestore storage at ${firestore.usedPercent}% (${firestore.remainingMb} MB left)`,
+      detail: `Collections support_chats + product_reviews use ${firestore.usedMb} MB of ${firestore.limitMb} MB.`,
+      actionHint: 'Archive resolved chats or review media, or upgrade Firebase Blaze billing.',
+      usedPercent: firestore.usedPercent,
+    });
+  } else if (firestore.reachable && firestore.usedPercent >= 70) {
+    warnings.push({
+      id: 'firestore-storage-warning',
+      platform: 'firestore',
+      severity: 'warning',
+      title: `Cloud Firestore storage reaching ${firestore.usedPercent}% (${firestore.remainingMb} MB left)`,
+      detail: `Collections use ${firestore.usedMb} MB of ${firestore.limitMb} MB.`,
+      actionHint: 'Prune resolved support threads or oversized review attachments before 85%.',
+      usedPercent: firestore.usedPercent,
+    });
+  }
+
+  if (firestore.oversizedDocsCount > 0) {
+    warnings.push({
+      id: 'firestore-doc-size-warning',
+      platform: 'firestore',
+      severity: 'warning',
+      title: `${firestore.oversizedDocsCount} Firestore doc(s) approaching 1 MiB document cap`,
+      detail: 'Firestore rejects writes if a single chat thread or photo-rich review exceeds 1 MiB.',
+      actionHint: 'Trim huge base64 review photos or split long chat histories.',
+    });
+  }
+
   if (failedSync24h > 0) {
     warnings.push({
       id: 'sync-failures-recent',
@@ -581,6 +777,7 @@ export async function collectInfrastructureTelemetry(params: {
 
   return {
     neon,
+    firestore,
     fileStorage,
     vercel,
     github,

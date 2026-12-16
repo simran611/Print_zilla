@@ -622,7 +622,7 @@ export type AdminQuotaHealthStatus = 'ok' | 'warning' | 'critical';
 
 export interface AdminInfrastructureWarning {
   id: string;
-  platform: 'neon' | 'vercel' | 'github' | 'storage' | 'sync' | 'runtime';
+  platform: 'neon' | 'firestore' | 'vercel' | 'github' | 'storage' | 'sync' | 'runtime';
   severity: 'critical' | 'warning' | 'info';
   title: string;
   detail: string;
@@ -670,6 +670,26 @@ export interface AdminSystemHealth {
       historyMb: number | null;
       computeHoursUsed: number | null;
       networkTransferMb: number | null;
+      note: string;
+    };
+    firestore?: {
+      configured: boolean;
+      reachable: boolean;
+      projectId: string | null;
+      planLabel: string;
+      usedMb: number;
+      usedKb: number;
+      limitMb: number;
+      remainingMb: number;
+      usedPercent: number;
+      status: AdminQuotaHealthStatus;
+      chatThreadsCount: number;
+      chatMessagesCount: number;
+      reviewsCount: number;
+      totalDocuments: number;
+      oversizedDocsCount: number;
+      dailyFreeReads: number;
+      dailyFreeWrites: number;
       note: string;
     };
     fileStorage: {

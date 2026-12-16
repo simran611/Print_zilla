@@ -321,6 +321,76 @@ export const SystemHealthPanel: React.FC<Props> = ({ onToast }) => {
                 <p className="text-[11px] text-zinc-500">{platforms.neon.note}</p>
               </div>
 
+              {/* Cloud Firestore Storage Card */}
+              {platforms.firestore && (
+                <div className="bg-white rounded-xl border border-[#E6E2D8] p-5 space-y-3 shadow-2xs">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-extrabold text-[#111111] flex items-center gap-2">
+                      <Sparkles className="w-4 h-4 text-[#9E7722]" />
+                      Cloud Firestore Storage
+                    </span>
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${statusPillClasses(
+                        platforms.firestore.status
+                      )}`}
+                    >
+                      {platforms.firestore.reachable
+                        ? `${statusLabel(platforms.firestore.status)} • ${platforms.firestore.usedPercent}%`
+                        : platforms.firestore.configured
+                          ? 'Degraded'
+                          : 'Fallback'}
+                    </span>
+                  </div>
+                  <div className="flex items-baseline justify-between">
+                    <p className="text-2xl font-extrabold text-[#111111]">
+                      {platforms.firestore.usedMb < 1
+                        ? `${platforms.firestore.usedKb} KB`
+                        : formatMbOrGb(platforms.firestore.usedMb)}{' '}
+                      <span className="text-xs font-semibold text-zinc-500">
+                        used of {formatMbOrGb(platforms.firestore.limitMb)}
+                      </span>
+                    </p>
+                    <span className="text-xs font-bold text-emerald-700">
+                      {formatMbOrGb(platforms.firestore.remainingMb)} left
+                    </span>
+                  </div>
+                  <div className="w-full h-2.5 rounded-full bg-[#EFECE4] overflow-hidden">
+                    <div
+                      className={`h-full rounded-full transition-all ${barColorClasses(
+                        platforms.firestore.status
+                      )}`}
+                      style={{
+                        width: `${Math.max(2, Math.min(100, platforms.firestore.usedPercent))}%`,
+                      }}
+                    />
+                  </div>
+                  <div className="grid grid-cols-3 gap-2 pt-1 text-[11px]">
+                    <div className="p-2 rounded-lg bg-[#FAF9F6] border border-[#EFECE4]">
+                      <p className="text-zinc-500">Support Chats</p>
+                      <p className="font-bold text-[#111111]">
+                        {platforms.firestore.chatThreadsCount} ({platforms.firestore.chatMessagesCount} msgs)
+                      </p>
+                    </div>
+                    <div className="p-2 rounded-lg bg-[#FAF9F6] border border-[#EFECE4]">
+                      <p className="text-zinc-500">Product Reviews</p>
+                      <p className="font-bold text-[#111111]">
+                        {platforms.firestore.reviewsCount} docs
+                      </p>
+                    </div>
+                    <div className="p-2 rounded-lg bg-[#FAF9F6] border border-[#EFECE4]">
+                      <p className="text-zinc-500">Spark Daily Cap</p>
+                      <p className="font-bold text-[#111111]">
+                        {(platforms.firestore.dailyFreeReads / 1000).toFixed(0)}k R / {(platforms.firestore.dailyFreeWrites / 1000).toFixed(0)}k W
+                      </p>
+                    </div>
+                  </div>
+                  <p className="text-[11px] text-zinc-500">
+                    {platforms.firestore.projectId ? `Project ${platforms.firestore.projectId} • ` : ''}
+                    {platforms.firestore.note}
+                  </p>
+                </div>
+              )}
+
               {/* Vercel Serverless Card */}
               <div className="bg-white rounded-xl border border-[#E6E2D8] p-5 space-y-3 shadow-2xs">
                 <div className="flex items-center justify-between">

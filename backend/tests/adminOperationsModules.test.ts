@@ -368,6 +368,7 @@ describe('Admin Operations Modules: System Health, Chats & Analytics, Feedback &
     expect(body.platforms.neon.remainingMb).toBe(124);
     expect(body.platforms.neon.status).toBe('critical');
     expect(body.platforms.neon.topTables[0].tableName).toBe('products');
+    expect(body.platforms.firestore.limitMb).toBe(1024);
     expect(body.platforms.vercel.maxDurationSeconds).toBe(30);
     expect(body.platforms.github.repo).toBe('simran611/Print_zilla');
     expect(body.warnings.some((w: { id: string }) => w.id === 'neon-storage-critical')).toBe(true);

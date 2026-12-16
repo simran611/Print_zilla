@@ -231,7 +231,7 @@ export async function registerAdminModuleRoutes(
     if (firestoreHealth.configured && !firestoreHealth.ok) {
       infra.warnings.unshift({
         id: 'firestore-unreachable',
-        platform: 'neon',
+        platform: 'firestore',
         severity: 'warning',
         title: 'Cloud Firestore connection degraded',
         detail: firestoreHealth.error ?? 'Unable to reach Firebase Cloud Firestore.',
@@ -270,6 +270,7 @@ export async function registerAdminModuleRoutes(
       },
       platforms: {
         neon: infra.neon,
+        firestore: infra.firestore,
         vercel: infra.vercel,
         github: infra.github,
         fileStorage: infra.fileStorage,

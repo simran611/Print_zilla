@@ -38,6 +38,7 @@ export const envSchema = z.object({
   FIREBASE_CLIENT_EMAIL: z.string().optional().default(''),
   FIREBASE_PRIVATE_KEY: z.string().optional().default(''),
   FIREBASE_SERVICE_ACCOUNT_JSON: z.string().optional().default(''),
+  FIRESTORE_STORAGE_LIMIT_MB: z.coerce.number().int().min(100).max(500000).default(1024),
   NEON_STORAGE_LIMIT_MB: z.coerce.number().int().min(100).max(500000).default(1024),
   NEON_API_KEY: z.string().optional().default(''),
   NEON_PROJECT_ID: z.string().optional().default(''),
