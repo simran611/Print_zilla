@@ -450,15 +450,15 @@ async function resolveBestCategoryThumbnails(
 const ANIME_SERIES_EXPANSIONS: Record<string, string[]> = {
   'attack on titan': ['attack on titan', 'shingeki no kyojin', 'eren yeager', 'levi ackerman', 'mikasa ackerman', 'colossal titan'],
   'death note': ['death note', 'ryuk', 'light yagami', 'misa amane', 'l death note'],
-  'black clover': ['black clover', 'asta black clover', 'yami sukehiro', 'demon dweller', 'nero black clover'],
-  naruto: ['naruto', 'sasuke uchiha', 'kakashi hatake', 'itachi uchiha', 'akatsuki'],
+  'black clover': ['black clover', 'asta', 'yami sukehiro', 'demon dweller', 'nero'],
+  'naruto shippuden': ['naruto shippuden', 'naruto', 'sasuke uchiha', 'kakashi hatake', 'itachi uchiha', 'akatsuki'],
   'one piece': ['one piece', 'monkey d luffy', 'luffy', 'roronoa zoro', 'tony tony chopper'],
   'dragon ball': ['dragon ball', 'son goku', 'goku', 'vegeta', 'shenron'],
   'jujutsu kaisen': ['jujutsu kaisen', 'gojo satoru', 'sukuna', 'yuji itadori', 'megumi fushiguro'],
-  'demon slayer': ['demon slayer', 'tanjiro', 'nezuko', 'zenitsu', 'rengoku'],
-  'chainsaw man': ['chainsaw man', 'denji chainsaw', 'pochita', 'makima'],
+  'demon slayer': ['demon slayer', 'kimetsu no yaiba', 'tanjiro', 'nezuko', 'zenitsu', 'rengoku'],
+  'chainsaw man': ['chainsaw man', 'denji', 'pochita', 'makima'],
   'solo leveling': ['solo leveling', 'sung jinwoo', 'igris', 'kasaka'],
-  bleach: ['bleach anime', 'ichigo kurosaki', 'rukia kuchiki', 'kenpachi zaraki'],
+  bleach: ['bleach', 'ichigo kurosaki', 'rukia kuchiki', 'kenpachi zaraki'],
   'my hero academia': ['my hero academia', 'izuku midoriya', 'bakugo', 'all might'],
   'hunter x hunter': ['hunter x hunter', 'gon freecss', 'killua zoldyck', 'hisoka'],
   'spy x family': ['spy x family', 'anya forger', 'yor forger'],
@@ -467,16 +467,63 @@ const ANIME_SERIES_EXPANSIONS: Record<string, string[]> = {
   evangelion: ['evangelion', 'eva-01', 'rei ayanami', 'asuka langley'],
 };
 
-function matchAnimeSeries(term: string): { series: string; aliases: string[] } | null {
-  const lower = term.trim().toLowerCase();
-  const matched = Object.entries(ANIME_SERIES_EXPANSIONS).find(
-    ([series, aliases]) => lower.includes(series) || aliases.some((a) => lower === a)
-  );
-  return matched ? { series: matched[0], aliases: matched[1] } : null;
+const COMPOUND_QUERY_EQUIVALENTS: Record<string, string[]> = {
+  spiderman: ['spiderman', 'spider man'],
+  'spider man': ['spider man', 'spiderman'],
+  ironman: ['ironman', 'iron man'],
+  'iron man': ['iron man', 'ironman'],
+  batman: ['batman', 'bat man'],
+  superman: ['superman', 'super man'],
+  deadpool: ['deadpool', 'dead pool'],
+  onepiece: ['onepiece', 'one piece'],
+  keychain: ['keychain', 'key chain'],
+  'key chain': ['key chain', 'keychain'],
+  dummy13: ['dummy13', 'dummy 13'],
+  'dummy 13': ['dummy 13', 'dummy13'],
+  hueforge: ['hueforge', 'hue forge'],
+  darthvader: ['darthvader', 'darth vader'],
+  actionfigure: ['actionfigure', 'action figure'],
+};
+
+function normalizeForExactSearch(value: string): string {
+  return value
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
 function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function matchesSearchTokenStrict(normalizedHaystack: string, rawToken: string): boolean {
+  const token = normalizeForExactSearch(rawToken);
+  if (!token || !normalizedHaystack) return false;
+  const escaped = escapeRegExp(token);
+  // Short words (<=4 chars like "cat", "art", "man", "toy") require full word/plural match
+  // so "cat" does not match "certificate" and "art" does not match "print in parts".
+  const pattern =
+    token.length <= 4
+      ? new RegExp(`(?:^|\\s)${escaped}(?:s|es)?(?:$|\\s)`)
+      : new RegExp(`(?:^|\\s)${escaped}`);
+  return pattern.test(normalizedHaystack);
+}
+
+function matchesPhraseStrict(normalizedHaystack: string, phrase: string): boolean {
+  const tokens = normalizeForExactSearch(phrase)
+    .split(' ')
+    .filter((tok) => tok.length > 0);
+  if (tokens.length === 0) return false;
+  return tokens.every((tok) => matchesSearchTokenStrict(normalizedHaystack, tok));
+}
+
+function matchAnimeSeries(term: string): { series: string; aliases: string[] } | null {
+  const lower = normalizeForExactSearch(term);
+  // Only expand when user searches the exact series name (e.g. "dragon ball", "demon slayer"),
+  // never when searching a specific character ("goku", "tanjiro") or adding qualifiers ("naruto lamp").
+  const entry = ANIME_SERIES_EXPANSIONS[lower];
+  return entry ? { series: lower, aliases: entry } : null;
 }
 
 function hasWordBoundaryMatch(textLower: string, phraseLower: string): boolean {
@@ -527,22 +574,43 @@ const ONE_PIECE_ANIME_KEYWORDS = [
 
 interface SearchFilterContext {
   primaryTerm: string;
+  phraseVariants: string[];
   terms: string[];
   matchedSeries: string | null;
   whereClause: Prisma.ProductWhereInput;
+}
+
+function buildPhraseVariants(term: string): string[] {
+  const normalized = normalizeForExactSearch(term);
+  const direct = COMPOUND_QUERY_EQUIVALENTS[normalized];
+  if (direct) {
+    return [...new Set([term, ...direct])];
+  }
+  const tokens = normalized.split(' ').filter(Boolean);
+  if (tokens.length === 1) {
+    const equiv = COMPOUND_QUERY_EQUIVALENTS[tokens[0]];
+    if (equiv) return [...new Set([term, ...equiv])];
+  } else if (tokens.length >= 2) {
+    const joined = tokens.join('');
+    const equiv = COMPOUND_QUERY_EQUIVALENTS[joined];
+    if (equiv) return [...new Set([term, ...equiv])];
+  }
+  return [term];
 }
 
 function buildSearchFilter(rawTerm: string): SearchFilterContext {
   const term = rawTerm.trim();
   const lowerTerm = term.toLowerCase();
   const matchedAnime = matchAnimeSeries(term);
-  const terms = matchedAnime ? [...new Set([term, ...matchedAnime.aliases])] : [term];
+  const phraseVariants = buildPhraseVariants(term);
+  const terms = matchedAnime
+    ? [...new Set([...phraseVariants, ...matchedAnime.aliases])]
+    : phraseVariants;
 
   const orClauses: Prisma.ProductWhereInput[] = [];
   for (const t of terms) {
     const lower = t.toLowerCase();
     const hyphenated = lower.replace(/\s+/g, '-');
-    const isPrimaryTerm = lower === lowerTerm;
 
     orClauses.push(
       { name: { contains: t, mode: 'insensitive' } },
@@ -550,29 +618,20 @@ function buildSearchFilter(rawTerm: string): SearchFilterContext {
       { tags: { has: hyphenated } }
     );
 
-    if (isPrimaryTerm && term.length >= 3 && !matchedAnime) {
-      orClauses.push(
-        { shortDescription: { contains: t, mode: 'insensitive' } },
-        { category: { name: { contains: t, mode: 'insensitive' } } }
-      );
+    const variantTokens = normalizeForExactSearch(t)
+      .split(' ')
+      .filter((tok) => tok.length >= 2);
+    if (variantTokens.length >= 2) {
+      orClauses.push({
+        AND: variantTokens.map((tok) => ({
+          name: { contains: tok, mode: 'insensitive' },
+        })),
+      });
     }
   }
 
-  const queryTokens = lowerTerm
-    .split(/\s+/)
-    .map((tok) => tok.trim())
-    .filter((tok) => tok.length >= 3);
-
-  if (!matchedAnime && queryTokens.length >= 2) {
-    orClauses.push({
-      AND: queryTokens.map((tok) => ({
-        name: { contains: tok, mode: 'insensitive' },
-      })),
-    });
-  }
-
   const andParts: Prisma.ProductWhereInput[] = [{ OR: orClauses }];
-  if (lowerTerm === 'one piece') {
+  if (normalizeForExactSearch(lowerTerm) === 'one piece') {
     andParts.push(
       { NOT: { name: { contains: 'in one piece', mode: 'insensitive' } } },
       { NOT: { name: { contains: 'printed in one', mode: 'insensitive' } } },
@@ -582,10 +641,31 @@ function buildSearchFilter(rawTerm: string): SearchFilterContext {
 
   return {
     primaryTerm: term,
+    phraseVariants,
     terms,
     matchedSeries: matchedAnime?.series ?? null,
     whereClause: andParts.length === 1 ? andParts[0] : { AND: andParts },
   };
+}
+
+export function filterExactSearchProducts<
+  T extends Pick<ProductWithRelations, 'name' | 'tags'>
+>(candidates: T[], ctx: SearchFilterContext): T[] {
+  const matchPhrases = ctx.matchedSeries ? ctx.terms : ctx.phraseVariants;
+  const nameMatches = candidates.filter((p) => {
+    const normalizedName = normalizeForExactSearch(p.name);
+    return matchPhrases.some((phrase) => matchesPhraseStrict(normalizedName, phrase));
+  });
+
+  if (nameMatches.length > 0) {
+    return nameMatches;
+  }
+
+  // Fallback only when zero product titles match: require strict word-boundary match in tags.
+  return candidates.filter((p) => {
+    const normalizedTags = normalizeForExactSearch((p.tags ?? []).join(' '));
+    return matchPhrases.some((phrase) => matchesPhraseStrict(normalizedTags, phrase));
+  });
 }
 
 const COLLECTOR_FIGURE_KEYWORDS = [
@@ -715,37 +795,53 @@ function scoreSearchResult(
   ctx: SearchFilterContext
 ): number {
   const primaryLower = ctx.primaryTerm.toLowerCase();
+  const primaryNorm = normalizeForExactSearch(ctx.primaryTerm);
   const primaryHyphenated = primaryLower.replace(/\s+/g, '-');
   const nameLower = p.name.toLowerCase();
+  const nameNorm = normalizeForExactSearch(p.name);
   const tagsLower = p.tags.map((t) => t.toLowerCase());
   const categorySlug = p.category.slug;
 
   let score = 0;
 
-  if (nameLower === primaryLower) {
-    score += 1000;
-  } else if (hasWordBoundaryMatch(nameLower, primaryLower)) {
+  if (nameLower === primaryLower || nameNorm === primaryNorm) {
+    score += 2000;
+  } else if (nameNorm.startsWith(`${primaryNorm} `) || nameLower.startsWith(primaryLower)) {
+    score += 650;
+  } else if (
+    hasWordBoundaryMatch(nameLower, primaryLower) ||
+    hasWordBoundaryMatch(nameNorm, primaryNorm)
+  ) {
     score += 500;
-  } else if (nameLower.includes(primaryLower)) {
+  } else if (
+    ctx.phraseVariants.some(
+      (v) =>
+        hasWordBoundaryMatch(nameLower, v.toLowerCase()) ||
+        hasWordBoundaryMatch(nameNorm, normalizeForExactSearch(v))
+    )
+  ) {
+    score += 500;
+  } else if (nameLower.includes(primaryLower) || nameNorm.includes(primaryNorm)) {
     score += 220;
   }
 
-  const queryTokens = primaryLower
-    .split(/\s+/)
-    .map((tok) => tok.trim())
-    .filter((tok) => tok.length >= 2);
-  if (queryTokens.length >= 2 && queryTokens.every((tok) => hasWordBoundaryMatch(nameLower, tok))) {
-    score += 120;
+  const queryTokens = primaryNorm.split(' ').filter((tok) => tok.length >= 2);
+  if (
+    queryTokens.length >= 2 &&
+    queryTokens.every((tok) => matchesSearchTokenStrict(nameNorm, tok))
+  ) {
+    score += 350;
   }
 
   for (const alias of ctx.terms) {
     const aliasLower = alias.toLowerCase();
-    if (aliasLower === primaryLower) continue;
-    if (hasWordBoundaryMatch(nameLower, aliasLower)) {
+    const aliasNorm = normalizeForExactSearch(alias);
+    if (aliasLower === primaryLower || aliasNorm === primaryNorm) continue;
+    if (hasWordBoundaryMatch(nameLower, aliasLower) || hasWordBoundaryMatch(nameNorm, aliasNorm)) {
       score += 360;
       break;
     }
-    if (nameLower.includes(aliasLower)) {
+    if (nameLower.includes(aliasLower) || nameNorm.includes(aliasNorm)) {
       score += 180;
       break;
     }
@@ -1172,11 +1268,35 @@ export async function registerCatalogRoutes(
     const skip = (query.page - 1) * query.limit;
 
     const loadProductsPage = async () => {
+      if (searchContext) {
+        const searchCandidateLimit = 400;
+        const [rawCount, candidates] = await Promise.all([
+          prisma.product.count({ where }),
+          prisma.product.findMany({
+            where,
+            orderBy,
+            take: searchCandidateLimit,
+            include: PRODUCT_SERIALIZE_INCLUDE,
+          }),
+        ]);
+
+        const exactMatches = filterExactSearchProducts(candidates, searchContext);
+        const orderedMatches = usePrioritizedPopular
+          ? [...exactMatches].sort(
+              (a, b) => scoreSearchResult(b, searchContext!) - scoreSearchResult(a, searchContext!)
+            )
+          : exactMatches;
+        const exactTotal =
+          candidates.length < searchCandidateLimit
+            ? orderedMatches.length
+            : Math.max(orderedMatches.length, rawCount);
+
+        return [exactTotal, orderedMatches.slice(skip, skip + query.limit)] as const;
+      }
+
       if (usePrioritizedPopular && skip + query.limit <= 240) {
-        const poolTake = searchContext
-          ? Math.min(300, Math.max(48, query.page * query.limit + 16))
-          : Math.min(300, Math.max(60, query.page * query.limit + 24));
-        const makerworldTake = searchContext ? Math.min(24, poolTake) : Math.min(48, poolTake);
+        const poolTake = Math.min(300, Math.max(60, query.page * query.limit + 24));
+        const makerworldTake = Math.min(48, poolTake);
         const makerworldWhere: Prisma.ProductWhereInput = {
           AND: [
             where,
@@ -1212,10 +1332,8 @@ export async function registerCatalogRoutes(
           deduped.set(item.id, item);
         }
 
-        const ranked = [...deduped.values()].sort((a, b) =>
-          searchContext
-            ? scoreSearchResult(b, searchContext) - scoreSearchResult(a, searchContext)
-            : scoreCollectorFigureQuality(b) - scoreCollectorFigureQuality(a)
+        const ranked = [...deduped.values()].sort(
+          (a, b) => scoreCollectorFigureQuality(b) - scoreCollectorFigureQuality(a)
         );
         return [count, ranked.slice(skip, skip + query.limit)] as const;
       }
@@ -1288,23 +1406,20 @@ export async function registerCatalogRoutes(
           where: {
             AND: [publishedWhereClause(), searchContext.whereClause],
           },
-          take: 24,
+          take: 60,
           orderBy: [{ externalPrintsCount: 'desc' }, { reviewCount: 'desc' }],
           include: PRODUCT_SERIALIZE_INCLUDE,
         }),
         prisma.category.findMany({
           where: {
             isActive: true,
-            OR: [
-              { name: { contains: term, mode: 'insensitive' } },
-              { description: { contains: term, mode: 'insensitive' } },
-            ],
+            name: { contains: term, mode: 'insensitive' },
           },
           take: 4,
         }),
       ]);
 
-      const products = [...candidateProducts]
+      const products = filterExactSearchProducts(candidateProducts, searchContext)
         .sort((a, b) => scoreSearchResult(b, searchContext) - scoreSearchResult(a, searchContext))
         .slice(0, 6);
 
