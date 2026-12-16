@@ -2,8 +2,16 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { PrismaClient } from '@prisma/client';
 import type { AppEnv } from '../config/env.js';
-import { getFirestoreClient, isFirestoreConfigured } from '../db/firestore.js';
+import {
+  getFirestoreClient,
+  isFirestoreEnabledForEnv,
+} from '../db/firestore.js';
 import { getImageStorageDir } from './imageCacheService.js';
+import {
+  type FailoverStatusSnapshot,
+  getFailoverStatusSnapshot,
+  OVERFLOW_COLLECTIONS,
+} from './storageOverflowService.js';
 
 export type QuotaHealthStatus = 'ok' | 'warning' | 'critical';
 
@@ -115,6 +123,7 @@ export interface InfrastructureTelemetry {
   fileStorage: FileStorageTelemetry;
   vercel: VercelPlatformTelemetry;
   github: GitHubRepoTelemetry;
+  failover: FailoverStatusSnapshot;
   warnings: InfrastructureWarning[];
 }
 
@@ -288,7 +297,7 @@ async function measureFirestoreStorage(
   forceRefresh = false
 ): Promise<FirestoreStorageSnapshot> {
   const projectId = readConfiguredFirebaseProjectId(env);
-  if (env.NODE_ENV === 'test' || !isFirestoreConfigured()) {
+  if (env.NODE_ENV === 'test' || !isFirestoreEnabledForEnv(env)) {
     return {
       reachable: false,
       projectId,
@@ -333,6 +342,28 @@ async function measureFirestoreStorage(
       measuredBytes += docBytes;
       if (docBytes >= 700 * 1024) oversizedDocsCount++;
     }
+
+    // Measure overflow collections via count() + 50-doc sample to preserve Spark read quota
+    const overflowCols = Object.values(OVERFLOW_COLLECTIONS);
+    const overflowResults = await Promise.all(
+      overflowCols.map(async (colName) => {
+        const colRef = db.collection(colName);
+        const [cntSnap, sampleSnap] = await Promise.all([
+          colRef.count().get(),
+          colRef.limit(50).get(),
+        ]);
+        const count = cntSnap.data().count;
+        if (count === 0 || sampleSnap.empty) return 0;
+        let sampleBytes = 0;
+        for (const d of sampleSnap.docs) {
+          const b = Buffer.byteLength(JSON.stringify(d.data()), 'utf8') + 128;
+          sampleBytes += b;
+          if (b >= 700 * 1024) oversizedDocsCount++;
+        }
+        return Math.round((sampleBytes / sampleSnap.size) * count);
+      })
+    );
+    measuredBytes += overflowResults.reduce((sum, b) => sum + b, 0);
 
     const snapshot: FirestoreStorageSnapshot = {
       reachable: true,
@@ -594,7 +625,7 @@ export async function collectInfrastructureTelemetry(params: {
   };
 
   // 4b. Cloud Firestore Storage
-  const fsConfigured = isFirestoreConfigured();
+  const fsConfigured = isFirestoreEnabledForEnv(env);
   const fsLimitMb = env.FIRESTORE_STORAGE_LIMIT_MB;
   const fsUsedMb = toMb(fsStats.measuredBytes);
   const fsUsedKb = Number((fsStats.measuredBytes / 1024).toFixed(1));
@@ -624,13 +655,19 @@ export async function collectInfrastructureTelemetry(params: {
     dailyFreeReads: 50_000,
     dailyFreeWrites: 20_000,
     note: fsStats.reachable
-      ? `Measured live across ${fsStats.chatThreadsCount} chat thread(s) & ${fsStats.reviewsCount} review doc(s). Spark free tier: 1 GiB storage, 50k reads/day, 20k writes/day.`
+      ? `Measured live across ${fsStats.chatThreadsCount} chat thread(s), ${fsStats.reviewsCount} review doc(s) & any Neon overflow collections. Spark free tier: 1 GiB storage, 50k reads/day, 20k writes/day.`
       : fsConfigured
         ? isTest
           ? 'Firestore storage probe skipped in test environment.'
           : 'Firebase credentials configured; Firestore collection metrics temporarily unavailable.'
         : 'Firebase credentials not configured; chats & reviews fall back to Neon Postgres.',
   };
+
+  const failover = await getFailoverStatusSnapshot({
+    env,
+    neonUsedPct: neon.usedPercent,
+    firestoreUsedPct: firestore.usedPercent,
+  });
 
   // 5. Proactive Pre-Breakage Warnings
   const warnings: InfrastructureWarning[] = [];
@@ -775,12 +812,24 @@ export async function collectInfrastructureTelemetry(params: {
     }
   }
 
+  if (failover.active) {
+    warnings.push({
+      id: 'neon-firestore-failover-active',
+      platform: 'firestore',
+      severity: 'info',
+      title: `Emergency Neon -> Firestore failover ACTIVE (Neon ${neon.usedPercent}% >= ${failover.thresholdPct}%)`,
+      detail: 'Heavy MakerWorld payloads, analytics events, and new leads are spilling to Cloud Firestore automatically with zero duplication.',
+      actionHint: 'Run Safe Offload in System Health if needed to reclaim additional Neon space.',
+    });
+  }
+
   return {
     neon,
     firestore,
     fileStorage,
     vercel,
     github,
+    failover,
     warnings,
   };
 }

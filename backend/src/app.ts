@@ -153,7 +153,7 @@ export async function buildApp(options: BuildAppOptions): Promise<{
   });
   await registerAdminRoutes(app, prisma, env);
   await registerAdminModuleRoutes(app, prisma, redis, env);
-  await registerStoreEngagementRoutes(app, prisma, env.AUTH_JWT_SECRET);
+  await registerStoreEngagementRoutes(app, prisma, env.AUTH_JWT_SECRET, env);
 
   return { app, prisma, redis };
 }

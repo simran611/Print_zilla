@@ -1,20 +1,27 @@
 import type { FastifyInstance } from 'fastify';
 import type { PrismaClient } from '@prisma/client';
 import { z } from 'zod';
-import { isFirestoreConfigured } from '../db/firestore.js';
+import type { AppEnv } from '../config/env.js';
+import { isFirestoreEnabledForEnv } from '../db/firestore.js';
 import {
   appendFirestoreChatMessage,
   createFirestoreChatThread,
   getFirestoreChatById,
   listSupportChatsForCaller,
 } from '../services/firestoreStore.js';
+import {
+  isNeonOverflowActive,
+  spillAnalyticsEventToFirestore,
+  spillLeadToFirestore,
+} from '../services/storageOverflowService.js';
 import { getOptionalAuthUser } from '../utils/auth.js';
 import { getOrCreateStoreSettings, serializeStoreSettings } from './adminModules.js';
 
 export async function registerStoreEngagementRoutes(
   app: FastifyInstance,
   prisma: PrismaClient,
-  jwtSecret: string
+  jwtSecret: string,
+  env?: AppEnv
 ) {
   // Public safe store settings (announcement bar, shipping threshold, pricing display)
   app.get('/api/v1/settings/public', async () => {
@@ -51,6 +58,28 @@ export async function registerStoreEngagementRoutes(
       })
       .parse(request.body);
 
+    const overflow = env ? await isNeonOverflowActive({ prisma, env }) : { active: false };
+    if (overflow.active) {
+      const spilled = await spillLeadToFirestore({
+        type: body.type,
+        name: body.name,
+        phone: body.phone || null,
+        email: body.email || null,
+        companyOrCity: body.companyOrCity || null,
+        subject: body.subject,
+        message: body.message,
+        rating: body.rating ?? null,
+        sourcePage: body.sourcePage || '/info/contact',
+        status: 'NEW',
+        adminNotes: null,
+      });
+      return reply.status(201).send({
+        submitted: true,
+        id: spilled.id,
+        message: 'Thanks! Our studio concierge team has received your message.',
+      });
+    }
+
     const created = await prisma.feedbackLead.create({
       data: {
         type: body.type,
@@ -86,7 +115,7 @@ export async function registerStoreEngagementRoutes(
       return { items: [] };
     }
 
-    if (isFirestoreConfigured()) {
+    if (isFirestoreEnabledForEnv(env)) {
       const threads = await listSupportChatsForCaller({
         userId: auth?.userId ?? null,
         guestToken,
@@ -156,7 +185,7 @@ export async function registerStoreEngagementRoutes(
       })
       .parse(request.body);
 
-    if (isFirestoreConfigured()) {
+    if (isFirestoreEnabledForEnv(env)) {
       const thread = await createFirestoreChatThread({
         guestToken,
         userId: auth?.userId ?? null,
@@ -248,7 +277,7 @@ export async function registerStoreEngagementRoutes(
       })
       .parse(request.body);
 
-    if (isFirestoreConfigured()) {
+    if (isFirestoreEnabledForEnv(env)) {
       const existingFs = await getFirestoreChatById(id);
       if (!existingFs) {
         return reply.status(404).send({
@@ -404,40 +433,58 @@ export async function registerStoreEngagementRoutes(
       ? body.searchQuery.trim().toLowerCase().slice(0, 200)
       : null;
 
+    const overflow = env ? await isNeonOverflowActive({ prisma, env }) : { active: false };
+
     await Promise.all([
-      prisma.storeVisitor.upsert({
-        where: { visitorKey: body.visitorKey },
-        create: {
-          visitorKey: body.visitorKey,
-          userId: auth?.userId ?? null,
-          firstVisitAt: now,
-          lastVisitAt: now,
-          visitCount: 1,
-          lastPage: body.pagePath ?? '/',
-        },
-        update: {
-          lastVisitAt: now,
-          ...(auth?.userId ? { userId: auth.userId } : {}),
-          ...(body.pagePath ? { lastPage: body.pagePath } : {}),
-          ...(body.eventType === 'PAGE_VISIT' && body.isNewSession
-            ? { visitCount: { increment: 1 } }
-            : {}),
-        },
-      }),
-      prisma.storeAnalyticsEvent.create({
-        data: {
-          visitorKey: body.visitorKey,
-          userId: auth?.userId ?? null,
-          eventType: body.eventType,
-          productId: body.productId ?? null,
-          productName: body.productName ?? null,
-          categorySlug: body.categorySlug ?? null,
-          categoryName: body.categoryName ?? null,
-          searchQuery: normalizedSearch,
-          quantity: body.quantity,
-          pagePath: body.pagePath ?? null,
-        },
-      }),
+      prisma.storeVisitor
+        .upsert({
+          where: { visitorKey: body.visitorKey },
+          create: {
+            visitorKey: body.visitorKey,
+            userId: auth?.userId ?? null,
+            firstVisitAt: now,
+            lastVisitAt: now,
+            visitCount: 1,
+            lastPage: body.pagePath ?? '/',
+          },
+          update: {
+            lastVisitAt: now,
+            ...(auth?.userId ? { userId: auth.userId } : {}),
+            ...(body.pagePath ? { lastPage: body.pagePath } : {}),
+            ...(body.eventType === 'PAGE_VISIT' && body.isNewSession
+              ? { visitCount: { increment: 1 } }
+              : {}),
+          },
+        })
+        .catch(() => {}),
+      overflow.active
+        ? spillAnalyticsEventToFirestore({
+            visitorKey: body.visitorKey,
+            userId: auth?.userId ?? null,
+            eventType: body.eventType,
+            productId: body.productId ?? null,
+            productName: body.productName ?? null,
+            categorySlug: body.categorySlug ?? null,
+            categoryName: body.categoryName ?? null,
+            searchQuery: normalizedSearch,
+            quantity: body.quantity,
+            pagePath: body.pagePath ?? null,
+            createdAt: now.toISOString(),
+          })
+        : prisma.storeAnalyticsEvent.create({
+            data: {
+              visitorKey: body.visitorKey,
+              userId: auth?.userId ?? null,
+              eventType: body.eventType,
+              productId: body.productId ?? null,
+              productName: body.productName ?? null,
+              categorySlug: body.categorySlug ?? null,
+              categoryName: body.categoryName ?? null,
+              searchQuery: normalizedSearch,
+              quantity: body.quantity,
+              pagePath: body.pagePath ?? null,
+            },
+          }),
     ]);
 
     return { ok: true };

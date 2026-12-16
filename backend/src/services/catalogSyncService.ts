@@ -14,6 +14,11 @@ import {
   resolveMaterialsFromProfiles,
   selectPrimaryAndVariantProfiles,
 } from './profileSelector.js';
+import {
+  isOffloadedStub,
+  offloadMakerWorldRawPayloadToFirestore,
+} from './storageOverflowService.js';
+import { isFirestoreConfigured } from '../db/firestore.js';
 import { syncProductVariants } from './variantSyncService.js';
 
 export interface SyncRunOptions {
@@ -29,6 +34,7 @@ export interface SyncRunOptions {
   autoImagePolicy?: AutoImagePolicy;
   allowOwnerApprovedMedia?: boolean;
   autoPublishAllImported?: boolean;
+  overflowToFirestore?: boolean;
 }
 
 export interface SyncRunSummary {
@@ -255,6 +261,23 @@ export async function runMakerWorldSync(params: {
             ? 'BLOCKED_LICENSE'
             : 'ACTIVE';
 
+          let storedRawPayload: unknown = enriched.rawPayload;
+          if (
+            (options.overflowToFirestore || isOffloadedStub(existingMw?.rawPayload)) &&
+            isFirestoreConfigured()
+          ) {
+            try {
+              storedRawPayload = await offloadMakerWorldRawPayloadToFirestore({
+                makerworldModelId: enriched.makerworldModelId,
+                providerSource: enriched.providerSource ?? provider.providerName,
+                makerworldUrl: enriched.makerworldUrl,
+                rawPayload: enriched.rawPayload,
+              });
+            } catch {
+              // Keep inline payload if Firestore fails so zero data is lost
+            }
+          }
+
         const mwRecord = await prisma.makerWorldModel.upsert({
           where: { makerworldModelId: enriched.makerworldModelId },
           create: {
@@ -289,7 +312,7 @@ export async function runMakerWorldSync(params: {
             downloadsCount: enriched.downloadsCount,
             likesCount: enriched.likesCount,
             ratingAvg: enriched.ratingAvg,
-            rawPayload: enriched.rawPayload as object,
+            rawPayload: storedRawPayload as object,
             syncStatus: resolvedSyncStatus,
             lastSyncedAt: new Date(),
           },
@@ -323,7 +346,7 @@ export async function runMakerWorldSync(params: {
             downloadsCount: enriched.downloadsCount,
             likesCount: enriched.likesCount,
             ratingAvg: enriched.ratingAvg,
-            rawPayload: enriched.rawPayload as object,
+            rawPayload: storedRawPayload as object,
             syncStatus: resolvedSyncStatus,
             lastSyncedAt: new Date(),
           },

@@ -3,7 +3,7 @@ import type { PrismaClient } from '@prisma/client';
 import type { Redis } from 'ioredis';
 import { z } from 'zod';
 import type { AppEnv } from '../config/env.js';
-import { checkFirestoreHealth, isFirestoreConfigured } from '../db/firestore.js';
+import { checkFirestoreHealth, isFirestoreEnabledForEnv } from '../db/firestore.js';
 import { checkDatabaseHealth } from '../db/prisma.js';
 import { checkRedisHealth } from '../db/redis.js';
 import {
@@ -18,6 +18,13 @@ import {
   collectInfrastructureTelemetry,
   shouldSendCriticalAlert,
 } from '../services/infrastructureHealthService.js';
+import {
+  deleteFirestoreOverflowLead,
+  listFirestoreOverflowAnalyticsEventsSince,
+  listFirestoreOverflowLeads,
+  runNeonToFirestoreOffload,
+  updateFirestoreOverflowLead,
+} from '../services/storageOverflowService.js';
 import { AppError } from '../middleware/errorHandler.js';
 import {
   isAdminWebhookConfigured,
@@ -143,7 +150,7 @@ export async function registerAdminModuleRoutes(
     const now = new Date();
     const last24h = new Date(now.getTime() - 24 * 60 * 60 * 1000);
 
-    const useFirestore = isFirestoreConfigured();
+    const useFirestore = isFirestoreEnabledForEnv(env);
     const [
       database,
       redisHealth,
@@ -165,7 +172,11 @@ export async function registerAdminModuleRoutes(
     ] = await Promise.all([
       checkDatabaseHealth(prisma),
       checkRedisHealth(redis),
-      checkFirestoreHealth(),
+      useFirestore
+        ? checkFirestoreHealth()
+        : Promise.resolve({ ok: false, configured: false, latencyMs: 0 } as Awaited<
+            ReturnType<typeof checkFirestoreHealth>
+          >),
       prisma.product.count({ where: { publishStatus: 'PUBLISHED', deletedAt: null } }),
       prisma.product.count({ where: { publishStatus: 'ARCHIVED' } }),
       prisma.product.count({
@@ -211,6 +222,10 @@ export async function registerAdminModuleRoutes(
       memoryHeapTotalMb: heapTotalMb,
       forceRefresh,
     });
+
+    if (env.NODE_ENV !== 'test' && infra.failover.active) {
+      void runNeonToFirestoreOffload({ prisma, env, reason: 'auto_threshold' }).catch(() => {});
+    }
 
     if (env.NODE_ENV !== 'test') {
       const criticalWarnings = infra.warnings.filter((w) => w.severity === 'critical');
@@ -275,6 +290,7 @@ export async function registerAdminModuleRoutes(
         github: infra.github,
         fileStorage: infra.fileStorage,
       },
+      failover: infra.failover,
       warnings: infra.warnings,
       catalog: {
         publishedProducts,
@@ -322,6 +338,19 @@ export async function registerAdminModuleRoutes(
     };
   });
 
+  app.post('/api/v1/admin/system-health/offload-to-firestore', async (request) => {
+    ensureAdminAccess(request);
+    const summary = await runNeonToFirestoreOffload({
+      prisma,
+      env,
+      reason: 'manual',
+    });
+    return {
+      ok: !summary.skippedReason,
+      summary,
+    };
+  });
+
   // -------------------------------------------------------------------------
   // 2. ANALYTICS
   // -------------------------------------------------------------------------
@@ -336,18 +365,7 @@ export async function registerAdminModuleRoutes(
     start.setUTCHours(0, 0, 0, 0);
     start.setUTCDate(start.getUTCDate() - (days - 1));
 
-    const [
-      orders,
-      quotes,
-      customers,
-      reviews,
-      chats,
-      partnerLinks,
-      categories,
-      visitors,
-      analyticsEvents,
-      activeCartItems,
-    ] = await Promise.all([
+    const analyticsBatch = await Promise.all([
       prisma.order.findMany({
         where: { deletedAt: null },
         orderBy: { createdAt: 'asc' },
@@ -379,7 +397,7 @@ export async function registerAdminModuleRoutes(
           _count: { select: { orders: { where: { deletedAt: null } } } },
         },
       }),
-      isFirestoreConfigured()
+      isFirestoreEnabledForEnv(env)
         ? listAllActiveFirestoreReviews()
             .then((rows) => rows.map((r) => ({ rating: Number(r.rating) })))
             .catch(() => [] as Array<{ rating: number }>)
@@ -387,7 +405,7 @@ export async function registerAdminModuleRoutes(
             where: { deletedAt: null },
             select: { rating: true },
           }),
-      isFirestoreConfigured()
+      isFirestoreEnabledForEnv(env)
         ? listAllAdminChats('ALL')
             .then((rows) =>
               rows.map((c) => ({
@@ -427,40 +445,87 @@ export async function registerAdminModuleRoutes(
           },
         },
       }),
-      prisma.storeVisitor.findMany({
-        select: {
-          visitorKey: true,
-          userId: true,
-          firstVisitAt: true,
-          lastVisitAt: true,
-          visitCount: true,
-        },
-      }),
-      prisma.storeAnalyticsEvent.findMany({
-        where: { createdAt: { gte: start } },
-        orderBy: { createdAt: 'desc' },
-        take: 15000,
-        select: {
-          visitorKey: true,
-          eventType: true,
-          productId: true,
-          productName: true,
-          categorySlug: true,
-          categoryName: true,
-          searchQuery: true,
-          quantity: true,
-          createdAt: true,
-        },
-      }),
-      prisma.cartItem.findMany({
-        where: { deletedAt: null, savedForLater: false },
-        select: {
-          productId: true,
-          quantity: true,
-          product: { select: { name: true, slug: true } },
-        },
-      }),
+      prisma.storeVisitor?.findMany
+        ? prisma.storeVisitor.findMany({
+            select: {
+              visitorKey: true,
+              userId: true,
+              firstVisitAt: true,
+              lastVisitAt: true,
+              visitCount: true,
+            },
+          })
+        : Promise.resolve([]),
+      prisma.storeAnalyticsEvent?.findMany
+        ? prisma.storeAnalyticsEvent.findMany({
+            where: { createdAt: { gte: start } },
+            orderBy: { createdAt: 'desc' },
+            take: 15000,
+            select: {
+              id: true,
+              visitorKey: true,
+              eventType: true,
+              productId: true,
+              productName: true,
+              categorySlug: true,
+              categoryName: true,
+              searchQuery: true,
+              quantity: true,
+              createdAt: true,
+            },
+          })
+        : Promise.resolve([]),
+      prisma.cartItem?.findMany
+        ? prisma.cartItem.findMany({
+            where: { deletedAt: null, savedForLater: false },
+            select: {
+              productId: true,
+              quantity: true,
+              product: { select: { name: true, slug: true } },
+            },
+          })
+        : Promise.resolve([]),
+      isFirestoreEnabledForEnv(env) && env.NODE_ENV !== 'test'
+        ? listFirestoreOverflowAnalyticsEventsSince(start)
+        : Promise.resolve([]),
     ]);
+
+    const [
+      orders,
+      quotes,
+      customers,
+      reviews,
+      chats,
+      partnerLinks,
+      categories,
+      visitors,
+      prismaAnalyticsEvents,
+      activeCartItems,
+      fsAnalyticsEvents,
+    ] = analyticsBatch;
+
+    type MergedAnalyticsEvent = {
+      id: string;
+      visitorKey: string;
+      eventType: string;
+      productId: string | null;
+      productName: string | null;
+      categorySlug: string | null;
+      categoryName: string | null;
+      searchQuery: string | null;
+      quantity: number;
+      createdAt: Date;
+    };
+    const dedupedEventsMap = new Map<string, MergedAnalyticsEvent>();
+    for (const ev of prismaAnalyticsEvents) {
+      dedupedEventsMap.set(ev.id, ev);
+    }
+    for (const ev of fsAnalyticsEvents) {
+      if (!dedupedEventsMap.has(ev.id)) {
+        dedupedEventsMap.set(ev.id, ev);
+      }
+    }
+    const analyticsEvents = Array.from(dedupedEventsMap.values());
 
     const dayBuckets = new Map<
       string,
@@ -882,7 +947,7 @@ export async function registerAdminModuleRoutes(
       })
       .parse(request.query);
 
-    if (isFirestoreConfigured()) {
+    if (isFirestoreEnabledForEnv(env)) {
       const threads = await listAllAdminChats(status);
       return {
         items: threads.map((t) => {
@@ -941,7 +1006,7 @@ export async function registerAdminModuleRoutes(
     ensureAdminAccess(request);
     const { id } = z.object({ id: z.string().min(1) }).parse(request.params);
 
-    if (isFirestoreConfigured()) {
+    if (isFirestoreEnabledForEnv(env)) {
       const fsThread = await getFirestoreChatById(id);
       if (!fsThread) {
         throw new AppError('Chat conversation not found', 404, 'CHAT_NOT_FOUND');
@@ -1025,7 +1090,7 @@ export async function registerAdminModuleRoutes(
       })
       .parse(request.body);
 
-    if (isFirestoreConfigured()) {
+    if (isFirestoreEnabledForEnv(env)) {
       const thread = await createFirestoreChatThread({
         customerName: body.customerName,
         customerPhone: body.customerPhone || null,
@@ -1077,7 +1142,7 @@ export async function registerAdminModuleRoutes(
       })
       .parse(request.body);
 
-    if (isFirestoreConfigured()) {
+    if (isFirestoreEnabledForEnv(env)) {
       const appended = await appendFirestoreChatMessage({
         threadId: id,
         senderType: 'ADMIN',
@@ -1146,7 +1211,7 @@ export async function registerAdminModuleRoutes(
       })
       .parse(request.body);
 
-    if (isFirestoreConfigured()) {
+    if (isFirestoreEnabledForEnv(env)) {
       const updatedFs = await updateFirestoreChatThread(id, {
         ...(body.status ? { status: body.status } : {}),
         ...(body.subject ? { subject: body.subject } : {}),
@@ -1187,12 +1252,13 @@ export async function registerAdminModuleRoutes(
   // -------------------------------------------------------------------------
   app.get('/api/v1/admin/feedback-leads', async (request) => {
     ensureAdminAccess(request);
-    const useFirestore = isFirestoreConfigured();
-    const [leads, prismaReviews, fsRawReviews] = await Promise.all([
+    const useFirestore = isFirestoreEnabledForEnv(env);
+    const [prismaLeads, fsOverflowLeads, prismaReviews, fsRawReviews] = await Promise.all([
       prisma.feedbackLead.findMany({
         orderBy: { createdAt: 'desc' },
         take: 200,
       }),
+      useFirestore && env.NODE_ENV !== 'test' ? listFirestoreOverflowLeads() : Promise.resolve([]),
       useFirestore
         ? Promise.resolve([])
         : prisma.productReview.findMany({
@@ -1206,6 +1272,41 @@ export async function registerAdminModuleRoutes(
           }),
       useFirestore ? listAllActiveFirestoreReviews().catch(() => []) : Promise.resolve([]),
     ]);
+
+    const mergedLeadsMap = new Map<
+      string,
+      {
+        id: string;
+        type: string;
+        name: string;
+        phone: string | null;
+        email: string | null;
+        companyOrCity: string | null;
+        subject: string;
+        message: string;
+        rating: number | null;
+        sourcePage: string | null;
+        status: string;
+        adminNotes: string | null;
+        createdAt: Date;
+        updatedAt: Date;
+      }
+    >();
+    for (const l of prismaLeads) {
+      mergedLeadsMap.set(l.id, l);
+    }
+    for (const fl of fsOverflowLeads) {
+      if (!mergedLeadsMap.has(fl.id)) {
+        mergedLeadsMap.set(fl.id, {
+          ...fl,
+          createdAt: new Date(fl.createdAt),
+          updatedAt: new Date(fl.updatedAt),
+        });
+      }
+    }
+    const leads = Array.from(mergedLeadsMap.values())
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
+      .slice(0, 200);
 
     let formattedReviews: Array<{
       id: string;
@@ -1373,6 +1474,19 @@ export async function registerAdminModuleRoutes(
       })
       .parse(request.body);
 
+    const existingPrismaLead = await prisma.feedbackLead.findUnique({ where: { id } });
+    if (!existingPrismaLead && isFirestoreEnabledForEnv(env)) {
+      const updatedFs = await updateFirestoreOverflowLead(id, {
+        ...(body.status ? { status: body.status } : {}),
+        ...(body.type ? { type: body.type } : {}),
+        ...(body.adminNotes !== undefined ? { adminNotes: body.adminNotes } : {}),
+      });
+      if (!updatedFs) {
+        throw new AppError('Lead not found', 404, 'LEAD_NOT_FOUND');
+      }
+      return { lead: updatedFs };
+    }
+
     const updated = await prisma.feedbackLead.update({
       where: { id },
       data: {
@@ -1394,6 +1508,11 @@ export async function registerAdminModuleRoutes(
   app.delete('/api/v1/admin/feedback-leads/:id', async (request) => {
     ensureAdminAccess(request);
     const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
+    const existingPrismaLead = await prisma.feedbackLead.findUnique({ where: { id } });
+    if (!existingPrismaLead && isFirestoreEnabledForEnv(env)) {
+      await deleteFirestoreOverflowLead(id);
+      return { deleted: true, id };
+    }
     await prisma.feedbackLead.delete({ where: { id } });
     return { deleted: true, id };
   });
@@ -1702,7 +1821,7 @@ export async function registerAdminModuleRoutes(
           createdAt: true,
         },
       }),
-      isFirestoreConfigured()
+      isFirestoreEnabledForEnv(env)
         ? listAllAdminChats('OPEN')
             .then((rows) =>
               rows.slice(0, 6).map((c) => ({

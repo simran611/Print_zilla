@@ -5,7 +5,7 @@ import type { FastifyInstance } from 'fastify';
 import type { PrismaClient } from '@prisma/client';
 import { z } from 'zod';
 import type { AppEnv } from '../config/env.js';
-import { isFirestoreConfigured } from '../db/firestore.js';
+import { isFirestoreEnabledForEnv } from '../db/firestore.js';
 import { createProviderByType } from '../integrations/makerworld/providerFactory.js';
 import { AppError } from '../middleware/errorHandler.js';
 import { runMakerWorldSync } from '../services/catalogSyncService.js';
@@ -13,6 +13,11 @@ import {
   listFirestoreProductReviews,
   softDeleteFirestoreProductReview,
 } from '../services/firestoreStore.js';
+import {
+  isNeonOverflowActive,
+  isOffloadedStub,
+  resolveMakerWorldRawPayload,
+} from '../services/storageOverflowService.js';
 import { sendTransactionalEmail } from '../services/notificationGateway.js';
 import {
   buildNotificationGatewayFromEnv,
@@ -224,32 +229,38 @@ export async function registerAdminRoutes(
     });
 
     return {
-      items: filtered.map((o) => ({
-        id: o.id,
-        orderNumber: o.orderNumber,
-        status: o.status,
-        paymentStatus: o.paymentStatus,
-        paymentMethod: o.paymentMethod,
-        subtotalMrpInr: Math.round(o.subtotalMrpPaise / 100),
-        discountInr: Math.round(o.discountPaise / 100),
-        deliveryFeeInr: Math.round(o.deliveryFeePaise / 100),
-        totalAmountInr: Math.round(o.totalAmountPaise / 100),
-        trackingNumber: o.trackingNumber,
-        courierName: o.courierName,
-        shippingAddress: o.shippingAddressSnapshot,
-        customer: {
-          id: o.user.id,
-          name: o.user.fullName,
-          phone: o.user.phone,
-          email: o.user.email,
-        },
-        createdAt: o.createdAt.toISOString(),
-        itemsCount: o.items.reduce((s, i) => s + i.quantity, 0),
-        items: o.items.map((item) => {
-          const upstreamUrl =
-            item.printFileUrlSnapshot ??
-            item.product?.printFileUrl ??
-            extractRawDownloadUrl(item.product?.makerworldRef?.rawPayload);
+      items: await Promise.all(
+        filtered.map(async (o) => ({
+          id: o.id,
+          orderNumber: o.orderNumber,
+          status: o.status,
+          paymentStatus: o.paymentStatus,
+          paymentMethod: o.paymentMethod,
+          subtotalMrpInr: Math.round(o.subtotalMrpPaise / 100),
+          discountInr: Math.round(o.discountPaise / 100),
+          deliveryFeeInr: Math.round(o.deliveryFeePaise / 100),
+          totalAmountInr: Math.round(o.totalAmountPaise / 100),
+          trackingNumber: o.trackingNumber,
+          courierName: o.courierName,
+          shippingAddress: o.shippingAddressSnapshot,
+          customer: {
+            id: o.user.id,
+            name: o.user.fullName,
+            phone: o.user.phone,
+            email: o.user.email,
+          },
+          createdAt: o.createdAt.toISOString(),
+          itemsCount: o.items.reduce((s, i) => s + i.quantity, 0),
+          items: await Promise.all(
+            o.items.map(async (item) => {
+              const rawPayload = item.product?.makerworldRef?.rawPayload;
+              const resolvedRaw = isOffloadedStub(rawPayload)
+                ? await resolveMakerWorldRawPayload(rawPayload)
+                : rawPayload;
+              const upstreamUrl =
+                item.printFileUrlSnapshot ??
+                item.product?.printFileUrl ??
+                extractRawDownloadUrl(resolvedRaw);
           const hasLocalFile = Boolean(item.product?.printFileStorageKey);
           return {
             id: item.id,
@@ -285,14 +296,16 @@ export async function registerAdminRoutes(
                 ? `/api/v1/admin/orders/${o.id}/items/${item.id}/print-file`
                 : null,
           };
-        }),
-        statusHistory: o.statusHistory.map((h) => ({
-          fromStatus: h.fromStatus,
-          toStatus: h.toStatus,
-          note: h.note,
-          createdAt: h.createdAt.toISOString(),
-        })),
-      })),
+            })
+          ),
+          statusHistory: o.statusHistory.map((h) => ({
+            fromStatus: h.fromStatus,
+            toStatus: h.toStatus,
+            note: h.note,
+            createdAt: h.createdAt.toISOString(),
+          })),
+        }))
+      ),
     };
   });
 
@@ -489,10 +502,13 @@ export async function registerAdminRoutes(
       }
     }
 
+    const resolvedRawForPrintFile = isOffloadedStub(item.product?.makerworldRef?.rawPayload)
+      ? await resolveMakerWorldRawPayload(item.product?.makerworldRef?.rawPayload)
+      : item.product?.makerworldRef?.rawPayload;
     const remoteUrl =
       item.printFileUrlSnapshot ??
       item.product?.printFileUrl ??
-      extractRawDownloadUrl(item.product?.makerworldRef?.rawPayload);
+      extractRawDownloadUrl(resolvedRawForPrintFile);
 
     if (remoteUrl && isSafeExternalHttpUrl(remoteUrl)) {
       const upstream = await fetch(remoteUrl, { signal: AbortSignal.timeout(20_000) });
@@ -593,7 +609,7 @@ export async function registerAdminRoutes(
     const isUuid =
       /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
 
-    const useFirestore = isFirestoreConfigured();
+    const useFirestore = isFirestoreEnabledForEnv(env);
     const product = await prisma.product.findFirst({
       where: isUuid ? { OR: [{ id }, { slug: id }] } : { slug: id },
       include: {
@@ -951,7 +967,7 @@ export async function registerAdminRoutes(
       .object({ productId: z.string().uuid(), reviewId: z.string().min(1) })
       .parse(request.params);
 
-    if (isFirestoreConfigured()) {
+    if (isFirestoreEnabledForEnv(env)) {
       const fsStats = await softDeleteFirestoreProductReview(productId, reviewId);
       if (!fsStats) {
         throw new AppError('Review not found', 404, 'REVIEW_NOT_FOUND');
@@ -1252,6 +1268,7 @@ export async function registerAdminRoutes(
       siteName = source.name;
     }
 
+    const overflowCheck = await isNeonOverflowActive({ prisma, env });
     const provider = createProviderByType(env, body.providerType, { feedUrl, siteName });
     const summary = await runMakerWorldSync({
       prisma,
@@ -1265,6 +1282,7 @@ export async function registerAdminRoutes(
         autoImagePolicy: env.MAKERWORLD_AUTO_IMAGE_POLICY,
         allowOwnerApprovedMedia: true,
         autoPublishAllImported: true,
+        overflowToFirestore: overflowCheck.active,
       },
     });
 
@@ -1382,6 +1400,7 @@ export async function registerAdminRoutes(
         ...queries.map((q) => ({ query: q, categoryIds: body.categoryIds })),
       ];
 
+      const overflowCheck = await isNeonOverflowActive({ prisma, env });
       for (const job of providerJobs) {
         try {
           const summary = await runMakerWorldSync({
@@ -1398,6 +1417,7 @@ export async function registerAdminRoutes(
               autoImagePolicy: env.MAKERWORLD_AUTO_IMAGE_POLICY,
               allowOwnerApprovedMedia: true,
               autoPublishAllImported: true,
+              overflowToFirestore: overflowCheck.active,
             },
           });
           results.push({

@@ -60,6 +60,7 @@ export const SystemHealthPanel: React.FC<Props> = ({ onToast }) => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [clearingCache, setClearingCache] = useState(false);
+  const [offloading, setOffloading] = useState(false);
 
   const loadHealth = useCallback(async (signal?: AbortSignal, refresh = false) => {
     setLoading(true);
@@ -103,8 +104,35 @@ export const SystemHealthPanel: React.FC<Props> = ({ onToast }) => {
     }
   };
 
+  const handleOffloadToFirestore = async () => {
+    setOffloading(true);
+    try {
+      const res = await adminService.offloadToFirestore();
+      const s = res.summary;
+      onToast({
+        title: res.ok
+          ? 'Zero-Loss Offload to Firestore Complete'
+          : 'Offload Skipped',
+        description: s.skippedReason
+          ? s.skippedReason
+          : `Offloaded ${s.payloadsOffloaded} payloads, ${s.logsArchived} logs, ${s.analyticsArchived} events & ${s.notificationsArchived} notifications (Neon: ${s.neonBeforeMb} -> ${s.neonAfterMb} MB).`,
+        variant: res.ok ? 'gold' : 'error',
+      });
+      await loadHealth(undefined, true);
+    } catch (err) {
+      onToast({
+        title: 'Firestore offload failed',
+        description: err instanceof Error ? err.message : 'Try again',
+        variant: 'error',
+      });
+    } finally {
+      setOffloading(false);
+    }
+  };
+
   const warnings = health?.warnings ?? [];
   const platforms = health?.platforms;
+  const failover = health?.failover;
 
   return (
     <div className="max-w-6xl mx-auto space-y-5">
@@ -589,6 +617,80 @@ export const SystemHealthPanel: React.FC<Props> = ({ onToast }) => {
                 <p className="text-[11px] text-zinc-500 truncate" title={platforms.fileStorage.directory}>
                   Storage path: <code className="bg-zinc-100 px-1 rounded">{platforms.fileStorage.directory}</code>
                 </p>
+              </div>
+            </div>
+          )}
+
+          {/* Emergency Neon -> Firestore Storage Failover */}
+          {failover && (
+            <div className="bg-white rounded-xl border border-[#E6E2D8] p-5 space-y-3 shadow-2xs">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="space-y-0.5">
+                  <div className="flex items-center gap-2">
+                    <h3 className="text-sm font-extrabold text-[#111111]">
+                      Neon → Cloud Firestore Emergency Failover
+                    </h3>
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                        !failover.configured
+                          ? 'bg-zinc-100 text-zinc-600 border-zinc-200'
+                          : failover.active
+                            ? 'bg-amber-50 text-amber-800 border-amber-200'
+                            : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                      }`}
+                    >
+                      {!failover.configured
+                        ? 'Disabled (No Firebase)'
+                        : failover.active
+                          ? `ACTIVE (Neon ≥${failover.thresholdPct}%)`
+                          : `Standby (Triggers at ${failover.thresholdPct}%)`}
+                    </span>
+                  </div>
+                  <p className="text-xs text-zinc-500">
+                    Automatically shifts heavy MakerWorld JSON payloads, cold sync logs, analytics events &amp; leads into Cloud Firestore when Neon hits {failover.thresholdPct}% (stops at {failover.firestoreCeilingPct}% Firestore) — deterministic IDs + verify-before-trim ensure zero data loss &amp; zero duplication.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={offloading || !failover.configured}
+                  onClick={() => void handleOffloadToFirestore()}
+                  className="px-3.5 h-9 rounded-lg bg-[#111111] text-[#EAD28B] text-xs font-bold hover:bg-zinc-800 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shrink-0"
+                >
+                  <Database className="w-3.5 h-3.5" />
+                  {offloading ? 'Offloading...' : 'Safe Offload to Firestore'}
+                </button>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 text-[11px]">
+                <div className="p-2.5 rounded-lg bg-[#FAF9F6] border border-[#EFECE4]">
+                  <p className="text-zinc-500">Model Payloads</p>
+                  <p className="text-sm font-extrabold text-[#111111]">
+                    {failover.offloadedPayloadsCount.toLocaleString('en-IN')}
+                  </p>
+                </div>
+                <div className="p-2.5 rounded-lg bg-[#FAF9F6] border border-[#EFECE4]">
+                  <p className="text-zinc-500">Sync Logs Archived</p>
+                  <p className="text-sm font-extrabold text-[#111111]">
+                    {failover.archivedLogsCount.toLocaleString('en-IN')}
+                  </p>
+                </div>
+                <div className="p-2.5 rounded-lg bg-[#FAF9F6] border border-[#EFECE4]">
+                  <p className="text-zinc-500">Analytics Spilled</p>
+                  <p className="text-sm font-extrabold text-[#111111]">
+                    {failover.spilledAnalyticsCount.toLocaleString('en-IN')}
+                  </p>
+                </div>
+                <div className="p-2.5 rounded-lg bg-[#FAF9F6] border border-[#EFECE4]">
+                  <p className="text-zinc-500">Leads Spilled</p>
+                  <p className="text-sm font-extrabold text-[#111111]">
+                    {failover.spilledLeadsCount.toLocaleString('en-IN')}
+                  </p>
+                </div>
+                <div className="p-2.5 rounded-lg bg-[#FAF9F6] border border-[#EFECE4]">
+                  <p className="text-zinc-500">Notifs Archived</p>
+                  <p className="text-sm font-extrabold text-[#111111]">
+                    {failover.archivedNotificationsCount.toLocaleString('en-IN')}
+                  </p>
+                </div>
               </div>
             </div>
           )}

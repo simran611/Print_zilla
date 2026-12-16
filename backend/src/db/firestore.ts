@@ -64,6 +64,23 @@ export function isFirestoreConfigured(override?: FirebaseCredentialsConfig): boo
   return readFirebaseConfig(override) !== null;
 }
 
+export function isFirestoreEnabledForEnv(env?: {
+  FIREBASE_PROJECT_ID?: string;
+  FIREBASE_CLIENT_EMAIL?: string;
+  FIREBASE_PRIVATE_KEY?: string;
+  FIREBASE_SERVICE_ACCOUNT_JSON?: string;
+}): boolean {
+  if (!env) {
+    return isFirestoreConfigured();
+  }
+  return isFirestoreConfigured({
+    projectId: env.FIREBASE_PROJECT_ID ?? '',
+    clientEmail: env.FIREBASE_CLIENT_EMAIL ?? '',
+    privateKey: env.FIREBASE_PRIVATE_KEY ?? '',
+    serviceAccountJson: env.FIREBASE_SERVICE_ACCOUNT_JSON ?? '',
+  });
+}
+
 export function getFirestoreClient(override?: FirebaseCredentialsConfig): Firestore {
   if (globalThis.__pzFirestore) {
     return globalThis.__pzFirestore;

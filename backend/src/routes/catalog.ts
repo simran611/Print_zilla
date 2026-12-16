@@ -6,7 +6,7 @@ import type { Redis } from 'ioredis';
 import { z } from 'zod';
 import { resolveCategoryImage } from '../config/categoryImages.js';
 import type { AppEnv } from '../config/env.js';
-import { isFirestoreConfigured } from '../db/firestore.js';
+import { isFirestoreEnabledForEnv } from '../db/firestore.js';
 import { FetchLayerMakerWorldProvider } from '../integrations/makerworld/fetchlayer.provider.js';
 import type { IMakerWorldProvider } from '../integrations/makerworld/types.js';
 import { AppError } from '../middleware/errorHandler.js';
@@ -1488,7 +1488,7 @@ export async function registerCatalogRoutes(
           take: 4,
           include: PRODUCT_SERIALIZE_INCLUDE,
         }),
-        isFirestoreConfigured()
+        isFirestoreEnabledForEnv(options?.env)
           ? listFirestoreProductReviews(product.id, 50)
               .then((fsRows): SerializedReviewRow[] =>
                 fsRows.map((r) => ({
@@ -1577,7 +1577,7 @@ export async function registerCatalogRoutes(
       },
     });
 
-    if (isFirestoreConfigured()) {
+    if (isFirestoreEnabledForEnv(options?.env)) {
       const reviewer = await prisma.user.findUnique({
         where: { id: auth.userId },
         select: { fullName: true },
@@ -1693,7 +1693,7 @@ export async function registerCatalogRoutes(
 
   app.post('/api/v1/reviews/:reviewId/helpful', async (request) => {
     const { reviewId } = z.object({ reviewId: z.string().min(1) }).parse(request.params);
-    if (isFirestoreConfigured()) {
+    if (isFirestoreEnabledForEnv(options?.env)) {
       const fsUpdated = await incrementFirestoreProductReviewHelpful(reviewId);
       if (!fsUpdated) {
         throw new AppError('Review not found', 404, 'REVIEW_NOT_FOUND');

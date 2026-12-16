@@ -430,6 +430,13 @@ export const adminService = {
     return apiPost('/api/v1/admin/system-health/clear-cache', {});
   },
 
+  async offloadToFirestore(): Promise<{
+    ok: boolean;
+    summary: AdminFailoverRunSummary;
+  }> {
+    return apiPost('/api/v1/admin/system-health/offload-to-firestore', {});
+  },
+
   async getAnalytics(days = 14, signal?: AbortSignal): Promise<AdminAnalyticsResponse> {
     return apiGet(`/api/v1/admin/analytics?days=${days}`, signal);
   },
@@ -630,6 +637,18 @@ export interface AdminInfrastructureWarning {
   usedPercent?: number;
 }
 
+export interface AdminFailoverRunSummary {
+  triggeredAt: string;
+  reason: 'auto_threshold' | 'manual';
+  neonBeforeMb: number;
+  neonAfterMb: number;
+  payloadsOffloaded: number;
+  logsArchived: number;
+  analyticsArchived: number;
+  notificationsArchived: number;
+  skippedReason?: string;
+}
+
 export interface AdminPostgresTableStat {
   tableName: string;
   totalMb: number;
@@ -735,6 +754,20 @@ export interface AdminSystemHealth {
       reachable: boolean;
       note: string;
     };
+  };
+  failover?: {
+    configured: boolean;
+    active: boolean;
+    thresholdPct: number;
+    firestoreCeilingPct: number;
+    neonUsedPct: number;
+    firestoreUsedPct: number;
+    offloadedPayloadsCount: number;
+    archivedLogsCount: number;
+    spilledAnalyticsCount: number;
+    spilledLeadsCount: number;
+    archivedNotificationsCount: number;
+    lastOffload: AdminFailoverRunSummary | null;
   };
   warnings?: AdminInfrastructureWarning[];
   catalog: {
