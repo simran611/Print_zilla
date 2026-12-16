@@ -316,4 +316,62 @@ describe('Admin Operations Modules: System Health, Chats & Analytics, Feedback &
 
     await app.close();
   });
+
+  it('computes Neon, Vercel, GitHub quota telemetry and flags critical pre-breakage warnings', async () => {
+    const nineHundredMb = 900 * 1024 * 1024;
+    const mockPrisma = {
+      $queryRaw: vi.fn().mockResolvedValue([{ '?column?': 1 }]),
+      $queryRawUnsafe: vi
+        .fn()
+        .mockResolvedValueOnce([{ db_bytes: BigInt(nineHundredMb) }])
+        .mockResolvedValueOnce([
+          {
+            table_name: 'products',
+            total_bytes: BigInt(400 * 1024 * 1024),
+            live_rows: BigInt(40000),
+            dead_rows: BigInt(0),
+          },
+        ]),
+      product: { count: vi.fn().mockResolvedValue(10) },
+      productImage: { count: vi.fn().mockResolvedValue(10) },
+      customPrintQuote: { count: vi.fn().mockResolvedValue(0) },
+      productReview: { count: vi.fn().mockResolvedValue(0) },
+      catalogSyncLog: {
+        findMany: vi.fn().mockResolvedValue([]),
+        count: vi.fn().mockResolvedValue(0),
+      },
+      userSession: { count: vi.fn().mockResolvedValue(1) },
+      securityViolationLog: { count: vi.fn().mockResolvedValue(0) },
+      user: { count: vi.fn().mockResolvedValue(0) },
+      chatThread: { count: vi.fn().mockResolvedValue(0) },
+      notification: { createMany: vi.fn().mockResolvedValue({ count: 0 }) },
+    } as unknown as PrismaClient;
+
+    const { app } = await buildApp({
+      env: parseEnv({
+        NODE_ENV: 'test',
+        DATABASE_URL: 'postgresql://postgres:postgres@localhost:5432/print_zilla',
+        REDIS_URL: '',
+        REQUIRE_ADMIN_AUTH: 'false',
+        NEON_STORAGE_LIMIT_MB: '1024',
+      }),
+      prisma: mockPrisma,
+      redis: createMockRedis(),
+      logger: false,
+    });
+
+    const res = await app.inject({ method: 'GET', url: '/api/v1/admin/system-health' });
+    expect(res.statusCode).toBe(200);
+    const body = res.json();
+    expect(body.status).toBe('critical');
+    expect(body.platforms.neon.usedMb).toBe(900);
+    expect(body.platforms.neon.remainingMb).toBe(124);
+    expect(body.platforms.neon.status).toBe('critical');
+    expect(body.platforms.neon.topTables[0].tableName).toBe('products');
+    expect(body.platforms.vercel.maxDurationSeconds).toBe(30);
+    expect(body.platforms.github.repo).toBe('simran611/Print_zilla');
+    expect(body.warnings.some((w: { id: string }) => w.id === 'neon-storage-critical')).toBe(true);
+
+    await app.close();
+  });
 });

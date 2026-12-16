@@ -38,6 +38,15 @@ export const envSchema = z.object({
   FIREBASE_CLIENT_EMAIL: z.string().optional().default(''),
   FIREBASE_PRIVATE_KEY: z.string().optional().default(''),
   FIREBASE_SERVICE_ACCOUNT_JSON: z.string().optional().default(''),
+  NEON_STORAGE_LIMIT_MB: z.coerce.number().int().min(100).max(500000).default(1024),
+  NEON_API_KEY: z.string().optional().default(''),
+  NEON_PROJECT_ID: z.string().optional().default(''),
+  VERCEL_TOKEN: z.string().optional().default(''),
+  VERCEL_PROJECT_ID: z.string().optional().default(''),
+  VERCEL_TMP_LIMIT_MB: z.coerce.number().int().min(100).max(10000).default(500),
+  GITHUB_REPO: z.string().optional().default('simran611/Print_zilla'),
+  GITHUB_TOKEN: z.string().optional().default(''),
+  GITHUB_REPO_LIMIT_MB: z.coerce.number().int().min(100).max(10240).default(1024),
   MAKERWORLD_PROVIDER: z
     .enum(['fetchlayer', 'apish', 'sketchfab', 'thingiverse', 'printables', 'custom_site'])
     .default('fetchlayer'),

@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
+  AlertTriangle,
   ArrowLeft,
   ArrowUpRight,
   BarChart3,
@@ -44,6 +45,7 @@ import {
   downloadAdminFile,
   type AdminCustomQuote,
   type AdminCustomer,
+  type AdminInfrastructureWarning,
   type AdminNotificationItem,
   type AdminOrder,
   type AdminOrderItem,
@@ -118,6 +120,7 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
   const searchInputRef = useRef<HTMLInputElement>(null);
 
   const [overview, setOverview] = useState<AdminOverviewResponse | null>(null);
+  const [healthWarnings, setHealthWarnings] = useState<AdminInfrastructureWarning[]>([]);
   const [orders, setOrders] = useState<AdminOrder[]>([]);
   const [orderFilter, setOrderFilter] = useState<OrderFilterTab>('ALL');
   const [orderSearch, setOrderSearch] = useState('');
@@ -233,6 +236,13 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
         .then((notifRes) => {
           setAdminAlerts(notifRes.items);
           setAdminAlertsUnread(notifRes.unreadCount);
+        })
+        .catch(() => {});
+
+      void adminService
+        .getSystemHealth()
+        .then((h) => {
+          setHealthWarnings(h.warnings ?? []);
         })
         .catch(() => {});
 
@@ -646,7 +656,12 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
     { id: 'analytics', label: 'Chats & Analytics', icon: <BarChart3 className="w-4 h-4" /> },
     { id: 'feedback', label: 'Feedback & Leads', icon: <Inbox className="w-4 h-4" /> },
     { id: 'partners', label: 'Partner Links & Earnings', icon: <Link2 className="w-4 h-4" /> },
-    { id: 'health', label: 'System Health', icon: <Activity className="w-4 h-4" /> },
+    {
+      id: 'health',
+      label: 'System Health',
+      icon: <Activity className="w-4 h-4" />,
+      badge: healthWarnings.length > 0 ? healthWarnings.length : undefined,
+    },
     { id: 'settings', label: 'Settings', icon: <Settings className="w-4 h-4" /> },
   ];
 
@@ -864,6 +879,34 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
               </button>
             </div>
           )}
+
+          {tab !== 'health' &&
+            healthWarnings.some((w) => w.severity === 'critical' || w.severity === 'warning') && (
+              <div
+                className={`rounded-2xl border px-4 py-3 flex flex-wrap items-center justify-between gap-3 ${
+                  healthWarnings.some((w) => w.severity === 'critical')
+                    ? 'bg-red-50 border-red-200 text-red-900'
+                    : 'bg-amber-50 border-amber-200 text-amber-950'
+                }`}
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <AlertTriangle className="w-4 h-4 shrink-0 text-amber-600" />
+                  <p className="text-xs font-bold truncate">
+                    {healthWarnings[0].title}
+                    {healthWarnings.length > 1
+                      ? ` (+${healthWarnings.length - 1} more infrastructure alert${healthWarnings.length > 2 ? 's' : ''})`
+                      : ''}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setTab('health')}
+                  className="px-3 py-1.5 rounded-lg bg-[#111111] text-[#EAD28B] text-[11px] font-bold hover:bg-zinc-800 cursor-pointer shrink-0"
+                >
+                  Inspect Quotas
+                </button>
+              </div>
+            )}
 
           {/* HOME TAB */}
           {tab === 'home' && (

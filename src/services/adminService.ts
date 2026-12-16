@@ -405,8 +405,11 @@ export const adminService = {
     return apiPost('/api/v1/admin/sync/action-figures', payload);
   },
 
-  async getSystemHealth(signal?: AbortSignal): Promise<AdminSystemHealth> {
-    return apiGet('/api/v1/admin/system-health', signal);
+  async getSystemHealth(signal?: AbortSignal, refresh = false): Promise<AdminSystemHealth> {
+    return apiGet(
+      refresh ? '/api/v1/admin/system-health?refresh=1' : '/api/v1/admin/system-health',
+      signal
+    );
   },
 
   async getAdminNotifications(signal?: AbortSignal): Promise<{
@@ -615,6 +618,25 @@ export const adminService = {
   },
 };
 
+export type AdminQuotaHealthStatus = 'ok' | 'warning' | 'critical';
+
+export interface AdminInfrastructureWarning {
+  id: string;
+  platform: 'neon' | 'vercel' | 'github' | 'storage' | 'sync' | 'runtime';
+  severity: 'critical' | 'warning' | 'info';
+  title: string;
+  detail: string;
+  actionHint: string;
+  usedPercent?: number;
+}
+
+export interface AdminPostgresTableStat {
+  tableName: string;
+  totalMb: number;
+  liveRows: number;
+  deadRows: number;
+}
+
 export interface AdminSystemHealth {
   status: 'healthy' | 'degraded' | 'critical';
   timestamp: string;
@@ -632,6 +654,69 @@ export interface AdminSystemHealth {
     redis: { ok: boolean; configured?: boolean; latencyMs: number; error?: string };
     firestore?: { ok: boolean; configured: boolean; latencyMs: number; error?: string };
   };
+  platforms?: {
+    neon: {
+      planLabel: string;
+      usedMb: number;
+      limitMb: number;
+      remainingMb: number;
+      usedPercent: number;
+      status: AdminQuotaHealthStatus;
+      databaseBytes: number;
+      totalDeadTuples: number;
+      topTables: AdminPostgresTableStat[];
+      neonConsoleSynced: boolean;
+      syntheticStorageMb: number | null;
+      historyMb: number | null;
+      computeHoursUsed: number | null;
+      networkTransferMb: number | null;
+      note: string;
+    };
+    fileStorage: {
+      mode: 'vercel-ephemeral-tmp' | 'local-disk';
+      directory: string;
+      cachedFileCount: number;
+      imageCacheMb: number;
+      limitMb: number;
+      remainingMb: number;
+      usedPercent: number;
+      status: AdminQuotaHealthStatus;
+      hostDiskFreeGb: number | null;
+      hostDiskTotalGb: number | null;
+      hostDiskUsedPercent: number | null;
+    };
+    vercel: {
+      runningOnVercel: boolean;
+      region: string;
+      commitSha: string | null;
+      maxDurationSeconds: number;
+      payloadLimitMb: number;
+      monthlyTransferLimitGb: number;
+      tmpUsedMb: number;
+      tmpLimitMb: number;
+      tmpRemainingMb: number;
+      tmpUsedPercent: number;
+      status: AdminQuotaHealthStatus;
+      liveDeploymentState: string | null;
+      liveDeploymentUrl: string | null;
+      apiSynced: boolean;
+      note: string;
+    };
+    github: {
+      repo: string;
+      usedMb: number;
+      limitMb: number;
+      remainingMb: number;
+      usedPercent: number;
+      status: AdminQuotaHealthStatus;
+      visibility: 'public' | 'private' | 'unknown';
+      defaultBranch: string;
+      lastPushedAt: string | null;
+      reachable: boolean;
+      note: string;
+    };
+  };
+  warnings?: AdminInfrastructureWarning[];
   catalog: {
     publishedProducts: number;
     archivedProducts: number;

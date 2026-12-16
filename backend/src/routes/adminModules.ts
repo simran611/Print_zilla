@@ -5,6 +5,10 @@ import { z } from 'zod';
 import type { AppEnv } from '../config/env.js';
 import { checkDatabaseHealth } from '../db/prisma.js';
 import { checkRedisHealth } from '../db/redis.js';
+import {
+  collectInfrastructureTelemetry,
+  shouldSendCriticalAlert,
+} from '../services/infrastructureHealthService.js';
 import { AppError } from '../middleware/errorHandler.js';
 import {
   isAdminWebhookConfigured,
@@ -123,6 +127,10 @@ export async function registerAdminModuleRoutes(
   // -------------------------------------------------------------------------
   app.get('/api/v1/admin/system-health', async (request) => {
     ensureAdminAccess(request);
+    const { refresh } = z
+      .object({ refresh: z.enum(['0', '1', 'true', 'false']).optional() })
+      .parse(request.query ?? {});
+    const forceRefresh = refresh === '1' || refresh === 'true';
     const now = new Date();
     const last24h = new Date(now.getTime() - 24 * 60 * 60 * 1000);
 
@@ -169,15 +177,48 @@ export async function registerAdminModuleRoutes(
     ]);
 
     const mem = process.memoryUsage();
+    const memoryRssMb = Number((mem.rss / (1024 * 1024)).toFixed(1));
+    const heapUsedMb = Number((mem.heapUsed / (1024 * 1024)).toFixed(1));
+    const heapTotalMb = Number((mem.heapTotal / (1024 * 1024)).toFixed(1));
+
+    const infra = await collectInfrastructureTelemetry({
+      prisma,
+      env,
+      archivedProducts,
+      failedImages,
+      failedSync24h,
+      memoryHeapUsedMb: heapUsedMb,
+      memoryHeapTotalMb: heapTotalMb,
+      forceRefresh,
+    });
+
+    if (env.NODE_ENV !== 'test') {
+      const criticalWarnings = infra.warnings.filter((w) => w.severity === 'critical');
+      for (const warn of criticalWarnings) {
+        if (shouldSendCriticalAlert(warn.id)) {
+          void notifyStudioAdmins({
+            prisma,
+            title: `Infrastructure Alert: ${warn.title}`,
+            body: `${warn.detail} Action: ${warn.actionHint}`,
+            type: 'SYSTEM_HEALTH_ALERT',
+            linkUrl: '/admin',
+            gateway: buildNotificationGatewayFromEnv(env),
+          }).catch(() => {});
+        }
+      }
+    }
+
     const lastSucceededSync = recentSyncLogs.find((l) => l.status === 'SUCCEEDED') ?? null;
     const lastFailedSync = recentSyncLogs.find((l) => l.status === 'FAILED') ?? null;
     const runs24h = recentSyncLogs.filter((l) => l.startedAt >= last24h).length;
+    const hasCriticalWarning = infra.warnings.some((w) => w.severity === 'critical');
+    const hasWarning = infra.warnings.some((w) => w.severity === 'warning');
     const overallStatus =
-      database.ok && (!redisHealth.configured || redisHealth.ok)
-        ? 'healthy'
-        : database.ok
+      !database.ok || hasCriticalWarning
+        ? 'critical'
+        : (redisHealth.configured && !redisHealth.ok) || hasWarning
         ? 'degraded'
-        : 'critical';
+        : 'healthy';
 
     return {
       status: overallStatus,
@@ -186,15 +227,22 @@ export async function registerAdminModuleRoutes(
         environment: env.NODE_ENV,
         nodeVersion: process.version,
         uptimeSeconds: Math.floor(process.uptime()),
-        memoryRssMb: Number((mem.rss / (1024 * 1024)).toFixed(1)),
-        heapUsedMb: Number((mem.heapUsed / (1024 * 1024)).toFixed(1)),
-        heapTotalMb: Number((mem.heapTotal / (1024 * 1024)).toFixed(1)),
+        memoryRssMb,
+        heapUsedMb,
+        heapTotalMb,
         platform: process.platform,
       },
       services: {
         postgres: database,
         redis: redisHealth,
       },
+      platforms: {
+        neon: infra.neon,
+        vercel: infra.vercel,
+        github: infra.github,
+        fileStorage: infra.fileStorage,
+      },
+      warnings: infra.warnings,
       catalog: {
         publishedProducts,
         archivedProducts,
