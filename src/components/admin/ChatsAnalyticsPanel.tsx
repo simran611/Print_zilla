@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   BarChart3,
   CheckCircle2,
@@ -44,9 +44,10 @@ export const ChatsAnalyticsPanel: React.FC<Props> = ({ onToast }) => {
   const [newCustomerPhone, setNewCustomerPhone] = useState('');
   const [newSubject, setNewSubject] = useState('');
   const [newMessage, setNewMessage] = useState('');
+  const chatBottomRef = useRef<HTMLDivElement>(null);
 
-  const loadData = useCallback(async () => {
-    setLoading(true);
+  const loadData = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
       const [analyticsRes, threadsRes] = await Promise.all([
         adminService.getAnalytics(days),
@@ -55,19 +56,51 @@ export const ChatsAnalyticsPanel: React.FC<Props> = ({ onToast }) => {
       setAnalytics(analyticsRes);
       setThreads(threadsRes);
     } catch (err) {
-      onToast({
-        title: 'Unable to load analytics & chats',
-        description: err instanceof Error ? err.message : 'Try again',
-        variant: 'error',
-      });
+      if (!silent) {
+        onToast({
+          title: 'Unable to load analytics & chats',
+          description: err instanceof Error ? err.message : 'Try again',
+          variant: 'error',
+        });
+      }
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [days, chatFilter, onToast]);
 
   useEffect(() => {
     void loadData();
   }, [loadData]);
+
+  // Live auto-refresh every 3s while Support Chats sub-tab is open & visible
+  useEffect(() => {
+    if (subTab !== 'chats') return;
+    const syncChatsLive = () => {
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+      void adminService
+        .listChats(chatFilter)
+        .then((list) => setThreads(list))
+        .catch(() => {});
+      if (selectedThread?.id) {
+        void adminService
+          .getChatThread(selectedThread.id)
+          .then((detail) => setSelectedThread(detail))
+          .catch(() => {});
+      }
+    };
+    const interval = window.setInterval(syncChatsLive, 3000);
+    document.addEventListener('visibilitychange', syncChatsLive);
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener('visibilitychange', syncChatsLive);
+    };
+  }, [subTab, chatFilter, selectedThread?.id]);
+
+  useEffect(() => {
+    if (subTab === 'chats' && selectedThread?.messages.length) {
+      chatBottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+    }
+  }, [subTab, selectedThread?.messages.length]);
 
   const openThread = async (id: string) => {
     setBusy(true);
@@ -682,8 +715,12 @@ export const ChatsAnalyticsPanel: React.FC<Props> = ({ onToast }) => {
                 <>
                   <div className="px-5 py-3.5 border-b border-[#EFECE4] flex flex-wrap items-center justify-between gap-3">
                     <div>
-                      <h3 className="text-sm font-extrabold text-[#111111]">
-                        {selectedThread.customerName}{' '}
+                      <h3 className="text-sm font-extrabold text-[#111111] flex items-center gap-2">
+                        <span>{selectedThread.customerName}</span>
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-[10px] font-bold text-emerald-700">
+                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                          Live (3s)
+                        </span>
                         {selectedThread.customerPhone && (
                           <span className="text-xs font-medium text-zinc-500">
                             • {selectedThread.customerPhone}
@@ -735,6 +772,7 @@ export const ChatsAnalyticsPanel: React.FC<Props> = ({ onToast }) => {
                         </div>
                       );
                     })}
+                    <div ref={chatBottomRef} />
                   </div>
 
                   <form

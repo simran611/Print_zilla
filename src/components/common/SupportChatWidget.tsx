@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { MessageSquare, Send, X } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
 import { apiGet, apiPost } from '../../services/apiClient';
@@ -29,6 +29,7 @@ export const SupportChatWidget: React.FC = () => {
   const [subject, setSubject] = useState('Custom Print & Order Help');
   const [message, setMessage] = useState('');
   const [sending, setSending] = useState(false);
+  const messagesEndRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (isAuthenticated && user.name && !name) {
@@ -52,12 +53,29 @@ export const SupportChatWidget: React.FC = () => {
   }, [activeId]);
 
   useEffect(() => {
-    if (open) {
+    if (!open) return;
+    void loadThreads();
+
+    const pollIfVisible = () => {
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
       void loadThreads();
-    }
+    };
+
+    const interval = window.setInterval(pollIfVisible, 3000);
+    document.addEventListener('visibilitychange', pollIfVisible);
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener('visibilitychange', pollIfVisible);
+    };
   }, [open, loadThreads]);
 
   const activeThread = threads.find((t) => t.id === activeId) ?? threads[0] ?? null;
+
+  useEffect(() => {
+    if (open && activeThread?.messages.length) {
+      messagesEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+    }
+  }, [open, activeThread?.messages.length]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -97,8 +115,12 @@ export const SupportChatWidget: React.FC = () => {
         <div className="w-[330px] sm:w-[360px] bg-white rounded-2xl border border-[#E6E2D8] shadow-2xl overflow-hidden flex flex-col">
           <div className="bg-[#111111] text-white px-4 py-3 flex items-center justify-between">
             <div>
-              <p className="text-xs font-extrabold tracking-wide text-[#EAD28B]">
+              <p className="text-xs font-extrabold tracking-wide text-[#EAD28B] flex items-center gap-2">
                 PRINT ZILLA CONCIERGE
+                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-400/30 text-[9px] font-bold text-emerald-300">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                  Live
+                </span>
               </p>
               <p className="text-[11px] text-zinc-400">
                 Custom STL help, weight pricing &amp; order support
@@ -143,6 +165,7 @@ export const SupportChatWidget: React.FC = () => {
                 );
               })
             )}
+            <div ref={messagesEndRef} />
           </div>
 
           <form onSubmit={handleSubmit} className="p-3 border-t border-[#E6E2D8] space-y-2 bg-white">

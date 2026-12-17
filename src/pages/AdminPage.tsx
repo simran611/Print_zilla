@@ -270,6 +270,30 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
     void loadAll();
   }, [loadAll]);
 
+  // Live auto-refresh sync sources & logs while viewing Sync Sources tab or during active sync
+  useEffect(() => {
+    const syncRunning = Boolean(busyKey?.startsWith('sync-'));
+    if (tab !== 'sync' && !syncRunning) return;
+
+    const refreshSyncFeed = () => {
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+      void adminService
+        .getSyncSources()
+        .then((res) => {
+          setSyncSources(res.sources);
+          setSyncLogs(res.logs);
+        })
+        .catch(() => {});
+    };
+
+    const interval = window.setInterval(refreshSyncFeed, syncRunning ? 3000 : 8000);
+    document.addEventListener('visibilitychange', refreshSyncFeed);
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener('visibilitychange', refreshSyncFeed);
+    };
+  }, [tab, busyKey]);
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
@@ -2337,8 +2361,12 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
             <div className="max-w-6xl mx-auto space-y-6">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
-                  <h1 className="text-xl font-extrabold text-[#111111]">
+                  <h1 className="text-xl font-extrabold text-[#111111] flex items-center gap-2">
                     Bambu Lab MakerWorld Store Sync
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-[10px] font-bold text-emerald-700">
+                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                      {busyKey?.startsWith('sync-') ? 'Syncing Live (3s)' : 'Live Feed'}
+                    </span>
                   </h1>
                   <p className="text-xs text-zinc-500 mt-0.5">
                     Sync 3D printable products directly from Bambu Lab MakerWorld or custom catalog feeds.
