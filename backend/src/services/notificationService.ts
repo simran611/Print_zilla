@@ -195,7 +195,7 @@ export async function notifyStudioAdmins(params: {
   linkUrl?: string;
   gateway?: NotificationGatewayConfig;
 }): Promise<void> {
-  const { prisma, title, body, type = 'ADMIN_ALERT', linkUrl = '/admin', gateway } = params;
+  const { prisma, title, body, type = 'ADMIN_ALERT', linkUrl = '/adminlim067', gateway } = params;
 
   const tasks: Promise<unknown>[] = [];
 

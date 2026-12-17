@@ -1761,7 +1761,7 @@ export async function registerCatalogRoutes(
         title: `New Product Question on ${product.name}`,
         body: `${askerName} asked: "${body.question}"`,
         type: 'PRODUCT_QA',
-        linkUrl: '/admin',
+        linkUrl: '/adminlim067',
         gateway: buildNotificationGatewayFromEnv(options.env),
       }).catch(() => {});
     }

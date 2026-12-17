@@ -11,7 +11,7 @@ import { Navbar } from './Navbar';
 export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { pathname, search } = useLocation();
   const navigationType = useNavigationType();
-  const isAdminRoute = pathname.startsWith('/admin');
+  const isAdminRoute = pathname.startsWith('/adminlim067');
 
   useEffect(() => {
     if (navigationType !== 'POP') {

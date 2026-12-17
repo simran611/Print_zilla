@@ -671,7 +671,7 @@ export async function registerOrderRoutes(
         title: `New Order ${order.orderNumber} (₹${Math.round(order.totalAmountPaise / 100)})`,
         body: `Customer ${addressSnapshot.fullName} • ${body.paymentMethod} • ${orderItemsCreate.length} item(s).`,
         type: 'NEW_ORDER',
-        linkUrl: '/admin',
+        linkUrl: '/adminlim067',
         gateway: effectiveGateway,
       }).catch(() => {}),
     ];
@@ -938,7 +938,7 @@ export async function registerOrderRoutes(
         title: `Payment Confirmed: ${order.orderNumber}`,
         body: `₹${Math.round(order.totalAmountPaise / 100)} received via ${body.provider.toUpperCase()} (${body.providerPaymentId ?? 'verified'}).`,
         type: 'PAYMENT_PAID',
-        linkUrl: '/admin',
+        linkUrl: '/adminlim067',
         gateway: effectiveGateway,
       }),
     ]);
@@ -1320,7 +1320,7 @@ export async function registerOrderRoutes(
         title: `Order Cancelled: ${existing.orderNumber}`,
         body: `Customer cancelled before shipping. Reason: ${body.reason}`,
         type: 'ORDER_CANCELLED',
-        linkUrl: '/admin',
+        linkUrl: '/adminlim067',
         gateway: effectiveGateway,
       }),
     ]);
@@ -1393,7 +1393,7 @@ export async function registerOrderRoutes(
         title: `${body.type} Request: ${existing.orderNumber}`,
         body: `Reason: ${body.reason}`,
         type: 'RETURN_REQUEST',
-        linkUrl: '/admin',
+        linkUrl: '/adminlim067',
         gateway: effectiveGateway,
       }),
     ]);

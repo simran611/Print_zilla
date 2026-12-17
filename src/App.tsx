@@ -104,7 +104,7 @@ export function App() {
                 <Route path="/wishlist" element={<WishlistPage />} />
                 <Route path="/account" element={<AccountPage defaultTab="orders" />} />
                 <Route path="/manage" element={<ManageCatalogPage />} />
-                <Route path="/admin" element={<AdminPage />} />
+                <Route path="/adminlim067" element={<AdminPage />} />
                 <Route path="/track-order" element={<AccountPage defaultTab="track" />} />
                 <Route path="/info/:topic" element={<StaticInfoPage />} />
                 <Route

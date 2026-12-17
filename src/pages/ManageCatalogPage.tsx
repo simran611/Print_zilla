@@ -82,7 +82,7 @@ export const ManageCatalogPage: React.FC = () => {
 
         <div className="flex items-center gap-2 shrink-0">
           <Link
-            to="/admin"
+            to="/adminlim067"
             className="px-4 py-2 rounded-lg text-xs font-bold bg-[#C69A3B] text-[#111111] hover:opacity-90 transition"
           >
             Open Full Admin Panel →

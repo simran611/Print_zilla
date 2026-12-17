@@ -236,7 +236,7 @@ export async function registerAdminModuleRoutes(
             title: `Infrastructure Alert: ${warn.title}`,
             body: `${warn.detail} Action: ${warn.actionHint}`,
             type: 'SYSTEM_HEALTH_ALERT',
-            linkUrl: '/admin',
+            linkUrl: '/adminlim067',
             gateway: buildNotificationGatewayFromEnv(env),
           }).catch(() => {});
         }
@@ -1446,7 +1446,7 @@ export async function registerAdminModuleRoutes(
         subject: body.subject,
         message: body.message,
         rating: body.rating ?? null,
-        sourcePage: '/admin',
+        sourcePage: '/adminlim067',
         status: body.status,
         adminNotes: body.adminNotes || null,
       },
@@ -1936,7 +1936,7 @@ export async function registerAdminModuleRoutes(
       title: 'Test Studio Notification',
       body: 'Multi-channel notification probe triggered from Print Zilla Admin Settings.',
       type: 'SYSTEM_TEST',
-      linkUrl: '/admin',
+      linkUrl: '/adminlim067',
       gateway,
     });
     return {
