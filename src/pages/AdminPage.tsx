@@ -130,7 +130,7 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
   const [products, setProducts] = useState<OwnerCatalogItem[]>([]);
   const [productsLoading, setProductsLoading] = useState(true);
   const [productsError, setProductsError] = useState<string | null>(null);
-  const [productTab, setProductTab] = useState<'active' | 'removed'>('active');
+  const [productTab, setProductTab] = useState<'active' | 'review' | 'removed'>('active');
   const [productSearch, setProductSearch] = useState('');
   const [editingProduct, setEditingProduct] = useState<AdminProductDetail | null>(null);
   const [editProductName, setEditProductName] = useState('');
@@ -617,10 +617,18 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
     });
   }, [orders, orderFilter, orderSearch, globalSearch]);
 
-  const activeProducts = products.filter((p) => p.publishStatus !== 'ARCHIVED');
+  const activeProducts = products.filter((p) => p.publishStatus === 'PUBLISHED');
+  const reviewProducts = products.filter(
+    (p) => p.publishStatus !== 'PUBLISHED' && p.publishStatus !== 'ARCHIVED'
+  );
   const removedProducts = products.filter((p) => p.publishStatus === 'ARCHIVED');
   const visibleProducts = useMemo(() => {
-    const list = productTab === 'active' ? activeProducts : removedProducts;
+    const list =
+      productTab === 'active'
+        ? activeProducts
+        : productTab === 'review'
+          ? reviewProducts
+          : removedProducts;
     const q = (productSearch || globalSearch).trim().toLowerCase();
     if (!q) return list;
     return list.filter((p) =>
@@ -628,7 +636,7 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
         .toLowerCase()
         .includes(q)
     );
-  }, [activeProducts, removedProducts, productTab, productSearch, globalSearch]);
+  }, [activeProducts, reviewProducts, removedProducts, productTab, productSearch, globalSearch]);
 
   const navItems: Array<{
     id: AdminTab;
@@ -1799,6 +1807,17 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
                   </button>
                   <button
                     type="button"
+                    onClick={() => setProductTab('review')}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer ${
+                      productTab === 'review'
+                        ? 'bg-[#111111] text-[#EAD28B]'
+                        : 'bg-white border border-[#E6E2D8] text-zinc-600'
+                    }`}
+                  >
+                    In Review ({reviewProducts.length})
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => setProductTab('removed')}
                     className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer ${
                       productTab === 'removed'
@@ -1864,12 +1883,28 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
                         />
                         <div className="min-w-0 space-y-1">
                           <div className="flex flex-wrap items-center gap-2">
-                            <Link
-                              to={`/product/${item.slug}`}
-                              className="text-sm font-bold text-[#111111] hover:text-[#9E7722] truncate"
-                            >
-                              {item.name}
-                            </Link>
+                            {item.publishStatus === 'PUBLISHED' ? (
+                              <Link
+                                to={`/product/${item.slug}`}
+                                className="text-sm font-bold text-[#111111] hover:text-[#9E7722] truncate"
+                              >
+                                {item.name}
+                              </Link>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => void openProductEditor(item)}
+                                className="text-sm font-bold text-[#111111] hover:text-[#9E7722] truncate text-left cursor-pointer"
+                                title="Not published to storefront yet — click to edit"
+                              >
+                                {item.name}
+                              </button>
+                            )}
+                            {item.publishStatus !== 'PUBLISHED' && (
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
+                                {item.publishStatus === 'ARCHIVED' ? 'Archived' : 'In Review (Not Live)'}
+                              </span>
+                            )}
                             <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-zinc-100 text-zinc-700">
                               {item.providerSource === 'fetchlayer'
                                 ? 'Bambu Lab MakerWorld'
