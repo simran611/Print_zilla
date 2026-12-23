@@ -57,6 +57,8 @@ function makeProduct(overrides: {
         sourceUrl: 'https://makerworld.bblmw.com/example.jpg',
         cdnUrl: null,
         cacheStatus: 'REMOTE',
+        rightsStatus: 'VERIFIED',
+        sortOrder: 0,
         isPrimary: true,
       },
     ],
@@ -145,6 +147,9 @@ describe('Exact Catalog Search & Suggestions', () => {
     expect(ironmanRes.json().items.map((i: { name: string }) => i.name)).toEqual([
       'Iron Man MK 46 Helmet',
     ]);
+    expect(ironmanRes.json().items[0].images[0]).toBe(
+      'https://makerworld.bblmw.com/example.jpg?x-oss-process=image/resize,w_480/format,webp'
+    );
 
     const catRes = await app.inject({ method: 'GET', url: '/api/v1/products?q=cat' });
     expect(catRes.statusCode).toBe(200);

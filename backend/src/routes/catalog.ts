@@ -138,6 +138,51 @@ type SerializedQuestionRow = {
   createdAt: Date;
 };
 
+function isMakerWorldCdnUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl);
+    return (
+      parsed.protocol === 'https:' &&
+      (parsed.hostname === 'makerworld.bblmw.com' || parsed.hostname.endsWith('.bblmw.com'))
+    );
+  } catch {
+    return false;
+  }
+}
+
+export function optimizeMakerWorldImageUrl(rawUrl: string, width = 480): string {
+  try {
+    const parsed = new URL(rawUrl);
+    if (!isMakerWorldCdnUrl(rawUrl) || parsed.search) {
+      return rawUrl;
+    }
+    // Aliyun OSS on makerworld.bblmw.com converts multi-MB PNGs into ~35 KB WebP thumbnails.
+    parsed.search = `?x-oss-process=image/resize,w_${width}/format,webp`;
+    return parsed.toString();
+  } catch {
+    return rawUrl;
+  }
+}
+
+function resolvePublicImageUrl(
+  img: {
+    sourceUrl: string;
+    cdnUrl: string | null;
+    cacheStatus: string;
+    rightsStatus?: string;
+  },
+  width: number
+): string {
+  if (
+    img.rightsStatus !== 'STUDIO_CREATED' &&
+    img.sourceUrl &&
+    isMakerWorldCdnUrl(img.sourceUrl)
+  ) {
+    return optimizeMakerWorldImageUrl(img.sourceUrl, width);
+  }
+  return img.cacheStatus === 'CACHED' && img.cdnUrl ? img.cdnUrl : img.sourceUrl;
+}
+
 function serializeProduct(
   p: ProductWithRelations,
   compact = false,
@@ -151,9 +196,12 @@ function serializeProduct(
       img.rightsStatus === 'OWNER_APPROVED'
   );
   const sortedImages = [...approvedImages].sort((a, b) => a.sortOrder - b.sortOrder);
-  const imageUrls = sortedImages.map((img) =>
-    img.cacheStatus === 'CACHED' && img.cdnUrl ? img.cdnUrl : img.sourceUrl
-  );
+  const imageWidth = compact ? 480 : 960;
+  const imageUrls = sortedImages.map((img) => resolvePublicImageUrl(img, imageWidth));
+  const primaryImage = sortedImages[0];
+  const fallbackImageUrl = primaryImage
+    ? primaryImage.cdnUrl ?? primaryImage.sourceUrl
+    : null;
 
   const colorMap = new Map<string, string>();
   for (const v of p.variants) {
@@ -209,7 +257,7 @@ function serializeProduct(
     categoryId: p.category.slug,
     categoryName: p.category.name,
     images: compact ? imageUrls.slice(0, 2) : imageUrls,
-    fallbackImage: sortedImages[0]?.sourceUrl ?? null,
+    fallbackImage: fallbackImageUrl,
     originalPrice: Math.round(p.mrpPaise / 100),
     price: Math.round(p.sellingPricePaise / 100),
     pricePerGramInr: 5,
@@ -427,6 +475,7 @@ async function resolveBestCategoryThumbnails(
               cdnUrl: true,
               sourceUrl: true,
               cacheStatus: true,
+              rightsStatus: true,
             },
           },
         },
@@ -443,8 +492,7 @@ async function resolveBestCategoryThumbnails(
 
       const best = keywordMatch ?? candidates.find((p) => p.images.length > 0);
       const bestImg = best?.images[0];
-      const bestUrl =
-        bestImg && (bestImg.cacheStatus === 'CACHED' && bestImg.cdnUrl ? bestImg.cdnUrl : bestImg.sourceUrl);
+      const bestUrl = bestImg ? resolvePublicImageUrl(bestImg, 480) : undefined;
 
       result.set(cat.id, bestUrl || resolveCategoryImage(cat.slug, cat.imageUrl));
     })
@@ -1938,6 +1986,11 @@ export async function registerCatalogRoutes(
     }
 
     if (img.sourceUrl && isSafeExternalHttpUrl(img.sourceUrl)) {
+      if (!isTestEnv && isMakerWorldCdnUrl(img.sourceUrl)) {
+        return reply
+          .header('Cache-Control', 'public, max-age=86400, stale-while-revalidate=604800')
+          .redirect(optimizeMakerWorldImageUrl(img.sourceUrl, 640));
+      }
       try {
         const recovered = await recoverMissingProductImage({
           prisma,

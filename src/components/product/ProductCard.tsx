@@ -10,9 +10,14 @@ import { RatingStars } from '../common/RatingStars';
 interface ProductCardProps {
   product: Product;
   layout?: 'grid' | 'list';
+  priority?: boolean;
 }
 
-export const ProductCard: React.FC<ProductCardProps> = ({ product, layout = 'grid' }) => {
+export const ProductCard: React.FC<ProductCardProps> = ({
+  product,
+  layout = 'grid',
+  priority = false,
+}) => {
   const { isWishlisted, toggleWishlist, addToCart, buyNow } = useStore();
   const [heartAnimating, setHeartAnimating] = useState(false);
   const wishlisted = isWishlisted(product.id);
@@ -57,7 +62,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, layout = 'gri
             src={product.images[0]}
             fallbackSrc={product.fallbackImage ?? undefined}
             alt={product.name}
-            loading="lazy"
+            loading={priority ? 'eager' : 'lazy'}
             debugContext={`product-card-list:${product.slug}`}
             className="transition-transform duration-300 group-hover:scale-[1.03]"
           />
@@ -190,7 +195,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, layout = 'gri
             src={product.images[0]}
             fallbackSrc={product.fallbackImage ?? undefined}
             alt={product.name}
-            loading="lazy"
+            loading={priority ? 'eager' : 'lazy'}
             debugContext={`product-card-grid:${product.slug}`}
             className="transition-transform duration-300 group-hover:scale-[1.03]"
           />

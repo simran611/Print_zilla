@@ -67,6 +67,7 @@ export const ProductMediaImage: React.FC<ProductMediaImageProps> = ({
         src={cleanSrc}
         alt={alt}
         loading={loading}
+        fetchPriority={loading === 'eager' ? 'high' : undefined}
         decoding="async"
         referrerPolicy="no-referrer"
         style={style}
