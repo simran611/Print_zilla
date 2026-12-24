@@ -35,6 +35,7 @@ export interface SyncRunOptions {
   allowOwnerApprovedMedia?: boolean;
   autoPublishAllImported?: boolean;
   overflowToFirestore?: boolean;
+  markCollectionFeatured?: boolean;
 }
 
 export interface SyncRunSummary {
@@ -66,6 +67,7 @@ export interface CollectionSyncOptions {
   allowOwnerApprovedMedia?: boolean;
   autoPublishAllImported?: boolean;
   overflowToFirestore?: boolean;
+  markCollectionFeatured?: boolean;
 }
 
 export interface CollectionSyncSummary extends SyncRunSummary {
@@ -135,7 +137,10 @@ export async function syncMakerWorldCollection(params: {
     provider,
     syncType: 'COLLECTION_IMPORT',
     queryParams: options as unknown as object,
-    options,
+    options: {
+      ...options,
+      markCollectionFeatured: true,
+    },
     fetchPage: async (cursor) => {
       const page = await provider.getCollectionModels!({
         collection: options.collection,
@@ -170,6 +175,7 @@ async function runPagedImportSync(params: {
     | 'allowOwnerApprovedMedia'
     | 'autoPublishAllImported'
     | 'overflowToFirestore'
+    | 'markCollectionFeatured'
   >;
   fetchPage: (
     cursor: string | undefined
@@ -180,6 +186,7 @@ async function runPagedImportSync(params: {
   const cacheImages = options.cacheImages ?? true;
   const autoImagePolicy = options.autoImagePolicy ?? 'renders_only';
   const autoPublishAllImported = options.autoPublishAllImported ?? false;
+  const markCollectionFeatured = options.markCollectionFeatured ?? false;
   const allowOwnerApprovedMedia = Boolean(
     options.allowOwnerApprovedMedia || autoPublishAllImported
   );
@@ -489,6 +496,12 @@ async function runPagedImportSync(params: {
           attributionRequired: licenseCheck.attributionRequired,
         });
 
+        const isCollectionFeatured =
+          markCollectionFeatured || Boolean(existingMw?.product?.tags?.includes('owner-collection'));
+        const productTags = isCollectionFeatured
+          ? ['owner-collection', ...enriched.tags.filter((t) => t !== 'owner-collection')].slice(0, 15)
+          : enriched.tags.slice(0, 15);
+
         const product = await prisma.product.upsert({
           where: { makerworldRefId: mwRecord.id },
           create: {
@@ -514,7 +527,7 @@ async function runPagedImportSync(params: {
             imageRightsStatus: effectiveImageRightsStatus,
             descriptionSource: descResult.descriptionSource,
             publishStatus: initialPublishStatus,
-            isFeaturedTrending: enriched.downloadsCount >= 500,
+            isFeaturedTrending: isCollectionFeatured || enriched.downloadsCount >= 500,
             isBestseller: enriched.printsCount >= 100 || enriched.downloadsCount >= 1000,
             isNewArrival: true,
             ratingAvg: 0,
@@ -522,7 +535,7 @@ async function runPagedImportSync(params: {
             externalPrintsCount: enriched.printsCount,
             printFileName: enriched.printFileName ?? null,
             printFileUrl: enriched.printFileUrl ?? null,
-            tags: enriched.tags.slice(0, 15),
+            tags: productTags,
           },
           update: {
             categoryId: targetCategory.id,
@@ -548,12 +561,13 @@ async function runPagedImportSync(params: {
             imageRightsStatus: effectiveImageRightsStatus,
             descriptionSource: descResult.descriptionSource,
             publishStatus: initialPublishStatus,
-            isFeaturedTrending: enriched.downloadsCount >= 500,
+            isFeaturedTrending: isCollectionFeatured || enriched.downloadsCount >= 500,
             isBestseller: enriched.printsCount >= 100 || enriched.downloadsCount >= 1000,
+            ...(isCollectionFeatured ? { isNewArrival: true } : {}),
             externalPrintsCount: enriched.printsCount,
             ...(enriched.printFileName ? { printFileName: enriched.printFileName } : {}),
             ...(enriched.printFileUrl ? { printFileUrl: enriched.printFileUrl } : {}),
-            tags: enriched.tags.slice(0, 15),
+            tags: productTags,
           },
         });
 

@@ -789,6 +789,10 @@ function scoreCollectorFigureQuality(
 
   let score = 0;
 
+  if (!searchedTermLower && tagsLower.includes('owner-collection')) {
+    score += 2000;
+  }
+
   // Source tier preference: MakerWorld on top, Printables in between, other sources after
   const sourceTier = resolveSourceTier(p);
   if (sourceTier === 'makerworld') {
@@ -1072,7 +1076,7 @@ export async function registerCatalogRoutes(
 
   app.get('/api/v1/home', async (_request, reply) => {
     reply.header('Cache-Control', 'public, max-age=60, stale-while-revalidate=300');
-    return cachedCompute('home:v2', 300_000, async () => {
+    return cachedCompute('home:v3', 300_000, async () => {
       const categories = await prisma.category.findMany({
         where: { isActive: true, deletedAt: null },
         orderBy: { displayOrder: 'asc' },
@@ -1095,6 +1099,7 @@ export async function registerCatalogRoutes(
         personalized,
         under500,
         totalExplore,
+        ownerCollectionExplore,
         exploreGeneral,
       ] = await Promise.all([
         resolveBestCategoryThumbnails(prisma, categories),
@@ -1145,6 +1150,12 @@ export async function registerCatalogRoutes(
         }),
         prisma.product.count({ where: baseWhere }),
         prisma.product.findMany({
+          where: { AND: [baseWhere, { tags: { has: 'owner-collection' } }] },
+          orderBy: [{ updatedAt: 'desc' }, { createdAt: 'desc' }],
+          take: 24,
+          include: PRODUCT_SERIALIZE_INCLUDE,
+        }),
+        prisma.product.findMany({
           where: baseWhere,
           orderBy: [{ externalPrintsCount: 'desc' }, { reviewCount: 'desc' }, { id: 'asc' }],
           take: 36,
@@ -1152,9 +1163,12 @@ export async function registerCatalogRoutes(
         }),
       ]);
 
-      const exploreTop = [...exploreGeneral]
-        .sort((a, b) => scoreCollectorFigureQuality(b) - scoreCollectorFigureQuality(a))
-        .slice(0, 24);
+      const ownerSeen = new Set(ownerCollectionExplore.map((p) => p.id));
+      const sortedRest = [...exploreGeneral]
+        .filter((p) => !ownerSeen.has(p.id))
+        .sort((a, b) => scoreCollectorFigureQuality(b) - scoreCollectorFigureQuality(a));
+      const exploreTop = [...ownerCollectionExplore, ...sortedRest].slice(0, 24);
+      const trendingTop = [...ownerCollectionExplore.slice(0, 8), ...trending.filter((p) => !ownerSeen.has(p.id))].slice(0, 8);
 
       return {
         categories: categories.map((c) => ({
@@ -1167,7 +1181,7 @@ export async function registerCatalogRoutes(
           featured: true,
         })),
         sections: {
-          trending: trending.map(serializeCompactProduct),
+          trending: trendingTop.map(serializeCompactProduct),
           bestsellers: bestsellers.map(serializeCompactProduct),
           newArrivals: newArrivals.map(serializeCompactProduct),
           personalized: personalized.map(serializeCompactProduct),
@@ -1365,7 +1379,7 @@ export async function registerCatalogRoutes(
           ],
         };
 
-        const [count, makerworldPool, generalPool] = await Promise.all([
+        const [count, makerworldPool, generalPool, ownerCollectionPool] = await Promise.all([
           prisma.product.count({ where }),
           prisma.product.findMany({
             where: makerworldWhere,
@@ -1379,10 +1393,16 @@ export async function registerCatalogRoutes(
             take: poolTake,
             include: PRODUCT_SERIALIZE_INCLUDE,
           }),
+          prisma.product.findMany({
+            where: { AND: [where, { tags: { has: 'owner-collection' } }] },
+            orderBy: [{ updatedAt: 'desc' }, { createdAt: 'desc' }],
+            take: Math.min(60, poolTake),
+            include: PRODUCT_SERIALIZE_INCLUDE,
+          }),
         ]);
 
         const deduped = new Map<string, ProductWithRelations>();
-        for (const item of [...makerworldPool, ...generalPool]) {
+        for (const item of [...(ownerCollectionPool ?? []), ...makerworldPool, ...generalPool]) {
           deduped.set(item.id, item);
         }
 

@@ -95,10 +95,10 @@ export const HomePage: React.FC = () => {
   const totalCatalogCount = totalProducts || exploreProducts.length;
   const heroSlides: HeroSlide[] = React.useMemo(() => {
     const candidates = [
-      ...(homeData?.sections.bestsellers ?? []),
       ...(homeData?.sections.trending ?? []),
-      ...(homeData?.sections.newArrivals ?? []),
       ...exploreProducts,
+      ...(homeData?.sections.bestsellers ?? []),
+      ...(homeData?.sections.newArrivals ?? []),
     ];
     const seen = new Set<string>();
     const slides: HeroSlide[] = [

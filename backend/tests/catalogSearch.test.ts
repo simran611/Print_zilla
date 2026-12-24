@@ -219,4 +219,46 @@ describe('Exact Catalog Search & Suggestions', () => {
 
     await app.close();
   });
+
+  it('places owner-collection models first on popular browse without breaking search relevance', async () => {
+    const highDownloadOld = makeProduct({
+      id: 'old-popular-dragon',
+      name: 'Crystal Dragon Collector Statue',
+      tags: ['dragon'],
+      externalPrintsCount: 95_000,
+    });
+    const newlyImportedCollection = makeProduct({
+      id: 'collection-new-model',
+      name: 'Next-Level Custom Mech Figure',
+      tags: ['owner-collection', 'mech'],
+      externalPrintsCount: 5,
+    });
+
+    const mockPrisma = {
+      product: {
+        count: vi.fn().mockResolvedValue(2),
+        findMany: vi
+          .fn()
+          .mockResolvedValueOnce([highDownloadOld])
+          .mockResolvedValueOnce([highDownloadOld, newlyImportedCollection])
+          .mockResolvedValueOnce([newlyImportedCollection]),
+      },
+    } as unknown as PrismaClient;
+
+    const { app } = await buildApp({
+      env: testEnv,
+      prisma: mockPrisma,
+      redis: createMockRedis(),
+      logger: false,
+    });
+
+    const res = await app.inject({ method: 'GET', url: '/api/v1/products?sort=popular' });
+    expect(res.statusCode).toBe(200);
+    expect(res.json().items.map((i: { name: string }) => i.name)).toEqual([
+      'Next-Level Custom Mech Figure',
+      'Crystal Dragon Collector Statue',
+    ]);
+
+    await app.close();
+  });
 });
