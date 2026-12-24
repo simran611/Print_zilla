@@ -15,19 +15,25 @@ export const AuthPanel: React.FC<{
     registerWithPassword,
     pushToast,
   } = useStore();
-  const [googleClientId, setGoogleClientId] = useState<string | null>(null);
+  const [googleConfig, setGoogleConfig] = useState<{
+    enabled: boolean;
+    clientId: string | null;
+    redirectEnabled?: boolean;
+  }>({ enabled: false, clientId: null, redirectEnabled: false });
   const googleBtnRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    apiGet<{ enabled: boolean; clientId: string | null }>('/api/v1/auth/google/config')
+    apiGet<{ enabled: boolean; clientId: string | null; redirectEnabled?: boolean }>(
+      '/api/v1/auth/google/config'
+    )
       .then((res) => {
-        if (res.enabled && res.clientId) setGoogleClientId(res.clientId);
+        setGoogleConfig(res);
       })
       .catch(() => {});
   }, []);
 
   useEffect(() => {
-    if (!googleClientId || !googleBtnRef.current) return;
+    if (!googleConfig.clientId || googleConfig.redirectEnabled || !googleBtnRef.current) return;
     const renderGoogleButton = () => {
       const g = (window as unknown as {
         google?: {
@@ -41,7 +47,7 @@ export const AuthPanel: React.FC<{
       }).google;
       if (!g?.accounts?.id || !googleBtnRef.current) return;
       g.accounts.id.initialize({
-        client_id: googleClientId,
+        client_id: googleConfig.clientId,
         callback: (resp: { credential?: string }) => {
           if (resp.credential) {
             void loginWithGoogle(resp.credential).then(() => onSuccess?.());
@@ -69,7 +75,34 @@ export const AuthPanel: React.FC<{
     } else {
       existing.addEventListener('load', renderGoogleButton, { once: true });
     }
-  }, [googleClientId, loginWithGoogle, onSuccess]);
+  }, [googleConfig.clientId, googleConfig.redirectEnabled, loginWithGoogle, onSuccess]);
+
+  const handleGoogleRedirectLogin = () => {
+    if (!googleConfig.clientId) {
+      setErrorMsg(
+        'Google Sign-In is not configured on Vercel yet (add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET).'
+      );
+      return;
+    }
+    const state =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : `${Date.now()}_${Math.random().toString(36).slice(2)}`;
+    window.sessionStorage.setItem('pz_google_oauth_state', state);
+    window.sessionStorage.setItem(
+      'pz_google_oauth_return_to',
+      `${window.location.pathname}${window.location.search}`
+    );
+
+    const authUrl = new URL('https://accounts.google.com/o/oauth2/v2/auth');
+    authUrl.searchParams.set('client_id', googleConfig.clientId);
+    authUrl.searchParams.set('redirect_uri', `${window.location.origin}/account`);
+    authUrl.searchParams.set('response_type', 'code');
+    authUrl.searchParams.set('scope', 'openid email profile');
+    authUrl.searchParams.set('state', state);
+    authUrl.searchParams.set('prompt', 'select_account');
+    window.location.assign(authUrl.toString());
+  };
 
   const [mode, setMode] = useState<'otp' | 'password'>('otp');
   const [authAction, setAuthAction] = useState<'login' | 'register'>('login');
@@ -555,14 +588,40 @@ export const AuthPanel: React.FC<{
         </form>
       )}
 
-      {googleClientId && (
-        <div className="pt-2 space-y-2 border-t border-[#E6E2D8]">
-          <p className="text-[11px] text-center font-semibold text-zinc-400">
-            OR CONTINUE INSTANTLY
-          </p>
+      <div className="pt-3 space-y-2.5 border-t border-[#E6E2D8]">
+        <p className="text-[11px] text-center font-semibold text-zinc-400">
+          OR CONTINUE WITH GOOGLE
+        </p>
+        {googleConfig.clientId && !googleConfig.redirectEnabled ? (
           <div ref={googleBtnRef} className="flex justify-center" />
-        </div>
-      )}
+        ) : (
+          <button
+            type="button"
+            onClick={handleGoogleRedirectLogin}
+            className="w-full h-11 rounded-xl bg-white border border-[#E6E2D8] hover:border-[#C69A3B] hover:bg-[#FAF9F6] text-sm font-bold text-[#111111] flex items-center justify-center gap-2.5 transition cursor-pointer shadow-2xs"
+          >
+            <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                fill="#4285F4"
+                d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"
+              />
+              <path
+                fill="#34A853"
+                d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24Z"
+              />
+              <path
+                fill="#FBBC05"
+                d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14Z"
+              />
+              <path
+                fill="#EA4335"
+                d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96Z"
+              />
+            </svg>
+            <span>Continue with Google</span>
+          </button>
+        )}
+      </div>
     </div>
   );
 };

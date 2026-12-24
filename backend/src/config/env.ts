@@ -29,6 +29,7 @@ export const envSchema = z.object({
   EMAIL_FROM: z.string().optional().default('Print Zilla <orders@printzilla.in>'),
   ADMIN_ALERT_WEBHOOK_URL: z.string().optional().default(''),
   GOOGLE_CLIENT_ID: z.string().optional().default(''),
+  GOOGLE_CLIENT_SECRET: z.string().optional().default(''),
   VAPID_PUBLIC_KEY: z.string().optional().default(''),
   VAPID_PRIVATE_KEY: z.string().optional().default(''),
   VAPID_SUBJECT: z.string().default('mailto:concierge@printzilla.in'),

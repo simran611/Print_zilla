@@ -145,13 +145,25 @@ export async function registerAuthRoutes(
     smsConfig?: SmsConfig;
     vapid?: VapidConfig;
     googleClientId?: string;
+    googleClientSecret?: string;
   }
 ) {
-  const { jwtSecret, smsProvider = 'console', smsConfig, googleClientId } = options;
+  const {
+    jwtSecret,
+    smsProvider = 'console',
+    smsConfig,
+    googleClientId,
+    googleClientSecret,
+  } = options;
 
   app.get('/api/v1/auth/google/config', async () => {
     const cid = googleClientId?.trim() || '';
-    return { enabled: Boolean(cid), clientId: cid || null };
+    const secret = googleClientSecret?.trim() || '';
+    return {
+      enabled: Boolean(cid),
+      clientId: cid || null,
+      redirectEnabled: Boolean(cid && secret),
+    };
   });
 
   app.post('/api/v1/auth/google', async (request, reply) => {
@@ -166,14 +178,56 @@ export async function registerAuthRoutes(
 
     const body = z
       .object({
-        idToken: z.string().min(20),
+        idToken: z.string().min(20).optional(),
+        code: z.string().min(8).optional(),
+        redirectUri: z.string().url().optional(),
         deviceId: z.string().trim().max(128).optional(),
         deviceName: z.string().trim().max(160).optional(),
       })
+      .refine((d) => Boolean(d.idToken || d.code), {
+        message: 'Either idToken or authorization code is required',
+      })
       .parse(request.body);
 
+    let resolvedIdToken = body.idToken;
+    if (!resolvedIdToken && body.code) {
+      const secret = googleClientSecret?.trim();
+      if (!secret) {
+        throw new AppError(
+          'GOOGLE_CLIENT_SECRET is not configured for redirect login on this server.',
+          503,
+          'GOOGLE_REDIRECT_NOT_CONFIGURED'
+        );
+      }
+
+      const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          code: body.code,
+          client_id: cid,
+          client_secret: secret,
+          redirect_uri: body.redirectUri ?? 'https://print-zilla.vercel.app/account',
+          grant_type: 'authorization_code',
+        }).toString(),
+      });
+      if (!tokenRes.ok) {
+        const errBody = await tokenRes.text().catch(() => '');
+        throw new AppError(
+          `Google authorization code exchange failed (${tokenRes.status}): ${errBody.slice(0, 140)}`,
+          401,
+          'INVALID_GOOGLE_CODE'
+        );
+      }
+      const tokenPayload = (await tokenRes.json()) as { id_token?: string };
+      if (!tokenPayload.id_token) {
+        throw new AppError('Google did not return an ID token.', 401, 'INVALID_GOOGLE_CODE');
+      }
+      resolvedIdToken = tokenPayload.id_token;
+    }
+
     const verifyRes = await fetch(
-      `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(body.idToken)}`
+      `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(resolvedIdToken!)}`
     );
     if (!verifyRes.ok) {
       throw new AppError('Invalid Google sign-in token.', 401, 'INVALID_GOOGLE_TOKEN');

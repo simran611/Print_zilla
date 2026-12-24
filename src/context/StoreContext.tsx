@@ -115,7 +115,9 @@ interface StoreContextValue {
     address?: OptionalSignupAddress;
   }) => Promise<void>;
   loginWithPassword: (params: { emailOrPhone: string; password: string }) => Promise<void>;
-  loginWithGoogle: (idToken: string) => Promise<void>;
+  loginWithGoogle: (
+    payload: string | { idToken?: string; code?: string; redirectUri?: string }
+  ) => Promise<void>;
   registerWithPassword: (params: {
     fullName: string;
     phone?: string;
@@ -795,6 +797,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
   }, [applyCartPayload, enablePushNotifications, hydrateGuestCart, pushToast]);
 
+  const googleCallbackHandledRef = useRef(false);
+
   useEffect(() => {
     void hydrateAuthenticatedSession();
   }, [hydrateAuthenticatedSession]);
@@ -971,6 +975,81 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     [applyCartPayload, enablePushNotifications, executeAddToCart, navigate]
   );
 
+  useEffect(() => {
+    if (typeof window === 'undefined' || googleCallbackHandledRef.current) return;
+    if (window.location.pathname !== '/account') return;
+
+    const params = new URLSearchParams(window.location.search);
+    const code = params.get('code');
+    const oauthError = params.get('error');
+    const returnedState = params.get('state');
+    if (!code && !oauthError) return;
+
+    googleCallbackHandledRef.current = true;
+    window.history.replaceState({}, '', '/account');
+
+    const savedState = window.sessionStorage.getItem('pz_google_oauth_state');
+    const returnTo = window.sessionStorage.getItem('pz_google_oauth_return_to');
+    window.sessionStorage.removeItem('pz_google_oauth_state');
+    window.sessionStorage.removeItem('pz_google_oauth_return_to');
+
+    if (oauthError) {
+      pushToast({
+        title: 'Google sign-in cancelled',
+        description: oauthError === 'access_denied' ? 'Access was cancelled.' : oauthError,
+        variant: 'default',
+      });
+      return;
+    }
+
+    if (savedState && returnedState !== savedState) {
+      pushToast({
+        title: 'Google sign-in verification failed',
+        description: 'Security state mismatch. Please try Continue with Google again.',
+        variant: 'error',
+      });
+      return;
+    }
+
+    if (code) {
+      void (async () => {
+        try {
+          const res = await apiPost<{
+            token: string;
+            user: {
+              fullName: string;
+              email: string | null;
+              phone: string | null;
+              tier: string;
+              rewardPoints?: number;
+              createdAt: string;
+            };
+            addresses: Address[];
+          }>('/api/v1/auth/google', {
+            code,
+            redirectUri: `${window.location.origin}/account`,
+            deviceId: getOrCreateDeviceId(),
+            deviceName: navigator.userAgent.slice(0, 120),
+          });
+          await finalizeAuthenticatedSession(res);
+          pushToast({
+            title: `Signed in as ${res.user.fullName}`,
+            variant: 'gold',
+          });
+          if (returnTo && returnTo !== '/account' && returnTo.startsWith('/')) {
+            navigate(returnTo);
+          }
+        } catch (err) {
+          pushToast({
+            title: 'Google sign-in failed',
+            description: err instanceof Error ? err.message : 'Please try again.',
+            variant: 'error',
+          });
+        }
+      })();
+    }
+  }, [finalizeAuthenticatedSession, navigate, pushToast]);
+
   const verifyPhoneOtp: StoreContextValue['verifyPhoneOtp'] = async (params) => {
     const res = await apiPost<{
       token: string;
@@ -1018,7 +1097,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     });
   };
 
-  const loginWithGoogle: StoreContextValue['loginWithGoogle'] = async (idToken) => {
+  const loginWithGoogle: StoreContextValue['loginWithGoogle'] = async (payload) => {
+    const body = typeof payload === 'string' ? { idToken: payload } : payload;
     const res = await apiPost<{
       token: string;
       user: {
@@ -1031,7 +1111,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       };
       addresses: Address[];
     }>('/api/v1/auth/google', {
-      idToken,
+      ...body,
       deviceId: getOrCreateDeviceId(),
       deviceName: navigator.userAgent.slice(0, 120),
     });

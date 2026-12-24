@@ -132,6 +132,7 @@ export async function buildApp(options: BuildAppOptions): Promise<{
     smsConfig,
     vapid,
     googleClientId: env.GOOGLE_CLIENT_ID,
+    googleClientSecret: env.GOOGLE_CLIENT_SECRET,
   });
   await registerAddressRoutes(app, prisma, env.AUTH_JWT_SECRET);
   await registerCartRoutes(app, prisma, env.AUTH_JWT_SECRET);
