@@ -183,4 +183,45 @@ describe('FetchLayerMakerWorldProvider', () => {
     expect(result.nextCursor).toBe('page-2');
     expect(result.creditsOrRequestsUsed).toBe(1);
   });
+
+  it('handles numeric ids, URL-derived modelIds, string designers, and top-level stats in collection-detail', async () => {
+    const mockFetch = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          collection: { name: 'Studio Picks' },
+          models: [
+            {
+              id: 775544,
+              name: 'Cyberpunk Katana Stand',
+              url: 'https://makerworld.com/en/models/775544-cyberpunk-katana-stand',
+              license: 'CC0',
+              designer: 'KojiMakes',
+              downloads: 1200,
+              prints: 310,
+              coverUrl: 'https://makerworld.bblmw.com/example/katana.png',
+            },
+          ],
+          nextCursor: null,
+          creditsUsed: 1,
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      )
+    );
+
+    const provider = new FetchLayerMakerWorldProvider({
+      apiKey: 'ss-test-key',
+      fetchImpl: mockFetch as unknown as typeof fetch,
+    });
+
+    const result = await provider.getCollectionModels({ collection: '123456' });
+    expect(result.collectionTitle).toBe('Studio Picks');
+    expect(result.items[0]).toMatchObject({
+      makerworldModelId: '775544',
+      title: 'Cyberpunk Katana Stand',
+      creatorName: 'KojiMakes',
+      downloadsCount: 1200,
+      printsCount: 310,
+      imageUrls: ['https://makerworld.bblmw.com/example/katana.png'],
+    });
+  });
 });

@@ -703,6 +703,11 @@ async function runPagedImportSync(params: {
       }
     }
 
+    const diagnosticWarning =
+      modelsFetched > 0 && modelsCreated === 0 && modelsUpdated === 0 && allNotes.length > 0
+        ? allNotes.slice(0, 3).join(' | ').slice(0, 500)
+        : null;
+
     await prisma.catalogSyncLog.update({
       where: { id: syncLog.id },
       data: {
@@ -712,6 +717,7 @@ async function runPagedImportSync(params: {
         modelsSkippedLicense,
         creditsOrRequestsUsed,
         status: 'SUCCEEDED',
+        ...(diagnosticWarning ? { errorMessage: diagnosticWarning } : {}),
         finishedAt: new Date(),
       },
     });

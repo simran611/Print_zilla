@@ -47,6 +47,21 @@ function readString(obj: Record<string, unknown>, ...keys: string[]): string | u
   return undefined;
 }
 
+function readIdString(obj: Record<string, unknown>, ...keys: string[]): string | undefined {
+  for (const k of keys) {
+    const v = obj[k];
+    if (typeof v === 'string' && v.trim()) return v.trim();
+    if (typeof v === 'number' && Number.isFinite(v)) return String(Math.trunc(v));
+  }
+  return undefined;
+}
+
+function extractMakerWorldIdFromUrl(url: string | undefined): string | undefined {
+  if (!url) return undefined;
+  const match = url.match(/\/models\/(\d+)/i);
+  return match?.[1];
+}
+
 function readNumber(obj: Record<string, unknown>, ...keys: string[]): number | undefined {
   for (const k of keys) {
     const v = obj[k];
@@ -214,13 +229,29 @@ export class FetchLayerMakerWorldProvider implements IMakerWorldProvider {
 
     const raw = await this.postJson<Record<string, unknown>>('/collection-detail', payload);
     const collectionObj = asRecord(raw.collection ?? raw.data);
+    const resultObj = asRecord(raw.result);
     const rawModels = asArray(
-      raw.models ?? collectionObj.models ?? raw.items ?? collectionObj.items
+      raw.models ??
+        collectionObj.models ??
+        resultObj.models ??
+        raw.items ??
+        collectionObj.items ??
+        resultObj.items
     );
-    const models = rawModels.map((m) => this.mapSearchItem(asRecord(m), raw));
+    const models = rawModels.map((entry) => {
+      const rec = asRecord(entry);
+      const unwrapped = asRecord(rec.model ?? rec.design ?? rec);
+      const merged =
+        unwrapped !== rec && Object.keys(unwrapped).length > 0 ? { ...rec, ...unwrapped } : rec;
+      return this.mapSearchItem(merged, raw);
+    });
     const notes = asArray(raw.notes).filter((n): n is string => typeof n === 'string');
-    const nextCursor = readString(raw, 'nextCursor') ?? readString(collectionObj, 'nextCursor');
-    const collectionTitle = readString(collectionObj, 'title', 'name') ?? readString(raw, 'title', 'name');
+    const nextCursor =
+      readString(raw, 'nextCursor') ??
+      readString(collectionObj, 'nextCursor') ??
+      readString(resultObj, 'nextCursor');
+    const collectionTitle =
+      readString(collectionObj, 'title', 'name') ?? readString(raw, 'title', 'name');
 
     return {
       collectionTitle,
@@ -310,7 +341,7 @@ export class FetchLayerMakerWorldProvider implements IMakerWorldProvider {
     const candidates: MakerWorldImageCandidate[] = [];
     const seen = new Set<string>();
 
-    for (const entry of asArray(obj.images)) {
+    for (const entry of asArray(obj.images ?? obj.gallery ?? obj.pictures)) {
       if (typeof entry === 'string' && entry.trim()) {
         const url = entry.trim();
         if (!seen.has(url)) {
@@ -337,7 +368,19 @@ export class FetchLayerMakerWorldProvider implements IMakerWorldProvider {
       });
     }
 
-    const cover = readString(obj, 'coverImage', 'coverUrl', 'cover', 'thumbnail');
+    const cover = readString(
+      obj,
+      'coverImage',
+      'coverUrl',
+      'cover',
+      'thumbnail',
+      'thumbnailUrl',
+      'thumbUrl',
+      'designCover',
+      'previewImage',
+      'picUrl',
+      'image'
+    );
     if (cover && !seen.has(cover)) {
       seen.add(cover);
       candidates.unshift({
@@ -358,8 +401,13 @@ export class FetchLayerMakerWorldProvider implements IMakerWorldProvider {
     item: Record<string, unknown>,
     envelope: Record<string, unknown>
   ): MakerWorldDesignMetadata {
-    const modelId = readString(item, 'modelId', 'id') ?? '';
-    const designer = asRecord(item.designer);
+    const rawUrl = readString(item, 'modelUrl', 'url', 'link', 'permalink');
+    const modelId =
+      readIdString(item, 'modelId', 'id', 'designId', 'model_id') ??
+      extractMakerWorldIdFromUrl(rawUrl) ??
+      '';
+    const designerObj = asRecord(item.designer ?? item.author ?? item.creator ?? item.user);
+    const designerStr = readString(item, 'designer', 'author', 'creator');
     const stats = asRecord(item.stats);
     const { imageUrls, imageCandidates } = this.extractImageCandidates(item);
 
@@ -369,25 +417,27 @@ export class FetchLayerMakerWorldProvider implements IMakerWorldProvider {
 
     const summaryText = readString(item, 'summary', 'subtitle');
     const descText = readString(item, 'description');
-    const titleText = readString(item, 'title', 'name') ?? `MakerWorld Model ${modelId}`;
+    const titleText = readString(item, 'title', 'name', 'designTitle') ?? `MakerWorld Model ${modelId}`;
     const dimSpecs = extractDimensionsAndHeight([titleText, summaryText, descText], item);
     const fallbackSpecs = extractWeightAndNozzleFromText([titleText, summaryText, descText]);
 
     return {
       providerSource: 'fetchlayer',
       makerworldModelId: modelId,
-      makerworldUrl:
-        readString(item, 'modelUrl', 'url') ?? `https://makerworld.com/en/models/${modelId}`,
+      makerworldUrl: rawUrl ?? `https://makerworld.com/en/models/${modelId}`,
       title: titleText,
       summary: summaryText,
       description: descText,
-      creatorName: readString(designer, 'name', 'handle', 'username') ?? 'MakerWorld Designer',
-      creatorUrl: readString(designer, 'profileUrl', 'url'),
+      creatorName:
+        readString(designerObj, 'name', 'handle', 'username') ??
+        designerStr ??
+        'MakerWorld Designer',
+      creatorUrl: readString(designerObj, 'profileUrl', 'url'),
       categories,
       tags: asArray(item.tags).filter((t): t is string => typeof t === 'string'),
       imageUrls,
       imageCandidates,
-      licenseType: readString(item, 'license') ?? 'UNKNOWN',
+      licenseType: readString(item, 'license', 'licenseType') ?? 'UNKNOWN',
       licenseUrl: readString(item, 'licenseUrl', 'licenseDeedUrl'),
       licenseNote: readString(item, 'licenseNote'),
       allowsRemixing: readBoolean(item, 'allowsRemixing'),
@@ -395,10 +445,22 @@ export class FetchLayerMakerWorldProvider implements IMakerWorldProvider {
       hasContest: item.contest !== null && item.contest !== undefined,
       isExclusiveProgram: readBoolean(item, 'isExclusive', 'isExclusiveProgram') ?? false,
       isPrintable: readBoolean(item, 'isPrintable') ?? true,
-      downloadsCount: readNumber(stats, 'downloadCount', 'downloads') ?? 0,
-      likesCount: readNumber(stats, 'likeCount', 'likes') ?? 0,
-      printsCount: readNumber(stats, 'printCount', 'prints') ?? 0,
-      ratingAvg: readNumber(stats, 'rating', 'ratingAvg') ?? 0,
+      downloadsCount:
+        readNumber(stats, 'downloadCount', 'downloads') ??
+        readNumber(item, 'downloadCount', 'downloads') ??
+        0,
+      likesCount:
+        readNumber(stats, 'likeCount', 'likes') ??
+        readNumber(item, 'likeCount', 'likes') ??
+        0,
+      printsCount:
+        readNumber(stats, 'printCount', 'prints') ??
+        readNumber(item, 'printCount', 'prints') ??
+        0,
+      ratingAvg:
+        readNumber(stats, 'rating', 'ratingAvg') ??
+        readNumber(item, 'rating', 'ratingAvg') ??
+        0,
       dimensionsText: dimSpecs.dimensionsText,
       heightMm: dimSpecs.heightMm,
       nozzleDiameterMm: fallbackSpecs.nozzleDiameterMm,
