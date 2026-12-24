@@ -55,6 +55,23 @@ export interface SyncRunSummary {
   providerNotes: string[];
 }
 
+export interface CollectionSyncOptions {
+  collection: string;
+  limit?: number;
+  pages?: number;
+  cursor?: string;
+  fetchDetails?: boolean;
+  cacheImages?: boolean;
+  autoImagePolicy?: AutoImagePolicy;
+  allowOwnerApprovedMedia?: boolean;
+  autoPublishAllImported?: boolean;
+  overflowToFirestore?: boolean;
+}
+
+export interface CollectionSyncSummary extends SyncRunSummary {
+  collectionTitle?: string;
+}
+
 function slugify(title: string, modelId: string): string {
   const base = title
     .toLowerCase()
@@ -83,6 +100,82 @@ export async function runMakerWorldSync(params: {
   options: SyncRunOptions;
 }): Promise<SyncRunSummary> {
   const { prisma, provider, options } = params;
+  return runPagedImportSync({
+    prisma,
+    provider,
+    syncType: 'KEYWORD_IMPORT',
+    queryParams: options as unknown as object,
+    options,
+    fetchPage: (cursor) =>
+      provider.searchModels({
+        query: options.query,
+        categoryIds: options.categoryIds,
+        sortBy: options.sortBy ?? 'trending',
+        licenses: options.licenses,
+        printableOnly: true,
+        limit: options.limit ?? 10,
+        cursor,
+      }),
+  });
+}
+
+export async function syncMakerWorldCollection(params: {
+  prisma: PrismaClient;
+  provider: IMakerWorldProvider;
+  options: CollectionSyncOptions;
+}): Promise<CollectionSyncSummary> {
+  const { prisma, provider, options } = params;
+  if (!provider.getCollectionModels) {
+    throw new Error(`Provider "${provider.providerName}" does not support collection imports.`);
+  }
+
+  let resolvedTitle: string | undefined;
+  const summary = await runPagedImportSync({
+    prisma,
+    provider,
+    syncType: 'COLLECTION_IMPORT',
+    queryParams: options as unknown as object,
+    options,
+    fetchPage: async (cursor) => {
+      const page = await provider.getCollectionModels!({
+        collection: options.collection,
+        limit: options.limit ?? 15,
+        cursor,
+      });
+      if (!resolvedTitle && page.collectionTitle) {
+        resolvedTitle = page.collectionTitle;
+      }
+      return page;
+    },
+  });
+
+  return {
+    ...summary,
+    ...(resolvedTitle ? { collectionTitle: resolvedTitle } : {}),
+  };
+}
+
+async function runPagedImportSync(params: {
+  prisma: PrismaClient;
+  provider: IMakerWorldProvider;
+  syncType: string;
+  queryParams: object;
+  options: Pick<
+    SyncRunOptions,
+    | 'pages'
+    | 'cursor'
+    | 'fetchDetails'
+    | 'cacheImages'
+    | 'autoImagePolicy'
+    | 'allowOwnerApprovedMedia'
+    | 'autoPublishAllImported'
+    | 'overflowToFirestore'
+  >;
+  fetchPage: (
+    cursor: string | undefined
+  ) => ReturnType<IMakerWorldProvider['searchModels']>;
+}): Promise<SyncRunSummary> {
+  const { prisma, provider, syncType, queryParams, options, fetchPage } = params;
   const fetchDetails = options.fetchDetails ?? true;
   const cacheImages = options.cacheImages ?? true;
   const autoImagePolicy = options.autoImagePolicy ?? 'renders_only';
@@ -95,8 +188,8 @@ export async function runMakerWorldSync(params: {
   const syncLog = await prisma.catalogSyncLog.create({
     data: {
       provider: provider.providerName,
-      syncType: 'KEYWORD_IMPORT',
-      queryParams: options as unknown as object,
+      syncType,
+      queryParams,
       status: 'RUNNING',
     },
   });
@@ -130,15 +223,7 @@ export async function runMakerWorldSync(params: {
     }
 
     for (let pageIdx = 0; pageIdx < maxPages; pageIdx++) {
-      const searchRes = await provider.searchModels({
-        query: options.query,
-        categoryIds: options.categoryIds,
-        sortBy: options.sortBy ?? 'trending',
-        licenses: options.licenses,
-        printableOnly: true,
-        limit: options.limit ?? 10,
-        cursor,
-      });
+      const searchRes = await fetchPage(cursor);
 
       creditsOrRequestsUsed += searchRes.creditsOrRequestsUsed;
       allNotes.push(...searchRes.providerNotes);

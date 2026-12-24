@@ -165,6 +165,15 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
   // Sync trigger & add-website state
   const [syncQueryBySource, setSyncQueryBySource] = useState<Record<string, string>>({});
   const [syncLimit, setSyncLimit] = useState<number>(2000);
+  const [collectionUrl, setCollectionUrl] = useState('');
+  const [collectionSyncResult, setCollectionSyncResult] = useState<{
+    collectionTitle?: string;
+    modelsFetched: number;
+    modelsCreated: number;
+    modelsUpdated: number;
+    modelsPublished: number;
+    nextCursor?: string;
+  } | null>(null);
   const [newSiteName, setNewSiteName] = useState('');
   const [newSiteUrl, setNewSiteUrl] = useState('');
   const [newSiteQuery, setNewSiteQuery] = useState('3d print');
@@ -519,6 +528,37 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
       pushToast({
         title: 'Upload failed',
         description: err instanceof Error ? err.message : 'Failed to attach STL/3MF file',
+        variant: 'error',
+      });
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const handleImportCollection = async (cursor?: string) => {
+    const trimmed = collectionUrl.trim();
+    if (!trimmed) return;
+    setBusyKey('sync-collection');
+    try {
+      const res = await adminService.syncCollection({
+        collection: trimmed,
+        limit: 15,
+        cursor,
+        fetchDetails: false,
+      });
+      setCollectionSyncResult(res.summary);
+      pushToast({
+        title: res.summary.collectionTitle
+          ? `Imported "${res.summary.collectionTitle}"`
+          : 'MakerWorld Collection Imported',
+        description: `Fetched ${res.summary.modelsFetched} • Created ${res.summary.modelsCreated} • Updated ${res.summary.modelsUpdated} • Published ${res.summary.modelsPublished}`,
+        variant: 'gold',
+      });
+      await loadAll();
+    } catch (err) {
+      pushToast({
+        title: 'Collection Import Failed',
+        description: err instanceof Error ? err.message : 'Check that the MakerWorld collection is Public.',
         variant: 'error',
       });
     } finally {
@@ -2422,6 +2462,63 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
                     : 'Sync Action Figures Batch'}
                   </button>
                 </div>
+              </div>
+
+              {/* Import Public Bambu Lab MakerWorld Collection URL */}
+              <div className="bg-white rounded-xl border border-[#DFC067] p-5 space-y-3 shadow-2xs">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-sm font-bold text-[#111111] flex items-center gap-2">
+                      <Layers className="w-4 h-4 text-[#9E7722]" />
+                      Import from Your MakerWorld Collection URL
+                    </h2>
+                    <p className="text-[11px] text-zinc-500 mt-0.5">
+                      Set your Bambu Lab collection to Public, paste its URL (e.g. https://makerworld.com/en/collections/123456), and import up to 15 models per click (1 FetchLayer credit/page).
+                    </p>
+                  </div>
+                </div>
+                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                  <input
+                    type="text"
+                    value={collectionUrl}
+                    onChange={(e) => {
+                      setCollectionUrl(e.target.value);
+                      setCollectionSyncResult(null);
+                    }}
+                    placeholder="https://makerworld.com/en/collections/123456-my-collection"
+                    className="flex-1 h-9 px-3 rounded-lg border border-[#E6E2D8] text-xs"
+                  />
+                  <button
+                    type="button"
+                    disabled={busyKey === 'sync-collection' || !collectionUrl.trim()}
+                    onClick={() => void handleImportCollection()}
+                    className="px-4 h-9 rounded-lg gold-shimmer-btn text-xs font-extrabold hover:opacity-90 inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 shrink-0"
+                  >
+                    <RefreshCw
+                      className={`w-3.5 h-3.5 ${
+                        busyKey === 'sync-collection' ? 'animate-spin' : ''
+                      }`}
+                    />
+                    {busyKey === 'sync-collection' ? 'Importing Collection...' : 'Import Collection'}
+                  </button>
+                  {collectionSyncResult?.nextCursor && (
+                    <button
+                      type="button"
+                      disabled={busyKey === 'sync-collection'}
+                      onClick={() => void handleImportCollection(collectionSyncResult.nextCursor)}
+                      className="px-3.5 h-9 rounded-lg bg-[#111111] text-[#EAD28B] text-xs font-bold hover:bg-zinc-800 inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 shrink-0"
+                    >
+                      Import Next Page
+                    </button>
+                  )}
+                </div>
+                {collectionSyncResult && (
+                  <p className="text-[11px] font-medium text-emerald-700">
+                    {collectionSyncResult.collectionTitle ? `${collectionSyncResult.collectionTitle}: ` : ''}
+                    Fetched {collectionSyncResult.modelsFetched} • Created {collectionSyncResult.modelsCreated} • Updated {collectionSyncResult.modelsUpdated} • Published {collectionSyncResult.modelsPublished}
+                    {collectionSyncResult.nextCursor ? ' • More models available (click Import Next Page)' : ' • Complete'}
+                  </p>
+                )}
               </div>
 
               {/* Connected Sources Grid */}

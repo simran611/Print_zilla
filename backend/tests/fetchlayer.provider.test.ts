@@ -131,4 +131,56 @@ describe('FetchLayerMakerWorldProvider', () => {
     expect(cats[0].name).toBe('Art');
     expect(mockFetch).toHaveBeenCalledTimes(2);
   });
+
+  it('calls POST /makerworld/collection-detail and maps public collection models', async () => {
+    const mockFetch = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          collection: {
+            title: 'My Best Anime Figures',
+          },
+          models: [
+            {
+              modelId: '991234',
+              title: 'Gear 5 Luffy Collector Statue',
+              modelUrl: 'https://makerworld.com/en/models/991234',
+              license: 'Standard Digital File License',
+              isPrintable: true,
+              tags: ['luffy', 'anime'],
+              designer: { name: 'MasterMaker' },
+              stats: { downloadCount: 4000, likeCount: 950, printCount: 220, rating: 4.9 },
+              coverImage: 'https://makerworld.bblmw.com/example/luffy.png',
+            },
+          ],
+          nextCursor: 'page-2',
+          creditsUsed: 1,
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      )
+    );
+
+    const provider = new FetchLayerMakerWorldProvider({
+      apiKey: 'ss-test-key',
+      fetchImpl: mockFetch as unknown as typeof fetch,
+    });
+
+    const result = await provider.getCollectionModels({
+      collection: 'https://makerworld.com/en/collections/12345-anime',
+      limit: 15,
+    });
+
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+    const [calledUrl, calledInit] = mockFetch.mock.calls[0] as [string, RequestInit];
+    expect(calledUrl).toBe('https://api.fetchlayer.dev/makerworld/collection-detail');
+    expect(JSON.parse(String(calledInit.body))).toMatchObject({
+      collection: 'https://makerworld.com/en/collections/12345-anime',
+      limit: 15,
+      pages: 1,
+    });
+    expect(result.collectionTitle).toBe('My Best Anime Figures');
+    expect(result.items).toHaveLength(1);
+    expect(result.items[0].makerworldModelId).toBe('991234');
+    expect(result.nextCursor).toBe('page-2');
+    expect(result.creditsOrRequestsUsed).toBe(1);
+  });
 });

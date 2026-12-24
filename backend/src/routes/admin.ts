@@ -8,7 +8,10 @@ import type { AppEnv } from '../config/env.js';
 import { isFirestoreEnabledForEnv } from '../db/firestore.js';
 import { createProviderByType } from '../integrations/makerworld/providerFactory.js';
 import { AppError } from '../middleware/errorHandler.js';
-import { runMakerWorldSync } from '../services/catalogSyncService.js';
+import {
+  runMakerWorldSync,
+  syncMakerWorldCollection,
+} from '../services/catalogSyncService.js';
 import {
   listFirestoreProductReviews,
   softDeleteFirestoreProductReview,
@@ -1295,6 +1298,40 @@ export async function registerAdminRoutes(
         },
       });
     }
+
+    invalidateAllCatalogCaches();
+    return { summary };
+  });
+
+  app.post('/api/v1/admin/sync/collection', async (request) => {
+    ensureAdminAccess(request);
+    const body = z
+      .object({
+        collection: z.string().trim().min(2).max(500),
+        limit: z.coerce.number().int().min(1).max(30).default(15),
+        cursor: z.string().trim().max(200).optional(),
+        fetchDetails: z.boolean().optional(),
+      })
+      .parse(request.body);
+
+    const overflowCheck = await isNeonOverflowActive({ prisma, env });
+    const provider = createProviderByType(env, 'fetchlayer');
+    const summary = await syncMakerWorldCollection({
+      prisma,
+      provider,
+      options: {
+        collection: body.collection,
+        limit: body.limit,
+        pages: 1,
+        cursor: body.cursor,
+        fetchDetails: body.fetchDetails ?? false,
+        cacheImages: true,
+        autoImagePolicy: env.MAKERWORLD_AUTO_IMAGE_POLICY,
+        allowOwnerApprovedMedia: true,
+        autoPublishAllImported: true,
+        overflowToFirestore: overflowCheck.active,
+      },
+    });
 
     invalidateAllCatalogCaches();
     return { summary };

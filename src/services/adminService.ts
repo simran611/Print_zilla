@@ -391,6 +391,25 @@ export const adminService = {
     return apiPost('/api/v1/admin/sync/run', payload);
   },
 
+  async syncCollection(payload: {
+    collection: string;
+    limit?: number;
+    cursor?: string;
+    fetchDetails?: boolean;
+  }): Promise<{
+    summary: {
+      collectionTitle?: string;
+      modelsFetched: number;
+      modelsCreated: number;
+      modelsUpdated: number;
+      modelsPublished: number;
+      creditsOrRequestsUsed: number;
+      nextCursor?: string;
+    };
+  }> {
+    return apiPost('/api/v1/admin/sync/collection', payload);
+  },
+
   async syncActionFiguresBatch(payload: {
     providers?: Array<'fetchlayer' | 'printables' | 'sketchfab' | 'thingiverse'>;
     limitPerQuery?: number;

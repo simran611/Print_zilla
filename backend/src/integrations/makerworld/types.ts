@@ -96,6 +96,10 @@ export interface MakerWorldSearchResult {
   creditsOrRequestsUsed: number;
 }
 
+export interface MakerWorldCollectionResult extends MakerWorldSearchResult {
+  collectionTitle?: string;
+}
+
 export interface MakerWorldCategoryNode {
   id: string;
   name: string;
@@ -106,6 +110,11 @@ export interface MakerWorldCategoryNode {
 export interface IMakerWorldProvider {
   readonly providerName: 'fetchlayer' | 'apish' | 'sketchfab' | 'thingiverse' | 'printables' | 'custom_site';
   searchModels(params: MakerWorldSearchParams): Promise<MakerWorldSearchResult>;
+  getCollectionModels?(params: {
+    collection: string;
+    limit?: number;
+    cursor?: string;
+  }): Promise<MakerWorldCollectionResult>;
   getModelById(makerworldModelIdOrUrl: string): Promise<{
     model: MakerWorldDesignMetadata | null;
     creditsOrRequestsUsed: number;

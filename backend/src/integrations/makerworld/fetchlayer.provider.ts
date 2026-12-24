@@ -6,6 +6,7 @@ import {
 import type {
   IMakerWorldProvider,
   MakerWorldCategoryNode,
+  MakerWorldCollectionResult,
   MakerWorldDesignMetadata,
   MakerWorldImageCandidate,
   MakerWorldPrintProfileSpec,
@@ -191,6 +192,38 @@ export class FetchLayerMakerWorldProvider implements IMakerWorldProvider {
     const nextCursor = readString(raw, 'nextCursor');
 
     return {
+      items: models,
+      nextCursor,
+      hasMore: Boolean(nextCursor),
+      providerNotes: notes,
+      creditsOrRequestsUsed: readNumber(raw, 'creditsUsed', 'credits_used') ?? 1,
+    };
+  }
+
+  public async getCollectionModels(params: {
+    collection: string;
+    limit?: number;
+    cursor?: string;
+  }): Promise<MakerWorldCollectionResult> {
+    const payload: Record<string, unknown> = {
+      collection: params.collection.trim(),
+      pages: 1,
+      ...(params.limit ? { limit: params.limit } : {}),
+      ...(params.cursor ? { cursor: params.cursor } : {}),
+    };
+
+    const raw = await this.postJson<Record<string, unknown>>('/collection-detail', payload);
+    const collectionObj = asRecord(raw.collection ?? raw.data);
+    const rawModels = asArray(
+      raw.models ?? collectionObj.models ?? raw.items ?? collectionObj.items
+    );
+    const models = rawModels.map((m) => this.mapSearchItem(asRecord(m), raw));
+    const notes = asArray(raw.notes).filter((n): n is string => typeof n === 'string');
+    const nextCursor = readString(raw, 'nextCursor') ?? readString(collectionObj, 'nextCursor');
+    const collectionTitle = readString(collectionObj, 'title', 'name') ?? readString(raw, 'title', 'name');
+
+    return {
+      collectionTitle,
       items: models,
       nextCursor,
       hasMore: Boolean(nextCursor),
