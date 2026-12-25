@@ -687,7 +687,7 @@ async function runPagedImportSync(params: {
         }
       };
 
-      const itemConcurrency = 6;
+      const itemConcurrency = 8;
       let itemCursor = 0;
       await Promise.all(
         Array.from({ length: Math.min(itemConcurrency, searchRes.items.length) }, async () => {

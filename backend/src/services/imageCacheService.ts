@@ -206,6 +206,30 @@ export async function cacheProductImages(params: {
       return;
     }
 
+    const isServerlessRuntime = Boolean(
+      process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME
+    );
+    if (
+      isServerlessRuntime &&
+      isSafeExternalHttpUrl(sourceUrl) &&
+      sourceUrl.toLowerCase().includes('makerworld')
+    ) {
+      await prisma.productImage.update({
+        where: { id: record.id },
+        data: {
+          cachedStorageKey: `cdn-${record.id}`,
+          cdnUrl: `/api/v1/media/${record.id}`,
+          cacheStatus: 'CACHED',
+          rightsStatus,
+          sourceType,
+          sortOrder: idx,
+          isPrimary: idx === 0,
+        },
+      });
+      cachedCount++;
+      return;
+    }
+
     try {
       const stored = await downloadValidateAndStoreImage({
         imageId: record.id,
