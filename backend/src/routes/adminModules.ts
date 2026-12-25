@@ -6,6 +6,7 @@ import type { AppEnv } from '../config/env.js';
 import { checkFirestoreHealth, isFirestoreEnabledForEnv } from '../db/firestore.js';
 import { checkDatabaseHealth } from '../db/prisma.js';
 import { checkRedisHealth } from '../db/redis.js';
+import { recoverMissingProductImage } from '../services/imageCacheService.js';
 import {
   appendFirestoreChatMessage,
   createFirestoreChatThread,
@@ -210,7 +211,13 @@ export async function registerAdminModuleRoutes(
       }),
       prisma.productImage.count({ where: { cacheStatus: 'CACHED', deletedAt: null } }),
       prisma.productImage.count({ where: { cacheStatus: 'PENDING', deletedAt: null } }),
-      prisma.productImage.count({ where: { cacheStatus: 'FAILED', deletedAt: null } }),
+      prisma.productImage.count({
+        where: {
+          cacheStatus: 'FAILED',
+          deletedAt: null,
+          product: { deletedAt: null, publishStatus: { not: 'ARCHIVED' } },
+        },
+      }),
       prisma.customPrintQuote.count({ where: { deletedAt: null } }),
       useFirestore
         ? listAllActiveFirestoreReviews()
@@ -361,6 +368,94 @@ export async function registerAdminModuleRoutes(
     return {
       cleared: true,
       clearedAt: new Date().toISOString(),
+    };
+  });
+
+  app.post('/api/v1/admin/system-health/repair-images', async (request) => {
+    ensureAdminAccess(request);
+    const { batchLimit } = z
+      .object({ batchLimit: z.coerce.number().int().min(1).max(80).default(35) })
+      .parse(request.body ?? {});
+
+    const failedRows = await prisma.productImage.findMany({
+      where: { cacheStatus: 'FAILED', deletedAt: null },
+      orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+      take: batchLimit,
+      select: {
+        id: true,
+        productId: true,
+        sourceUrl: true,
+        sortOrder: true,
+        product: {
+          select: {
+            deletedAt: true,
+            publishStatus: true,
+            images: {
+              where: { deletedAt: null, cacheStatus: 'CACHED' },
+              select: { id: true },
+              take: 1,
+            },
+          },
+        },
+      },
+    });
+
+    let repaired = 0;
+    let archivedDead = 0;
+    let cursor = 0;
+    const workers = Math.min(8, Math.max(1, failedRows.length));
+
+    await Promise.all(
+      Array.from({ length: workers }, async () => {
+        while (cursor < failedRows.length) {
+          const row = failedRows[cursor++];
+          const isArchivedProduct =
+            !row.product ||
+            row.product.deletedAt !== null ||
+            row.product.publishStatus === 'ARCHIVED';
+          if (isArchivedProduct) {
+            await prisma.productImage.update({
+              where: { id: row.id },
+              data: { deletedAt: new Date() },
+            });
+            archivedDead += 1;
+            continue;
+          }
+
+          try {
+            await recoverMissingProductImage({
+              prisma,
+              imageId: row.id,
+              sourceUrl: row.sourceUrl,
+            });
+            repaired += 1;
+          } catch {
+            // If product already has another cached image or this is an unreachable CDN asset, retire the failed slot
+            if (row.product.images.length > 0 || row.sortOrder > 0) {
+              await prisma.productImage.update({
+                where: { id: row.id },
+                data: { deletedAt: new Date() },
+              });
+              archivedDead += 1;
+            }
+          }
+        }
+      })
+    );
+
+    const remainingFailed = await prisma.productImage.count({
+      where: {
+        cacheStatus: 'FAILED',
+        deletedAt: null,
+        product: { deletedAt: null, publishStatus: { not: 'ARCHIVED' } },
+      },
+    });
+    invalidateAllCatalogCaches();
+    return {
+      processed: failedRows.length,
+      repaired,
+      archivedDead,
+      remainingFailed,
     };
   });
 

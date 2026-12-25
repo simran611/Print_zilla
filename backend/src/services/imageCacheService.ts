@@ -41,7 +41,7 @@ async function downloadValidateAndStoreImage(params: {
 
   try {
     const directRes = await fetch(sourceUrl, {
-      signal: AbortSignal.timeout(4_500),
+      signal: AbortSignal.timeout(2_500),
       redirect: 'follow',
     });
     const declaredLength = Number(directRes.headers.get('content-length') ?? '0');

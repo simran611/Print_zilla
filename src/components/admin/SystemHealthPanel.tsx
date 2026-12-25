@@ -60,6 +60,7 @@ export const SystemHealthPanel: React.FC<Props> = ({ onToast }) => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [clearingCache, setClearingCache] = useState(false);
+  const [repairingImages, setRepairingImages] = useState(false);
   const [offloading, setOffloading] = useState(false);
 
   const loadHealth = useCallback(async (signal?: AbortSignal, refresh = false) => {
@@ -101,6 +102,27 @@ export const SystemHealthPanel: React.FC<Props> = ({ onToast }) => {
       });
     } finally {
       setClearingCache(false);
+    }
+  };
+
+  const handleRepairImages = async () => {
+    setRepairingImages(true);
+    try {
+      const res = await adminService.repairFailedImages(40);
+      onToast({
+        title: 'Failed Images Repaired',
+        description: `Recovered ${res.repaired}, retired ${res.archivedDead} broken slots, ${res.remainingFailed} remaining.`,
+        variant: 'gold',
+      });
+      await loadHealth(undefined, true);
+    } catch (err) {
+      onToast({
+        title: 'Image repair failed',
+        description: err instanceof Error ? err.message : 'Try again',
+        variant: 'error',
+      });
+    } finally {
+      setRepairingImages(false);
     }
   };
 
@@ -146,7 +168,18 @@ export const SystemHealthPanel: React.FC<Props> = ({ onToast }) => {
             Live capacity monitoring &amp; pre-breakage alerts for Neon Postgres, Vercel, GitHub, media storage &amp; sync.
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {health && health.catalog.images.failed > 0 && (
+            <button
+              type="button"
+              disabled={repairingImages}
+              onClick={() => void handleRepairImages()}
+              className="px-3.5 h-9 rounded-lg gold-shimmer-btn text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${repairingImages ? 'animate-spin' : ''}`} />
+              {repairingImages ? 'Repairing Images...' : `Repair Images (${health.catalog.images.failed})`}
+            </button>
+          )}
           <button
             type="button"
             disabled={clearingCache}

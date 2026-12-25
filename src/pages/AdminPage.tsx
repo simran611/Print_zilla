@@ -164,7 +164,7 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
 
   // Sync trigger & add-website state
   const [syncQueryBySource, setSyncQueryBySource] = useState<Record<string, string>>({});
-  const [syncLimit, setSyncLimit] = useState<number>(2000);
+  const [syncLimit, setSyncLimit] = useState<number>(20);
   const [collectionUrl, setCollectionUrl] = useState('');
   const [collectionSyncResult, setCollectionSyncResult] = useState<{
     collectionTitle?: string;
@@ -626,8 +626,10 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
       const res = await adminService.runSync({
         providerType: source.providerType,
         query,
-        limit: Math.min(2000, Math.max(1, syncLimit)),
+        limit: Math.min(50, Math.max(1, syncLimit)),
         pages: 1,
+        sortBy: 'relevance',
+        fetchDetails: false,
         sourceId: source.builtIn ? undefined : source.id,
         feedUrl: !source.builtIn ? source.baseUrl ?? undefined : undefined,
         siteName: !source.builtIn ? source.name : undefined,
@@ -2471,10 +2473,10 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
                     <input
                       type="number"
                       min={1}
-                      max={2000}
+                      max={50}
                       value={syncLimit}
                       onChange={(e) =>
-                        setSyncLimit(Math.min(2000, Math.max(1, Number.parseInt(e.target.value, 10) || 2000)))
+                        setSyncLimit(Math.min(50, Math.max(1, Number.parseInt(e.target.value, 10) || 20)))
                       }
                       className="w-16 text-xs font-bold text-[#111111] focus:outline-none text-right"
                     />
@@ -2485,7 +2487,7 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
                     onClick={() => {
                       setBusyKey('sync-action-figures');
                       void adminService
-                        .syncActionFiguresBatch({ limitPerQuery: Math.min(2000, Math.max(1, syncLimit)) })
+                        .syncActionFiguresBatch({ limitPerQuery: Math.min(50, Math.max(1, syncLimit)) })
                       .then((res) => {
                         pushToast({
                           title: 'Action Figures Batch Synced',

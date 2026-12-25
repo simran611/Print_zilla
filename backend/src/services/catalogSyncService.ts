@@ -112,7 +112,7 @@ export async function runMakerWorldSync(params: {
       provider.searchModels({
         query: options.query,
         categoryIds: options.categoryIds,
-        sortBy: options.sortBy ?? 'trending',
+        sortBy: options.sortBy ?? 'relevance',
         licenses: options.licenses,
         printableOnly: true,
         limit: options.limit ?? 10,
@@ -687,7 +687,7 @@ async function runPagedImportSync(params: {
         }
       };
 
-      const itemConcurrency = 3;
+      const itemConcurrency = 6;
       let itemCursor = 0;
       await Promise.all(
         Array.from({ length: Math.min(itemConcurrency, searchRes.items.length) }, async () => {

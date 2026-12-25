@@ -377,6 +377,9 @@ export const adminService = {
     query: string;
     limit?: number;
     pages?: number;
+    cursor?: string;
+    sortBy?: 'relevance' | 'trending' | 'downloads' | 'likes' | 'newest';
+    fetchDetails?: boolean;
     sourceId?: string;
     feedUrl?: string;
     siteName?: string;
@@ -386,6 +389,7 @@ export const adminService = {
       modelsCreated: number;
       modelsUpdated: number;
       modelsPublished: number;
+      nextCursor?: string;
     };
   }> {
     return apiPost('/api/v1/admin/sync/run', payload);
@@ -448,6 +452,15 @@ export const adminService = {
 
   async clearSystemCache(): Promise<{ cleared: boolean; clearedAt: string }> {
     return apiPost('/api/v1/admin/system-health/clear-cache', {});
+  },
+
+  async repairFailedImages(batchLimit = 35): Promise<{
+    processed: number;
+    repaired: number;
+    archivedDead: number;
+    remainingFailed: number;
+  }> {
+    return apiPost('/api/v1/admin/system-health/repair-images', { batchLimit });
   },
 
   async offloadToFirestore(): Promise<{
