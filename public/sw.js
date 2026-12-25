@@ -31,8 +31,8 @@ self.addEventListener('push', (event) => {
   event.waitUntil(
     self.registration.showNotification(payload.title, {
       body: payload.body,
-      icon: '/favicon.svg',
-      badge: '/favicon.svg',
+      icon: '/images/printora-logo.jpg',
+      badge: '/images/printora-logo.jpg',
       data: { url: payload.url },
     })
   );

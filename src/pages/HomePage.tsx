@@ -196,13 +196,13 @@ export const HomePage: React.FC = () => {
         </div>
       </section>
 
-      {/* 2. EXPLORE CATEGORIES (FULL-LEFT VERTICAL SCROLLABLE SIDEBAR) + EXPLORE PRODUCTS (RIGHT SCROLLABLE GRID) */}
+      {/* 2. EXPLORE CATEGORIES (LEFT VERTICAL SIDEBAR) + EXPLORE PRODUCTS (SINGLE-PAGE FLOW) */}
       <section className="py-8 sm:py-10 border-b border-zinc-100">
         <div className="w-full px-3 sm:px-5 lg:px-6">
           <div className="flex flex-col lg:flex-row lg:items-start gap-5 lg:gap-6">
-            {/* Left Vertical Categories Sidebar (independent scroll pane on desktop) */}
-            <aside className="w-full lg:w-[290px] xl:w-[320px] shrink-0 lg:sticky lg:top-24 lg:h-[calc(100vh-7rem)] lg:flex lg:flex-col bg-white border border-[#E6E2D8] rounded-2xl p-4 shadow-2xs">
-              <div className="flex items-center justify-between gap-2 pb-3 border-b border-[#EFECE4] shrink-0">
+            {/* Left Vertical Categories Sidebar */}
+            <aside className="w-full lg:w-[290px] xl:w-[320px] shrink-0 lg:self-start bg-white border border-[#E6E2D8] rounded-2xl p-4 shadow-2xs">
+              <div className="flex items-center justify-between gap-2 pb-3 border-b border-[#EFECE4]">
                 <div>
                   <div className="flex items-center gap-2">
                     <span className="w-4 h-[2px] gold-metallic-bg rounded-full" />
@@ -216,7 +216,7 @@ export const HomePage: React.FC = () => {
                 </div>
               </div>
 
-              <div className="mt-3 lg:flex-1 lg:overflow-y-auto lg:pr-1">
+              <div className="mt-3">
                 {loading ? (
                   <div className="grid grid-cols-2 lg:grid-cols-1 gap-2.5">
                     {Array.from({ length: 6 }).map((_, i) => (
@@ -241,7 +241,7 @@ export const HomePage: React.FC = () => {
                 )}
               </div>
 
-              <div className="mt-3 pt-3 border-t border-[#EFECE4] shrink-0">
+              <div className="mt-3 pt-3 border-t border-[#EFECE4]">
                 <Link
                   to="/shop"
                   className="w-full inline-flex items-center justify-between text-xs font-bold text-[#111111] hover:text-[#9E7722] transition"
@@ -252,8 +252,8 @@ export const HomePage: React.FC = () => {
               </div>
             </aside>
 
-            {/* Right Main Catalog Area: Explore Products (scrolls independently, chains to page at top/bottom) */}
-            <div className="flex-1 min-w-0 lg:h-[calc(100vh-7rem)] lg:overflow-y-auto lg:pr-2">
+            {/* Right Main Catalog Area: Explore Products */}
+            <div className="flex-1 min-w-0">
               {loading && (
                 <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-4">
                   {Array.from({ length: 8 }).map((_, i) => (
