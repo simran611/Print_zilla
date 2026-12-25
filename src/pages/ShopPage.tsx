@@ -250,7 +250,7 @@ export const ShopPage: React.FC = () => {
       (filters.section ? sectionLabels[filters.section] ?? 'Shop' : 'All 3D Printed Products');
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 sm:py-8">
+    <div className="w-full px-3 sm:px-5 lg:px-6 py-6 sm:py-8">
       <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 text-xs text-zinc-500 mb-4">
         <Link to="/" className="hover:text-[#111111]">
           Home
@@ -393,8 +393,8 @@ export const ShopPage: React.FC = () => {
         </div>
       )}
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 mt-6">
-        <div className="hidden lg:block lg:col-span-3">
+      <div className="flex flex-col lg:flex-row lg:items-start gap-5 lg:gap-6 mt-6">
+        <div className="hidden lg:block w-[290px] xl:w-[320px] shrink-0">
           <FilterSidebar
             filters={filters}
             onChange={handleFilterChange}
@@ -402,7 +402,7 @@ export const ShopPage: React.FC = () => {
           />
         </div>
 
-        <div className="lg:col-span-9 space-y-8">
+        <div className="flex-1 min-w-0 space-y-8">
           {error ? (
             <ErrorState
               title="Failed to Load Products"
@@ -431,6 +431,7 @@ export const ShopPage: React.FC = () => {
               <ProductGrid
                 products={items}
                 layout={layout}
+                columns="large"
                 loading={loading && (filters.page ?? 1) === 1}
                 skeletonCount={8}
               />
