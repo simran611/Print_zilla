@@ -54,14 +54,21 @@ export const Footer: React.FC = () => {
             </div>
             <div className="flex items-center gap-2.5 pt-1">
               {[
-                { icon: InstagramIcon, label: 'Instagram', href: '#instagram' },
-                { icon: FacebookIcon, label: 'Facebook', href: '#facebook' },
-                { icon: YoutubeIcon, label: 'YouTube', href: '#youtube' },
-              ].map(({ icon: Icon, label, href }) => (
+                {
+                  icon: InstagramIcon,
+                  label: 'Instagram',
+                  href: 'https://www.instagram.com/printora__lim?bqrl=cnM1NGh3ZjM2enMx',
+                  external: true,
+                },
+                { icon: FacebookIcon, label: 'Facebook', href: '#facebook', external: false },
+                { icon: YoutubeIcon, label: 'YouTube', href: '#youtube', external: false },
+              ].map(({ icon: Icon, label, href, external }) => (
                 <a
                   key={label}
                   href={href}
-                  onClick={(e) => e.preventDefault()}
+                  target={external ? '_blank' : undefined}
+                  rel={external ? 'noopener noreferrer' : undefined}
+                  onClick={external ? undefined : (e) => e.preventDefault()}
                   aria-label={label}
                   className="w-9 h-9 rounded-full bg-white border border-[#E6E2D8] flex items-center justify-center text-[#111111] hover:border-[#C69A3B] hover:text-[#9E7722] transition"
                 >
