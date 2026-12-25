@@ -196,121 +196,127 @@ export const HomePage: React.FC = () => {
         </div>
       </section>
 
-      {/* 2. EXPLORE CATEGORIES */}
+      {/* 2. EXPLORE CATEGORIES (VERTICAL LEFT SIDEBAR) + EXPLORE PRODUCTS (RIGHT) */}
       <section className="py-10 sm:py-12 border-b border-zinc-100">
         <div className="max-w-7xl mx-auto px-4 sm:px-6">
-          <div className="flex items-end justify-between gap-4 mb-6">
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="w-5 h-[2px] gold-metallic-bg rounded-full" />
-                <h2 className="text-xl sm:text-2xl font-bold text-[#111111] tracking-tight">
-                  Explore Categories
-                </h2>
+          <div className="flex flex-col lg:flex-row lg:items-start gap-6 lg:gap-7">
+            {/* Left Vertical Categories Sidebar */}
+            <aside className="w-full lg:w-[272px] xl:w-[290px] shrink-0 lg:sticky lg:top-24 bg-white border border-[#E6E2D8] rounded-2xl p-4 shadow-2xs">
+              <div className="flex items-center justify-between gap-2 pb-3 border-b border-[#EFECE4]">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className="w-4 h-[2px] gold-metallic-bg rounded-full" />
+                    <h2 className="text-base sm:text-lg font-bold text-[#111111] tracking-tight">
+                      Explore Categories
+                    </h2>
+                  </div>
+                  <p className="text-[11px] text-zinc-500 mt-1">
+                    Browse curated collections across decor, collectibles, lighting, and custom gifts.
+                  </p>
+                </div>
               </div>
-              <p className="text-xs sm:text-sm text-zinc-500 mt-1">
-                Browse curated collections across decor, collectibles, lighting, and custom gifts.
-              </p>
-            </div>
-            <Link
-              to="/shop"
-              className="inline-flex items-center gap-1 text-xs sm:text-sm font-bold text-[#111111] hover:text-[#9E7722] transition shrink-0"
-            >
-              All Categories
-              <ArrowRight className="w-4 h-4 text-[#C69A3B]" />
-            </Link>
-          </div>
 
-          {loading ? (
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3 sm:gap-4">
-              {Array.from({ length: 6 }).map((_, i) => (
-                <div
-                  key={i}
-                  className="bg-zinc-100 animate-pulse rounded-xl aspect-[4/5]"
+              <div className="mt-3">
+                {loading ? (
+                  <div className="grid grid-cols-2 lg:grid-cols-1 gap-2.5">
+                    {Array.from({ length: 6 }).map((_, i) => (
+                      <div
+                        key={i}
+                        className="bg-zinc-100 animate-pulse rounded-xl h-16"
+                      />
+                    ))}
+                  </div>
+                ) : error ? (
+                  <ErrorState
+                    title="Catalog Unavailable"
+                    message={error}
+                    onRetry={() => void loadHome(undefined, true)}
+                  />
+                ) : (
+                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-1 gap-2">
+                    {categories.map((cat) => (
+                      <CategoryCard key={cat.id} category={cat} variant="sidebar" />
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="mt-3 pt-3 border-t border-[#EFECE4]">
+                <Link
+                  to="/shop"
+                  className="w-full inline-flex items-center justify-between text-xs font-bold text-[#111111] hover:text-[#9E7722] transition"
+                >
+                  <span>All Categories</span>
+                  <ArrowRight className="w-4 h-4 text-[#C69A3B]" />
+                </Link>
+              </div>
+            </aside>
+
+            {/* Right Main Catalog Area: Explore Products */}
+            <div className="flex-1 min-w-0">
+              {loading && (
+                <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-4">
+                  {Array.from({ length: 8 }).map((_, i) => (
+                    <ProductCardSkeleton key={i} />
+                  ))}
+                </div>
+              )}
+
+              {!loading && !error && totalCatalogCount === 0 && (
+                <EmptyState
+                  icon={<Layers className="w-6 h-6" />}
+                  title="No 3D designs synced yet"
+                  description="Your PostgreSQL catalog is connected and ready. Run the MakerWorld sync to populate products automatically."
+                  actionLabel="START CUSTOM PRINTING"
+                  actionTo="/custom-printing"
                 />
-              ))}
+              )}
+
+              {!loading && !error && exploreProducts.length > 0 && (
+                <div>
+                  <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-6">
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <span className="w-5 h-[2px] gold-metallic-bg rounded-full" />
+                        <h2 className="text-xl sm:text-2xl font-bold text-[#111111] tracking-tight">
+                          Explore Products
+                        </h2>
+                      </div>
+                      <p className="text-xs sm:text-sm text-zinc-500 mt-1">
+                        Showing {exploreProducts.length} of {totalCatalogCount} MakerWorld designs ready to 3D print
+                      </p>
+                    </div>
+                    <Link
+                      to="/shop"
+                      className="inline-flex items-center gap-1 text-xs sm:text-sm font-bold text-[#111111] hover:text-[#9E7722] transition shrink-0"
+                    >
+                      Filter &amp; Search All
+                      <ArrowRight className="w-4 h-4 text-[#C69A3B]" />
+                    </Link>
+                  </div>
+
+                  <ProductGrid products={exploreProducts} layout="grid" />
+
+                  {exploreProducts.length < totalCatalogCount && (
+                    <div className="mt-8 flex justify-center">
+                      <button
+                        type="button"
+                        disabled={loadingMore}
+                        onClick={() => void handleLoadMore()}
+                        className="h-11 px-7 rounded-xl gold-outline-btn font-bold text-sm tracking-wide disabled:opacity-50"
+                      >
+                        {loadingMore
+                          ? 'Loading more designs...'
+                          : `LOAD MORE DESIGNS (${totalCatalogCount - exploreProducts.length} MORE)`}
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
-          ) : error ? (
-            <ErrorState
-              title="Catalog Unavailable"
-              message={error}
-              onRetry={() => void loadHome(undefined, true)}
-            />
-          ) : (
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3 sm:gap-4">
-              {categories.map((cat) => (
-                <CategoryCard key={cat.id} category={cat} />
-              ))}
-            </div>
-          )}
+          </div>
         </div>
       </section>
-
-      {/* LOADING SKELETON FOR HOME SECTIONS */}
-      {loading && (
-        <section className="py-10 max-w-7xl mx-auto px-4 sm:px-6">
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-            {Array.from({ length: 4 }).map((_, i) => (
-              <ProductCardSkeleton key={i} />
-            ))}
-          </div>
-        </section>
-      )}
-
-      {/* EMPTY LIVE CATALOG NOTICE WHEN NO DESIGNS SYNCED YET */}
-      {!loading && !error && totalCatalogCount === 0 && (
-        <section className="py-12 px-4 sm:px-6">
-          <EmptyState
-            icon={<Layers className="w-6 h-6" />}
-            title="No 3D designs synced yet"
-            description="Your PostgreSQL catalog is connected and ready. Run the MakerWorld sync to populate products automatically."
-            actionLabel="START CUSTOM PRINTING"
-            actionTo="/custom-printing"
-          />
-        </section>
-      )}
-
-      {/* 3. EXPLORE PRODUCTS (ALL AUTO-SYNCED MAKERWORLD DESIGNS) */}
-      {!loading && !error && exploreProducts.length > 0 && (
-        <section className="py-10 sm:py-12 max-w-7xl mx-auto px-4 sm:px-6">
-          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-6">
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="w-5 h-[2px] gold-metallic-bg rounded-full" />
-                <h2 className="text-xl sm:text-2xl font-bold text-[#111111] tracking-tight">
-                  Explore Products
-                </h2>
-              </div>
-              <p className="text-xs sm:text-sm text-zinc-500 mt-1">
-                Showing {exploreProducts.length} of {totalCatalogCount} MakerWorld designs ready to 3D print
-              </p>
-            </div>
-            <Link
-              to="/shop"
-              className="inline-flex items-center gap-1 text-xs sm:text-sm font-bold text-[#111111] hover:text-[#9E7722] transition shrink-0"
-            >
-              Filter &amp; Search All
-              <ArrowRight className="w-4 h-4 text-[#C69A3B]" />
-            </Link>
-          </div>
-
-          <ProductGrid products={exploreProducts} layout="grid" />
-
-          {exploreProducts.length < totalCatalogCount && (
-            <div className="mt-8 flex justify-center">
-              <button
-                type="button"
-                disabled={loadingMore}
-                onClick={() => void handleLoadMore()}
-                className="h-11 px-7 rounded-xl gold-outline-btn font-bold text-sm tracking-wide disabled:opacity-50"
-              >
-                {loadingMore
-                  ? 'Loading more designs...'
-                  : `LOAD MORE DESIGNS (${totalCatalogCount - exploreProducts.length} MORE)`}
-              </button>
-            </div>
-          )}
-        </section>
-      )}
 
       {/* 4. CUSTOM 3D PRINTING PROMO BANNER */}
       <section className="py-10">
