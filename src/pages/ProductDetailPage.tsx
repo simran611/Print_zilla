@@ -556,7 +556,7 @@ export const ProductDetailPage: React.FC = () => {
                     </div>
                     {q.answer ? (
                       <div className="bg-[#FAF9F6] border border-[#EFECE4] rounded-lg p-3 text-xs text-zinc-800">
-                        <span className="font-bold text-[#9E7722]">{q.answeredBy || 'Print Zilla Studio'}:</span>{' '}
+                        <span className="font-bold text-[#9E7722]">{q.answeredBy || 'Printora Studio'}:</span>{' '}
                         {q.answer}
                       </div>
                     ) : (

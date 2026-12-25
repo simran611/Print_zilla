@@ -376,7 +376,7 @@ export async function registerAuthRoutes(
     if (!existingUser) {
       if (!body.fullName) {
         throw new AppError(
-          'Full name is required to create your new Print Zilla account',
+          'Full name is required to create your new Printora account',
           400,
           'NAME_REQUIRED'
         );
@@ -448,7 +448,7 @@ export async function registerAuthRoutes(
               : {}),
             notifications: {
               create: {
-                title: 'Welcome to Print Zilla!',
+                title: 'Welcome to Printora!',
                 body: 'Your account is active on this device for 6 months without re-login.',
                 type: 'ACCOUNT_WELCOME',
                 linkUrl: '/shop',

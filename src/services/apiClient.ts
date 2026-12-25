@@ -8,13 +8,16 @@ const resolvedApiBase =
 
 export const API_BASE_URL = resolvedApiBase.replace(/\/+$/, '');
 
-const AUTH_TOKEN_KEY = 'print_zilla_auth_token_v1';
-const DEVICE_ID_KEY = 'print_zilla_device_id_v1';
-const GUEST_TOKEN_KEY = 'print_zilla_guest_token_v1';
+const AUTH_TOKEN_KEY = 'printora_auth_token_v1';
+const LEGACY_AUTH_TOKEN_KEY = 'print_zilla_auth_token_v1';
+const DEVICE_ID_KEY = 'printora_device_id_v1';
+const LEGACY_DEVICE_ID_KEY = 'print_zilla_device_id_v1';
+const GUEST_TOKEN_KEY = 'printora_guest_token_v1';
+const LEGACY_GUEST_TOKEN_KEY = 'print_zilla_guest_token_v1';
 
 export function getAuthToken(): string | null {
   try {
-    return localStorage.getItem(AUTH_TOKEN_KEY);
+    return localStorage.getItem(AUTH_TOKEN_KEY) ?? localStorage.getItem(LEGACY_AUTH_TOKEN_KEY);
   } catch {
     return null;
   }
@@ -27,6 +30,7 @@ export function setAuthToken(token: string | null): void {
     } else {
       localStorage.removeItem(AUTH_TOKEN_KEY);
     }
+    localStorage.removeItem(LEGACY_AUTH_TOKEN_KEY);
   } catch {
     // ignore storage failures
   }
@@ -34,14 +38,14 @@ export function setAuthToken(token: string | null): void {
 
 export function getOrCreateDeviceId(): string {
   try {
-    let existing = localStorage.getItem(DEVICE_ID_KEY);
+    let existing = localStorage.getItem(DEVICE_ID_KEY) ?? localStorage.getItem(LEGACY_DEVICE_ID_KEY);
     if (!existing) {
       existing =
         typeof crypto !== 'undefined' && 'randomUUID' in crypto
           ? crypto.randomUUID()
           : `dev-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
-      localStorage.setItem(DEVICE_ID_KEY, existing);
     }
+    localStorage.setItem(DEVICE_ID_KEY, existing);
     return existing;
   } catch {
     return `dev-${Date.now()}`;
@@ -50,14 +54,14 @@ export function getOrCreateDeviceId(): string {
 
 export function getOrCreateGuestToken(): string {
   try {
-    let existing = localStorage.getItem(GUEST_TOKEN_KEY);
+    let existing = localStorage.getItem(GUEST_TOKEN_KEY) ?? localStorage.getItem(LEGACY_GUEST_TOKEN_KEY);
     if (!existing) {
       existing =
         typeof crypto !== 'undefined' && 'randomUUID' in crypto
           ? crypto.randomUUID()
           : `guest-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
-      localStorage.setItem(GUEST_TOKEN_KEY, existing);
     }
+    localStorage.setItem(GUEST_TOKEN_KEY, existing);
     return existing;
   } catch {
     return `guest-${Date.now()}`;

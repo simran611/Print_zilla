@@ -6,10 +6,10 @@ import { apiPost } from '../services/apiClient';
 
 const TOPICS: Record<string, { title: string; subtitle: string; body: string[] }> = {
   contact: {
-    title: 'Contact Print Zilla Concierge',
+    title: 'Contact Printora Concierge',
     subtitle: 'Studio support for custom quotes, bulk corporate gifting, and order updates.',
     body: [
-      'Email: concierge@printzilla.in (Average response under 3 business hours)',
+      'Email: concierge@printora.in (Average response under 3 business hours)',
       'Phone: +91 22 4890 1122 (Mon–Sat, 10:00 AM – 7:00 PM IST)',
       'Flagship Fabrication Studios: Bandra West, Mumbai & Indiranagar, Bengaluru.',
     ],
@@ -41,10 +41,10 @@ const TOPICS: Record<string, { title: string; subtitle: string; body: string[] }
     ],
   },
   about: {
-    title: 'About Print Zilla',
+    title: 'About Printora',
     subtitle: 'Where precision additive manufacturing meets curated luxury commerce.',
     body: [
-      'Print Zilla was founded by the owner of Light In Motion, Abhay Kushwaha, to bring gallery-grade 3D-printed design objects out of hobby workshops and into modern homes, workspaces, and gift collections.',
+      'Printora was founded by the owner of Light In Motion, Abhay Kushwaha, to bring gallery-grade 3D-printed design objects out of hobby workshops and into modern homes, workspaces, and gift collections.',
       'Our fleet of calibrated 8K resin and multi-extruder architectural printers produces each piece to 50-micron tolerances.',
     ],
   },
@@ -52,7 +52,7 @@ const TOPICS: Record<string, { title: string; subtitle: string; body: string[] }
     title: 'Our Craft & Story',
     subtitle: 'Designed digitally, crafted layer by microscopic layer.',
     body: [
-      'Every product in our catalog undergoes iterative structural validation, surface finishing, and a 6-point studio inspection before earning the Print Zilla seal.',
+      'Every product in our catalog undergoes iterative structural validation, surface finishing, and a 6-point studio inspection before earning the Printora seal.',
     ],
   },
 };
@@ -91,7 +91,7 @@ export const StaticInfoPage: React.FC = () => {
       setSubject('');
       setMessage('');
       pushToast({
-        title: 'Inquiry sent to Print Zilla Concierge',
+        title: 'Inquiry sent to Printora Concierge',
         description: 'Our team will reach out shortly.',
         variant: 'gold',
       });
@@ -110,7 +110,7 @@ export const StaticInfoPage: React.FC = () => {
     <div className="max-w-4xl mx-auto px-4 sm:px-6 py-12 space-y-6">
       <div className="bg-[#FAF9F6] border border-[#E6E2D8] rounded-2xl p-6 sm:p-10 space-y-4">
         <span className="text-[11px] font-bold uppercase tracking-[0.2em] text-[#9E7722]">
-          Print Zilla Information
+          Printora Information
         </span>
         <h1 className="text-2xl sm:text-3xl font-extrabold text-[#111111]">{info.title}</h1>
         <p className="text-sm sm:text-base text-zinc-600">{info.subtitle}</p>

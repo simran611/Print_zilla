@@ -36,7 +36,7 @@ export const ProductDetails: React.FC<ProductDetailsProps> = ({ product }) => {
   const [customNote, setCustomNote] = useState('');
   const [pinCodeInput, setPinCodeInput] = useState(() => {
     try {
-      return localStorage.getItem('print_zilla_pincode_v1') || '';
+      return localStorage.getItem('printora_pincode_v1') || localStorage.getItem('print_zilla_pincode_v1') || '';
     } catch {
       return '';
     }
@@ -379,7 +379,7 @@ export const ProductDetails: React.FC<ProductDetailsProps> = ({ product }) => {
             type="button"
             onClick={() => {
               const shareUrl = window.location.href;
-              const shareText = `Check out "${product.name}" (₹${displayPrice}) on Print Zilla: ${shareUrl}`;
+              const shareText = `Check out "${product.name}" (₹${displayPrice}) on Printora: ${shareUrl}`;
               if (navigator.share) {
                 void navigator.share({ title: product.name, text: shareText, url: shareUrl }).catch(() => {});
               } else {
@@ -480,7 +480,7 @@ export const ProductDetails: React.FC<ProductDetailsProps> = ({ product }) => {
                   const res = await productService.checkPincode(pinCodeInput);
                   setPincodeResult(res);
                   try {
-                    localStorage.setItem('print_zilla_pincode_v1', res.pinCode);
+                    localStorage.setItem('printora_pincode_v1', res.pinCode);
                   } catch {
                     // ignore
                   }

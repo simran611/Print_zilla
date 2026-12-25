@@ -29,10 +29,10 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
     if (!refCode) return;
     const normalized = refCode.toUpperCase();
     try {
-      const prev = sessionStorage.getItem('print_zilla_tracked_ref');
-      localStorage.setItem('print_zilla_partner_ref_v1', normalized);
+      const prev = sessionStorage.getItem('printora_tracked_ref') ?? sessionStorage.getItem('print_zilla_tracked_ref');
+      localStorage.setItem('printora_partner_ref_v1', normalized);
       if (prev !== normalized) {
-        sessionStorage.setItem('print_zilla_tracked_ref', normalized);
+        sessionStorage.setItem('printora_tracked_ref', normalized);
         void apiPost('/api/v1/partners/track', { code: normalized }).catch(() => {});
       }
     } catch {

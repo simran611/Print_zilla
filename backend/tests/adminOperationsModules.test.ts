@@ -139,7 +139,7 @@ describe('Admin Operations Modules: System Health, Chats & Analytics, Feedback &
         create: vi.fn().mockResolvedValue({
           id: 'm2',
           senderType: 'ADMIN',
-          senderName: 'Print Zilla Studio',
+          senderName: 'Printora Studio',
           body: 'Yes, Silk Champagne Gold is in stock!',
           createdAt: new Date(),
         }),
@@ -189,8 +189,8 @@ describe('Admin Operations Modules: System Health, Chats & Analytics, Feedback &
     const leadId = '33333333-3333-4333-8333-333333333333';
     const baseSetting = {
       id: 'default',
-      storeName: 'Print Zilla',
-      supportEmail: 'concierge@printzilla.in',
+      storeName: 'Printora',
+      supportEmail: 'concierge@printora.in',
       supportPhone: '+91 22 4890 1122',
       announcementEnabled: true,
       announcementText: 'Free shipping',
@@ -206,7 +206,7 @@ describe('Admin Operations Modules: System Health, Chats & Analytics, Feedback &
       makerworldOnlyMode: true,
       defaultSyncLimit: 24,
       maintenanceMode: false,
-      orderAlertEmail: 'ops@printzilla.in',
+      orderAlertEmail: 'ops@printora.in',
       lowRatingAlertThreshold: 3,
       updatedAt: new Date(),
     };

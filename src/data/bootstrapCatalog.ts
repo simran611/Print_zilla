@@ -225,7 +225,7 @@ export const BOOTSTRAP_HOME_DATA: HomeCatalogResponse = {
           "weight": "90 g",
           "layerResolution": "0.4 mm nozzle • 0.2 mm layer",
           "finish": "Hand-checked Satin / Matte Finish",
-          "origin": "Printed on demand in Print Zilla Studio"
+          "origin": "Printed on demand in Printora Studio"
         },
         "reviews": [],
         "attribution": {
@@ -326,7 +326,7 @@ export const BOOTSTRAP_HOME_DATA: HomeCatalogResponse = {
           "weight": "90 g",
           "layerResolution": "0.4 mm nozzle • 0.2 mm layer",
           "finish": "Hand-checked Satin / Matte Finish",
-          "origin": "Printed on demand in Print Zilla Studio"
+          "origin": "Printed on demand in Printora Studio"
         },
         "reviews": [],
         "attribution": {
@@ -426,7 +426,7 @@ export const BOOTSTRAP_HOME_DATA: HomeCatalogResponse = {
           "weight": "190 g",
           "layerResolution": "0.4 mm nozzle • 0.2 mm layer",
           "finish": "Hand-checked Satin / Matte Finish",
-          "origin": "Printed on demand in Print Zilla Studio"
+          "origin": "Printed on demand in Printora Studio"
         },
         "reviews": [],
         "attribution": {
@@ -527,7 +527,7 @@ export const BOOTSTRAP_HOME_DATA: HomeCatalogResponse = {
           "weight": "90 g",
           "layerResolution": "0.4 mm nozzle • 0.2 mm layer",
           "finish": "Hand-checked Satin / Matte Finish",
-          "origin": "Printed on demand in Print Zilla Studio"
+          "origin": "Printed on demand in Printora Studio"
         },
         "reviews": [],
         "attribution": {
@@ -628,7 +628,7 @@ export const BOOTSTRAP_HOME_DATA: HomeCatalogResponse = {
           "weight": "90 g",
           "layerResolution": "0.4 mm nozzle • 0.2 mm layer",
           "finish": "Hand-checked Satin / Matte Finish",
-          "origin": "Printed on demand in Print Zilla Studio"
+          "origin": "Printed on demand in Printora Studio"
         },
         "reviews": [],
         "attribution": {
@@ -723,7 +723,7 @@ export const BOOTSTRAP_HOME_DATA: HomeCatalogResponse = {
           "weight": "190 g",
           "layerResolution": "0.4 mm nozzle • 0.2 mm layer",
           "finish": "Hand-checked Satin / Matte Finish",
-          "origin": "Printed on demand in Print Zilla Studio"
+          "origin": "Printed on demand in Printora Studio"
         },
         "reviews": [],
         "attribution": {
@@ -824,7 +824,7 @@ export const BOOTSTRAP_HOME_DATA: HomeCatalogResponse = {
           "weight": "90 g",
           "layerResolution": "0.4 mm nozzle • 0.2 mm layer",
           "finish": "Hand-checked Satin / Matte Finish",
-          "origin": "Printed on demand in Print Zilla Studio"
+          "origin": "Printed on demand in Printora Studio"
         },
         "reviews": [],
         "attribution": {
@@ -925,7 +925,7 @@ export const BOOTSTRAP_HOME_DATA: HomeCatalogResponse = {
           "weight": "90 g",
           "layerResolution": "0.4 mm nozzle • 0.2 mm layer",
           "finish": "Hand-checked Satin / Matte Finish",
-          "origin": "Printed on demand in Print Zilla Studio"
+          "origin": "Printed on demand in Printora Studio"
         },
         "reviews": [],
         "attribution": {
@@ -1028,7 +1028,7 @@ export const BOOTSTRAP_HOME_DATA: HomeCatalogResponse = {
           "weight": "90 g",
           "layerResolution": "0.4 mm nozzle • 0.2 mm layer",
           "finish": "Hand-checked Satin / Matte Finish",
-          "origin": "Printed on demand in Print Zilla Studio"
+          "origin": "Printed on demand in Printora Studio"
         },
         "reviews": [],
         "attribution": {
@@ -1129,7 +1129,7 @@ export const BOOTSTRAP_HOME_DATA: HomeCatalogResponse = {
           "weight": "90 g",
           "layerResolution": "0.4 mm nozzle • 0.2 mm layer",
           "finish": "Hand-checked Satin / Matte Finish",
-          "origin": "Printed on demand in Print Zilla Studio"
+          "origin": "Printed on demand in Printora Studio"
         },
         "reviews": [],
         "attribution": {
@@ -1229,7 +1229,7 @@ export const BOOTSTRAP_HOME_DATA: HomeCatalogResponse = {
           "weight": "190 g",
           "layerResolution": "0.4 mm nozzle • 0.2 mm layer",
           "finish": "Hand-checked Satin / Matte Finish",
-          "origin": "Printed on demand in Print Zilla Studio"
+          "origin": "Printed on demand in Printora Studio"
         },
         "reviews": [],
         "attribution": {
@@ -1330,7 +1330,7 @@ export const BOOTSTRAP_HOME_DATA: HomeCatalogResponse = {
           "weight": "90 g",
           "layerResolution": "0.4 mm nozzle • 0.2 mm layer",
           "finish": "Hand-checked Satin / Matte Finish",
-          "origin": "Printed on demand in Print Zilla Studio"
+          "origin": "Printed on demand in Printora Studio"
         },
         "reviews": [],
         "attribution": {
@@ -1431,7 +1431,7 @@ export const BOOTSTRAP_HOME_DATA: HomeCatalogResponse = {
           "weight": "90 g",
           "layerResolution": "0.4 mm nozzle • 0.2 mm layer",
           "finish": "Hand-checked Satin / Matte Finish",
-          "origin": "Printed on demand in Print Zilla Studio"
+          "origin": "Printed on demand in Printora Studio"
         },
         "reviews": [],
         "attribution": {
@@ -1526,7 +1526,7 @@ export const BOOTSTRAP_HOME_DATA: HomeCatalogResponse = {
           "weight": "190 g",
           "layerResolution": "0.4 mm nozzle • 0.2 mm layer",
           "finish": "Hand-checked Satin / Matte Finish",
-          "origin": "Printed on demand in Print Zilla Studio"
+          "origin": "Printed on demand in Printora Studio"
         },
         "reviews": [],
         "attribution": {
@@ -1627,7 +1627,7 @@ export const BOOTSTRAP_HOME_DATA: HomeCatalogResponse = {
           "weight": "90 g",
           "layerResolution": "0.4 mm nozzle • 0.2 mm layer",
           "finish": "Hand-checked Satin / Matte Finish",
-          "origin": "Printed on demand in Print Zilla Studio"
+          "origin": "Printed on demand in Printora Studio"
         },
         "reviews": [],
         "attribution": {
@@ -1728,7 +1728,7 @@ export const BOOTSTRAP_HOME_DATA: HomeCatalogResponse = {
           "weight": "90 g",
           "layerResolution": "0.4 mm nozzle • 0.2 mm layer",
           "finish": "Hand-checked Satin / Matte Finish",
-          "origin": "Printed on demand in Print Zilla Studio"
+          "origin": "Printed on demand in Printora Studio"
         },
         "reviews": [],
         "attribution": {
@@ -1831,7 +1831,7 @@ export const BOOTSTRAP_HOME_DATA: HomeCatalogResponse = {
           "weight": "90 g",
           "layerResolution": "0.4 mm nozzle • 0.2 mm layer",
           "finish": "Hand-checked Satin / Matte Finish",
-          "origin": "Printed on demand in Print Zilla Studio"
+          "origin": "Printed on demand in Printora Studio"
         },
         "reviews": [],
         "attribution": {
@@ -1932,7 +1932,7 @@ export const BOOTSTRAP_HOME_DATA: HomeCatalogResponse = {
           "weight": "90 g",
           "layerResolution": "0.4 mm nozzle • 0.2 mm layer",
           "finish": "Hand-checked Satin / Matte Finish",
-          "origin": "Printed on demand in Print Zilla Studio"
+          "origin": "Printed on demand in Printora Studio"
         },
         "reviews": [],
         "attribution": {
@@ -2033,7 +2033,7 @@ export const BOOTSTRAP_HOME_DATA: HomeCatalogResponse = {
           "weight": "90 g",
           "layerResolution": "0.4 mm nozzle • 0.2 mm layer",
           "finish": "Hand-checked Satin / Matte Finish",
-          "origin": "Printed on demand in Print Zilla Studio"
+          "origin": "Printed on demand in Printora Studio"
         },
         "reviews": [],
         "attribution": {
@@ -2134,7 +2134,7 @@ export const BOOTSTRAP_HOME_DATA: HomeCatalogResponse = {
           "weight": "90 g",
           "layerResolution": "0.4 mm nozzle • 0.2 mm layer",
           "finish": "Hand-checked Satin / Matte Finish",
-          "origin": "Printed on demand in Print Zilla Studio"
+          "origin": "Printed on demand in Printora Studio"
         },
         "reviews": [],
         "attribution": {
@@ -2235,7 +2235,7 @@ export const BOOTSTRAP_HOME_DATA: HomeCatalogResponse = {
           "weight": "45 g",
           "layerResolution": "0.4 mm nozzle • 0.2 mm layer",
           "finish": "Hand-checked Satin / Matte Finish",
-          "origin": "Printed on demand in Print Zilla Studio"
+          "origin": "Printed on demand in Printora Studio"
         },
         "reviews": [],
         "attribution": {
@@ -2336,7 +2336,7 @@ export const BOOTSTRAP_HOME_DATA: HomeCatalogResponse = {
           "weight": "90 g",
           "layerResolution": "0.4 mm nozzle • 0.2 mm layer",
           "finish": "Hand-checked Satin / Matte Finish",
-          "origin": "Printed on demand in Print Zilla Studio"
+          "origin": "Printed on demand in Printora Studio"
         },
         "reviews": [],
         "attribution": {
@@ -2437,7 +2437,7 @@ export const BOOTSTRAP_HOME_DATA: HomeCatalogResponse = {
           "weight": "90 g",
           "layerResolution": "0.4 mm nozzle • 0.2 mm layer",
           "finish": "Hand-checked Satin / Matte Finish",
-          "origin": "Printed on demand in Print Zilla Studio"
+          "origin": "Printed on demand in Printora Studio"
         },
         "reviews": [],
         "attribution": {
@@ -2538,7 +2538,7 @@ export const BOOTSTRAP_HOME_DATA: HomeCatalogResponse = {
           "weight": "90 g",
           "layerResolution": "0.4 mm nozzle • 0.2 mm layer",
           "finish": "Hand-checked Satin / Matte Finish",
-          "origin": "Printed on demand in Print Zilla Studio"
+          "origin": "Printed on demand in Printora Studio"
         },
         "reviews": [],
         "attribution": {
@@ -2640,7 +2640,7 @@ export const BOOTSTRAP_HOME_DATA: HomeCatalogResponse = {
           "layerResolution": "0.4 mm nozzle • 0.14 mm layer",
           "finish": "Hand-checked Satin / Matte Finish",
           "infill": "Est. 0.7 hrs print time",
-          "origin": "Printed on demand in Print Zilla Studio"
+          "origin": "Printed on demand in Printora Studio"
         },
         "reviews": [],
         "attribution": {
@@ -2742,7 +2742,7 @@ export const BOOTSTRAP_HOME_DATA: HomeCatalogResponse = {
           "layerResolution": "0.4 mm nozzle • 0.2 mm layer",
           "finish": "Hand-checked Satin / Matte Finish",
           "infill": "Est. 1.1 hrs print time",
-          "origin": "Printed on demand in Print Zilla Studio"
+          "origin": "Printed on demand in Printora Studio"
         },
         "reviews": [],
         "attribution": {
@@ -2845,7 +2845,7 @@ export const BOOTSTRAP_HOME_DATA: HomeCatalogResponse = {
           "layerResolution": "0.4 mm nozzle • 0.2 mm layer",
           "finish": "Hand-checked Satin / Matte Finish",
           "infill": "Est. 1.3 hrs print time",
-          "origin": "Printed on demand in Print Zilla Studio"
+          "origin": "Printed on demand in Printora Studio"
         },
         "reviews": [],
         "attribution": {
@@ -2935,7 +2935,7 @@ export const BOOTSTRAP_HOME_DATA: HomeCatalogResponse = {
           "weight": "45 g",
           "layerResolution": "0.4 mm nozzle • 0.2 mm layer",
           "finish": "Hand-checked Satin / Matte Finish",
-          "origin": "Printed on demand in Print Zilla Studio"
+          "origin": "Printed on demand in Printora Studio"
         },
         "reviews": [],
         "attribution": {
@@ -3027,7 +3027,7 @@ export const BOOTSTRAP_HOME_DATA: HomeCatalogResponse = {
           "weight": "45 g",
           "layerResolution": "0.4 mm nozzle • 0.2 mm layer",
           "finish": "Hand-checked Satin / Matte Finish",
-          "origin": "Printed on demand in Print Zilla Studio"
+          "origin": "Printed on demand in Printora Studio"
         },
         "reviews": [],
         "attribution": {
@@ -3118,7 +3118,7 @@ export const BOOTSTRAP_HOME_DATA: HomeCatalogResponse = {
           "weight": "45 g",
           "layerResolution": "0.4 mm nozzle • 0.2 mm layer",
           "finish": "Hand-checked Satin / Matte Finish",
-          "origin": "Printed on demand in Print Zilla Studio"
+          "origin": "Printed on demand in Printora Studio"
         },
         "reviews": [],
         "attribution": {
@@ -3211,7 +3211,7 @@ export const BOOTSTRAP_HOME_DATA: HomeCatalogResponse = {
           "weight": "45 g",
           "layerResolution": "0.4 mm nozzle • 0.2 mm layer",
           "finish": "Hand-checked Satin / Matte Finish",
-          "origin": "Printed on demand in Print Zilla Studio"
+          "origin": "Printed on demand in Printora Studio"
         },
         "reviews": [],
         "attribution": {
@@ -3307,7 +3307,7 @@ export const BOOTSTRAP_HOME_DATA: HomeCatalogResponse = {
           "weight": "45 g",
           "layerResolution": "0.4 mm nozzle • 0.2 mm layer",
           "finish": "Hand-checked Satin / Matte Finish",
-          "origin": "Printed on demand in Print Zilla Studio"
+          "origin": "Printed on demand in Printora Studio"
         },
         "reviews": [],
         "attribution": {
@@ -3412,7 +3412,7 @@ export const BOOTSTRAP_HOME_DATA: HomeCatalogResponse = {
           "weight": "90 g",
           "layerResolution": "0.4 mm nozzle • 0.2 mm layer",
           "finish": "Hand-checked Satin / Matte Finish",
-          "origin": "Printed on demand in Print Zilla Studio"
+          "origin": "Printed on demand in Printora Studio"
         },
         "reviews": [],
         "attribution": {
@@ -3513,7 +3513,7 @@ export const BOOTSTRAP_HOME_DATA: HomeCatalogResponse = {
           "weight": "90 g",
           "layerResolution": "0.4 mm nozzle • 0.2 mm layer",
           "finish": "Hand-checked Satin / Matte Finish",
-          "origin": "Printed on demand in Print Zilla Studio"
+          "origin": "Printed on demand in Printora Studio"
         },
         "reviews": [],
         "attribution": {
@@ -3614,7 +3614,7 @@ export const BOOTSTRAP_HOME_DATA: HomeCatalogResponse = {
           "weight": "90 g",
           "layerResolution": "0.4 mm nozzle • 0.2 mm layer",
           "finish": "Hand-checked Satin / Matte Finish",
-          "origin": "Printed on demand in Print Zilla Studio"
+          "origin": "Printed on demand in Printora Studio"
         },
         "reviews": [],
         "attribution": {
@@ -3715,7 +3715,7 @@ export const BOOTSTRAP_HOME_DATA: HomeCatalogResponse = {
           "weight": "90 g",
           "layerResolution": "0.4 mm nozzle • 0.2 mm layer",
           "finish": "Hand-checked Satin / Matte Finish",
-          "origin": "Printed on demand in Print Zilla Studio"
+          "origin": "Printed on demand in Printora Studio"
         },
         "reviews": [],
         "attribution": {
@@ -3816,7 +3816,7 @@ export const BOOTSTRAP_HOME_DATA: HomeCatalogResponse = {
           "weight": "90 g",
           "layerResolution": "0.4 mm nozzle • 0.2 mm layer",
           "finish": "Hand-checked Satin / Matte Finish",
-          "origin": "Printed on demand in Print Zilla Studio"
+          "origin": "Printed on demand in Printora Studio"
         },
         "reviews": [],
         "attribution": {
@@ -3916,7 +3916,7 @@ export const BOOTSTRAP_HOME_DATA: HomeCatalogResponse = {
           "weight": "90 g",
           "layerResolution": "0.4 mm nozzle • 0.2 mm layer",
           "finish": "Hand-checked Satin / Matte Finish",
-          "origin": "Printed on demand in Print Zilla Studio"
+          "origin": "Printed on demand in Printora Studio"
         },
         "reviews": [],
         "attribution": {
@@ -4017,7 +4017,7 @@ export const BOOTSTRAP_HOME_DATA: HomeCatalogResponse = {
           "weight": "90 g",
           "layerResolution": "0.4 mm nozzle • 0.2 mm layer",
           "finish": "Hand-checked Satin / Matte Finish",
-          "origin": "Printed on demand in Print Zilla Studio"
+          "origin": "Printed on demand in Printora Studio"
         },
         "reviews": [],
         "attribution": {
@@ -4118,7 +4118,7 @@ export const BOOTSTRAP_HOME_DATA: HomeCatalogResponse = {
           "weight": "90 g",
           "layerResolution": "0.4 mm nozzle • 0.2 mm layer",
           "finish": "Hand-checked Satin / Matte Finish",
-          "origin": "Printed on demand in Print Zilla Studio"
+          "origin": "Printed on demand in Printora Studio"
         },
         "reviews": [],
         "attribution": {
@@ -4218,7 +4218,7 @@ export const BOOTSTRAP_HOME_DATA: HomeCatalogResponse = {
           "weight": "190 g",
           "layerResolution": "0.4 mm nozzle • 0.2 mm layer",
           "finish": "Hand-checked Satin / Matte Finish",
-          "origin": "Printed on demand in Print Zilla Studio"
+          "origin": "Printed on demand in Printora Studio"
         },
         "reviews": [],
         "attribution": {
@@ -4319,7 +4319,7 @@ export const BOOTSTRAP_HOME_DATA: HomeCatalogResponse = {
           "weight": "90 g",
           "layerResolution": "0.4 mm nozzle • 0.2 mm layer",
           "finish": "Hand-checked Satin / Matte Finish",
-          "origin": "Printed on demand in Print Zilla Studio"
+          "origin": "Printed on demand in Printora Studio"
         },
         "reviews": [],
         "attribution": {
@@ -4420,7 +4420,7 @@ export const BOOTSTRAP_HOME_DATA: HomeCatalogResponse = {
           "weight": "90 g",
           "layerResolution": "0.4 mm nozzle • 0.2 mm layer",
           "finish": "Hand-checked Satin / Matte Finish",
-          "origin": "Printed on demand in Print Zilla Studio"
+          "origin": "Printed on demand in Printora Studio"
         },
         "reviews": [],
         "attribution": {
@@ -4515,7 +4515,7 @@ export const BOOTSTRAP_HOME_DATA: HomeCatalogResponse = {
           "weight": "190 g",
           "layerResolution": "0.4 mm nozzle • 0.2 mm layer",
           "finish": "Hand-checked Satin / Matte Finish",
-          "origin": "Printed on demand in Print Zilla Studio"
+          "origin": "Printed on demand in Printora Studio"
         },
         "reviews": [],
         "attribution": {
@@ -4616,7 +4616,7 @@ export const BOOTSTRAP_HOME_DATA: HomeCatalogResponse = {
           "weight": "90 g",
           "layerResolution": "0.4 mm nozzle • 0.2 mm layer",
           "finish": "Hand-checked Satin / Matte Finish",
-          "origin": "Printed on demand in Print Zilla Studio"
+          "origin": "Printed on demand in Printora Studio"
         },
         "reviews": [],
         "attribution": {
@@ -4717,7 +4717,7 @@ export const BOOTSTRAP_HOME_DATA: HomeCatalogResponse = {
           "weight": "90 g",
           "layerResolution": "0.4 mm nozzle • 0.2 mm layer",
           "finish": "Hand-checked Satin / Matte Finish",
-          "origin": "Printed on demand in Print Zilla Studio"
+          "origin": "Printed on demand in Printora Studio"
         },
         "reviews": [],
         "attribution": {
@@ -4818,7 +4818,7 @@ export const BOOTSTRAP_HOME_DATA: HomeCatalogResponse = {
           "weight": "90 g",
           "layerResolution": "0.4 mm nozzle • 0.2 mm layer",
           "finish": "Hand-checked Satin / Matte Finish",
-          "origin": "Printed on demand in Print Zilla Studio"
+          "origin": "Printed on demand in Printora Studio"
         },
         "reviews": [],
         "attribution": {
@@ -4907,7 +4907,7 @@ export const BOOTSTRAP_HOME_DATA: HomeCatalogResponse = {
           "weight": "90 g",
           "layerResolution": "0.4 mm nozzle • 0.2 mm layer",
           "finish": "Hand-checked Satin / Matte Finish",
-          "origin": "Printed on demand in Print Zilla Studio"
+          "origin": "Printed on demand in Printora Studio"
         },
         "reviews": [],
         "attribution": {
@@ -5008,7 +5008,7 @@ export const BOOTSTRAP_HOME_DATA: HomeCatalogResponse = {
           "weight": "90 g",
           "layerResolution": "0.4 mm nozzle • 0.2 mm layer",
           "finish": "Hand-checked Satin / Matte Finish",
-          "origin": "Printed on demand in Print Zilla Studio"
+          "origin": "Printed on demand in Printora Studio"
         },
         "reviews": [],
         "attribution": {
@@ -5097,7 +5097,7 @@ export const BOOTSTRAP_HOME_DATA: HomeCatalogResponse = {
           "weight": "90 g",
           "layerResolution": "0.4 mm nozzle • 0.2 mm layer",
           "finish": "Hand-checked Satin / Matte Finish",
-          "origin": "Printed on demand in Print Zilla Studio"
+          "origin": "Printed on demand in Printora Studio"
         },
         "reviews": [],
         "attribution": {
@@ -5198,7 +5198,7 @@ export const BOOTSTRAP_HOME_DATA: HomeCatalogResponse = {
           "weight": "90 g",
           "layerResolution": "0.4 mm nozzle • 0.2 mm layer",
           "finish": "Hand-checked Satin / Matte Finish",
-          "origin": "Printed on demand in Print Zilla Studio"
+          "origin": "Printed on demand in Printora Studio"
         },
         "reviews": [],
         "attribution": {
@@ -5299,7 +5299,7 @@ export const BOOTSTRAP_HOME_DATA: HomeCatalogResponse = {
           "weight": "90 g",
           "layerResolution": "0.4 mm nozzle • 0.2 mm layer",
           "finish": "Hand-checked Satin / Matte Finish",
-          "origin": "Printed on demand in Print Zilla Studio"
+          "origin": "Printed on demand in Printora Studio"
         },
         "reviews": [],
         "attribution": {
@@ -5389,7 +5389,7 @@ export const BOOTSTRAP_HOME_DATA: HomeCatalogResponse = {
           "weight": "45 g",
           "layerResolution": "0.4 mm nozzle • 0.2 mm layer",
           "finish": "Hand-checked Satin / Matte Finish",
-          "origin": "Printed on demand in Print Zilla Studio"
+          "origin": "Printed on demand in Printora Studio"
         },
         "reviews": [],
         "attribution": {
@@ -5490,7 +5490,7 @@ export const BOOTSTRAP_HOME_DATA: HomeCatalogResponse = {
           "weight": "90 g",
           "layerResolution": "0.4 mm nozzle • 0.2 mm layer",
           "finish": "Hand-checked Satin / Matte Finish",
-          "origin": "Printed on demand in Print Zilla Studio"
+          "origin": "Printed on demand in Printora Studio"
         },
         "reviews": [],
         "attribution": {
@@ -5582,7 +5582,7 @@ export const BOOTSTRAP_HOME_DATA: HomeCatalogResponse = {
           "weight": "45 g",
           "layerResolution": "0.4 mm nozzle • 0.2 mm layer",
           "finish": "Hand-checked Satin / Matte Finish",
-          "origin": "Printed on demand in Print Zilla Studio"
+          "origin": "Printed on demand in Printora Studio"
         },
         "reviews": [],
         "attribution": {
@@ -5683,7 +5683,7 @@ export const BOOTSTRAP_HOME_DATA: HomeCatalogResponse = {
           "weight": "90 g",
           "layerResolution": "0.4 mm nozzle • 0.2 mm layer",
           "finish": "Hand-checked Satin / Matte Finish",
-          "origin": "Printed on demand in Print Zilla Studio"
+          "origin": "Printed on demand in Printora Studio"
         },
         "reviews": [],
         "attribution": {

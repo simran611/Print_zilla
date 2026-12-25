@@ -328,7 +328,7 @@ function serializeProduct(
           : '0.4 mm nozzle • 0.2 mm layer',
       finish: 'Hand-checked Satin / Matte Finish',
       infill: printMin ? `Est. ${Math.round((printMin / 60) * 10) / 10} hrs print time` : undefined,
-      origin: 'Printed on demand in Print Zilla Studio',
+      origin: 'Printed on demand in Printora Studio',
     },
     reviews: reviews.map((r) => ({
       id: r.id,
@@ -349,7 +349,7 @@ function serializeProduct(
           askerName: q.askerName,
           question: q.question,
           answer: q.answer,
-          answeredBy: q.answeredBy ?? 'Print Zilla Studio',
+          answeredBy: q.answeredBy ?? 'Printora Studio',
           answeredAt: q.answeredAt?.toISOString() ?? null,
           helpfulCount: q.helpfulCount,
           createdAt: q.createdAt.toISOString(),
@@ -1076,7 +1076,7 @@ export async function registerCatalogRoutes(
 
   app.get('/api/v1/home', async (_request, reply) => {
     reply.header('Cache-Control', 'public, max-age=60, stale-while-revalidate=300');
-    return cachedCompute('home:v5', 300_000, async () => {
+    return cachedCompute('home:v6', 300_000, async () => {
       const categories = await prisma.category.findMany({
         where: { isActive: true, deletedAt: null },
         orderBy: { displayOrder: 'asc' },
@@ -1654,7 +1654,7 @@ export async function registerCatalogRoutes(
       const fsResult = await upsertFirestoreProductReview({
         productId: product.id,
         userId: auth.userId,
-        userName: reviewer?.fullName ?? 'Print Zilla Customer',
+        userName: reviewer?.fullName ?? 'Printora Customer',
         rating: body.rating,
         title: body.title,
         comment: body.comment,
@@ -1806,7 +1806,7 @@ export async function registerCatalogRoutes(
       throw new AppError('Product not found', 404, 'PRODUCT_NOT_FOUND');
     }
 
-    let askerName = body.askerName?.trim() || 'Print Zilla Shopper';
+    let askerName = body.askerName?.trim() || 'Printora Shopper';
     if (auth?.userId) {
       const user = await prisma.user.findUnique({
         where: { id: auth.userId },

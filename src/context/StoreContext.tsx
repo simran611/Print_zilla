@@ -173,8 +173,8 @@ interface StoreContextValue {
 
 const StoreContext = createContext<StoreContextValue | undefined>(undefined);
 
-const LOCAL_PREFS_KEY = 'print_zilla_prefs_v4';
-const LOCAL_GUEST_CART_KEY = 'print_zilla_guest_cart_v1';
+const LOCAL_PREFS_KEY = 'printora_prefs_v1';
+const LOCAL_GUEST_CART_KEY = 'printora_guest_cart_v1';
 const FREE_DELIVERY_THRESHOLD_INR = 999;
 const STANDARD_DELIVERY_FEE_INR = 99;
 
@@ -381,7 +381,7 @@ function mapBackendCartLine(line: BackendCartLine): CartItem {
       weight: 'Estimated',
       layerResolution: '0.16 mm',
       finish: 'Studio Finish',
-      origin: 'Print Zilla Studio',
+      origin: 'Printora Studio',
     },
     reviews: [],
   };
@@ -468,7 +468,7 @@ function mapBackendOrder(o: BackendOrderPayload): Order {
           weight: 'Estimated',
           layerResolution: '0.16 mm',
           finish: 'Studio Finish',
-          origin: 'Print Zilla Studio',
+          origin: 'Printora Studio',
         },
         reviews: [],
       },
@@ -1389,7 +1389,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     );
     let referralCode: string | undefined;
     try {
-      referralCode = localStorage.getItem('print_zilla_partner_ref_v1') || undefined;
+      referralCode =
+        localStorage.getItem('printora_partner_ref_v1') ||
+        localStorage.getItem('print_zilla_partner_ref_v1') ||
+        undefined;
     } catch {
       referralCode = undefined;
     }

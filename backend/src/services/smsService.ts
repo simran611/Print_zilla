@@ -32,7 +32,7 @@ export async function dispatchOtpSms(params: {
     const form = new URLSearchParams({
       To: phone,
       From: from,
-      Body: `Your Print Zilla verification code is ${otp}. Valid for 5 minutes.`,
+      Body: `Your Printora verification code is ${otp}. Valid for 5 minutes.`,
     });
     const authHeader = Buffer.from(`${sid}:${token}`).toString('base64');
     const res = await fetch(

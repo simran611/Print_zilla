@@ -1,8 +1,8 @@
 {
-  "name": "print-zilla-backend",
+  "name": "printora-backend",
   "version": "1.0.0",
   "private": true,
-  "description": "Print Zilla backend API and background job foundation",
+  "description": "Printora backend API and background job foundation",
   "type": "module",
   "scripts": {
     "dev": "tsx watch src/server.ts",

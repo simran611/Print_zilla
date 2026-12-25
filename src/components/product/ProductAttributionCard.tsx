@@ -75,7 +75,7 @@ export const ProductAttributionCard: React.FC<ProductAttributionCardProps> = ({
         </p>
 
         <p className="text-zinc-500">
-          Physical 3D-printed product manufactured on demand by Print Zilla Studio from the
+          Physical 3D-printed product manufactured on demand by Printora Studio from the
           original digital model.{' '}
           {attribution.modificationsMade
             ? attribution.modificationsNote || 'Physical adaptation applied.'

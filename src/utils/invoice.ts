@@ -32,7 +32,7 @@ export function openPrintableInvoice(order: Order): void {
 <html lang="en">
 <head>
   <meta charset="utf-8" />
-  <title>Tax Invoice ${escapeHtml(order.id)} - Print Zilla</title>
+  <title>Tax Invoice ${escapeHtml(order.id)} - Printora</title>
   <style>
     body { font-family: Inter, system-ui, -apple-system, sans-serif; margin: 0; padding: 32px; color: #111; background: #fff; }
     .box { max-width: 820px; margin: 0 auto; border: 1px solid #e5e2d8; border-radius: 12px; padding: 28px; }
@@ -56,9 +56,9 @@ export function openPrintableInvoice(order: Order): void {
     <div class="header">
       <div>
         <div class="sub">Tax Invoice / Supply Receipt</div>
-        <div class="brand">PRINT ZILLA ATELIER</div>
+        <div class="brand">PRINTORA ATELIER</div>
         <div style="font-size:12px;color:#555;margin-top:4px">Precision 50-Micron 3D Printing • Founded by Abhay Kushwaha (Light In Motion)</div>
-        <div style="font-size:12px;color:#555">Support: concierge@printzilla.in • https://print-zilla.vercel.app</div>
+        <div style="font-size:12px;color:#555">Support: concierge@printora.in • ${typeof window !== 'undefined' ? escapeHtml(window.location.origin) : 'https://print-zilla.vercel.app'}</div>
       </div>
       <div style="text-align:right;font-size:13px">
         <div><strong>Invoice / Order:</strong> ${escapeHtml(order.id)}</div>

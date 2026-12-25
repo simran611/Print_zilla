@@ -15,7 +15,7 @@ async function main() {
   const shutdown = async (signal: string) => {
     if (shuttingDown) return;
     shuttingDown = true;
-    app.log.info({ signal }, 'Shutting down Print Zilla backend...');
+    app.log.info({ signal }, 'Shutting down Printora backend...');
     if (embeddedWorker) {
       await embeddedWorker.close();
     }

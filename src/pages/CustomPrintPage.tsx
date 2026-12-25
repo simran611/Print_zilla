@@ -122,7 +122,7 @@ export const CustomPrintPage: React.FC = () => {
           <div className="space-y-3 max-w-2xl">
             <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.2em] text-[#9E7722]">
               <Sparkles className="w-3.5 h-3.5" />
-              Print Zilla Custom Atelier
+              Printora Custom Atelier
             </span>
             <h1 className="text-3xl sm:text-4xl font-extrabold text-[#111111] tracking-tight">
               Have Your Own Idea?

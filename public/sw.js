@@ -1,4 +1,4 @@
-/* Print Zilla Web Push & Background Notification Service Worker */
+/* Printora Web Push & Background Notification Service Worker */
 
 self.addEventListener('install', () => {
   self.skipWaiting();
@@ -10,7 +10,7 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('push', (event) => {
   let payload = {
-    title: 'Print Zilla Studio',
+    title: 'Printora Studio',
     body: 'You have a new update on your order or catalog.',
     url: '/account',
   };

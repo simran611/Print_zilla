@@ -42,8 +42,8 @@ import { invalidateAllCatalogCaches } from '../utils/responseCache.js';
 
 export const DEFAULT_STORE_SETTINGS = {
   id: 'default',
-  storeName: 'Print Zilla',
-  supportEmail: 'concierge@printzilla.in',
+  storeName: 'Printora',
+  supportEmail: 'concierge@printora.in',
   supportPhone: '+91 22 4890 1122',
   announcementEnabled: true,
   announcementText:
@@ -60,7 +60,7 @@ export const DEFAULT_STORE_SETTINGS = {
   makerworldOnlyMode: true,
   defaultSyncLimit: 24,
   maintenanceMode: false,
-  orderAlertEmail: 'ops@printzilla.in',
+  orderAlertEmail: 'ops@printora.in',
   lowRatingAlertThreshold: 3,
 } as const;
 
@@ -114,7 +114,35 @@ export function serializeStoreSettings(row: {
 
 export async function getOrCreateStoreSettings(prisma: PrismaClient) {
   const existing = await prisma.storeSetting.findUnique({ where: { id: 'default' } });
-  if (existing) return existing;
+  if (existing) {
+    if (
+      existing.storeName === 'Print Zilla' ||
+      existing.supportEmail === 'concierge@printzilla.in' ||
+      existing.orderAlertEmail === 'ops@printzilla.in'
+    ) {
+      const migratedData = {
+        ...(existing.storeName === 'Print Zilla' ? { storeName: 'Printora' } : {}),
+        ...(existing.supportEmail === 'concierge@printzilla.in'
+          ? { supportEmail: 'concierge@printora.in' }
+          : {}),
+        ...(existing.orderAlertEmail === 'ops@printzilla.in'
+          ? { orderAlertEmail: 'ops@printora.in' }
+          : {}),
+      };
+      try {
+        if (typeof prisma.storeSetting.update === 'function') {
+          return await prisma.storeSetting.update({
+            where: { id: 'default' },
+            data: migratedData,
+          });
+        }
+      } catch {
+        return { ...existing, ...migratedData };
+      }
+      return { ...existing, ...migratedData };
+    }
+    return existing;
+  }
   return prisma.storeSetting.create({ data: { ...DEFAULT_STORE_SETTINGS } });
 }
 
@@ -1100,7 +1128,7 @@ export async function registerAdminModuleRoutes(
         status: 'OPEN',
         unreadAdminCount: 0,
         initialSenderType: 'ADMIN',
-        initialSenderName: 'Print Zilla Concierge',
+        initialSenderName: 'Printora Concierge',
         initialBody: body.message,
       });
       return reply.status(201).send({ thread });
@@ -1120,7 +1148,7 @@ export async function registerAdminModuleRoutes(
         messages: {
           create: {
             senderType: 'ADMIN',
-            senderName: 'Print Zilla Concierge',
+            senderName: 'Printora Concierge',
             body: body.message,
           },
         },
@@ -1137,7 +1165,7 @@ export async function registerAdminModuleRoutes(
     const body = z
       .object({
         body: z.string().trim().min(1).max(2000),
-        senderName: z.string().trim().max(160).default('Print Zilla Studio'),
+        senderName: z.string().trim().max(160).default('Printora Studio'),
         status: z.enum(['OPEN', 'PENDING', 'RESOLVED']).optional(),
       })
       .parse(request.body);
@@ -1934,7 +1962,7 @@ export async function registerAdminModuleRoutes(
     await notifyStudioAdmins({
       prisma,
       title: 'Test Studio Notification',
-      body: 'Multi-channel notification probe triggered from Print Zilla Admin Settings.',
+      body: 'Multi-channel notification probe triggered from Printora Admin Settings.',
       type: 'SYSTEM_TEST',
       linkUrl: '/adminlim067',
       gateway,
@@ -2191,7 +2219,7 @@ export async function registerAdminModuleRoutes(
     const body = z
       .object({
         answer: z.string().trim().min(2).max(1000),
-        answeredBy: z.string().trim().max(120).default('Print Zilla Studio'),
+        answeredBy: z.string().trim().max(120).default('Printora Studio'),
         isPublished: z.boolean().default(true),
       })
       .parse(request.body);

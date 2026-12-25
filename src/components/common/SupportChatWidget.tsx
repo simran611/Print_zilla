@@ -116,7 +116,7 @@ export const SupportChatWidget: React.FC = () => {
           <div className="bg-[#111111] text-white px-4 py-3 flex items-center justify-between">
             <div>
               <p className="text-xs font-extrabold tracking-wide text-[#EAD28B] flex items-center gap-2">
-                PRINT ZILLA CONCIERGE
+                PRINTORA CONCIERGE
                 <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-400/30 text-[9px] font-bold text-emerald-300">
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
                   Live

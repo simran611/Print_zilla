@@ -917,7 +917,7 @@ export async function registerAdminRoutes(
                   prisma,
                   userId: s.userId,
                   title: `Back in Stock: ${updated.name}`,
-                  body: `Good news! "${updated.name}" is now available to order on Print Zilla.`,
+                  body: `Good news! "${updated.name}" is now available to order on Printora.`,
                   type: 'STOCK_ALERT',
                   linkUrl: `/product/${updated.slug}`,
                   gateway,
@@ -939,7 +939,7 @@ export async function registerAdminRoutes(
                   s.phone
                     ? sendTransactionalSms({
                         phone: s.phone,
-                        message: `Print Zilla Alert: "${updated.name}" is back in stock! Order now.`,
+                        message: `Printora Alert: "${updated.name}" is back in stock! Order now.`,
                         sms: gateway.sms,
                       })
                     : Promise.resolve(),

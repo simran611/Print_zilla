@@ -589,7 +589,13 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
         for (const storage of [window.localStorage, window.sessionStorage]) {
           for (let i = storage.length - 1; i >= 0; i -= 1) {
             const k = storage.key(i);
-            if (k && (k.startsWith('print_zilla_swr_') || k.startsWith('print_zilla_nav_'))) {
+            if (
+              k &&
+              (k.startsWith('printora_swr_') ||
+                k.startsWith('printora_nav_') ||
+                k.startsWith('print_zilla_swr_') ||
+                k.startsWith('print_zilla_nav_'))
+            ) {
               storage.removeItem(k);
             }
           }
@@ -700,7 +706,7 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `print-zilla-orders-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.download = `printora-orders-${new Date().toISOString().slice(0, 10)}.csv`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -790,7 +796,7 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
       <div className="bg-[#111111] text-white text-[11px] py-1.5 px-4">
         <div className="max-w-[1600px] mx-auto flex items-center justify-between gap-4">
           <p className="truncate">
-            Print Zilla <span className="text-[#EAD28B] font-semibold">Atelier Operations Console</span> • Bambu Lab MakerWorld Catalog &amp; Studio Fulfillment
+            Printora <span className="text-[#EAD28B] font-semibold">Atelier Operations Console</span> • Bambu Lab MakerWorld Catalog &amp; Studio Fulfillment
           </p>
           <span className="hidden sm:inline-flex items-center gap-1.5 text-emerald-300 font-semibold shrink-0">
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
@@ -975,7 +981,7 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
 
           <div className="hidden lg:block rounded-xl bg-[#FAF9F6] border border-[#E6E2D8] p-3.5">
             <div className="flex items-center justify-between text-[11px] font-bold text-[#111111]">
-              <span>Print Zilla Atelier</span>
+              <span>Printora Atelier</span>
               <span className="w-2 h-2 rounded-full bg-emerald-500" />
             </div>
             <p className="text-[10px] text-zinc-500 mt-1 leading-relaxed">
@@ -1038,7 +1044,7 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
                   </span>
                 </div>
                 <h1 className="text-2xl sm:text-3xl font-extrabold text-[#111111]">
-                  Welcome to Print Zilla Studio
+                  Welcome to Printora Studio
                 </h1>
                 <p className="text-xs sm:text-sm text-zinc-600 max-w-2xl mx-auto">
                   Manage live 3D print orders, download STL/3MF files, track partner earnings, and sync Bambu Lab MakerWorld designs.

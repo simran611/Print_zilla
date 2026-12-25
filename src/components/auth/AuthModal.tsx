@@ -219,7 +219,7 @@ export const AuthPanel: React.FC<{
     <div className="space-y-5">
       <div>
         <span className="text-[11px] font-bold uppercase tracking-[0.2em] text-[#9E7722]">
-          Print Zilla Account
+          Printora Account
         </span>
         <h2 className="text-xl sm:text-2xl font-extrabold text-[#111111] mt-1">
           {promptReason ? 'Login Required to Continue' : 'Sign In or Create Account'}

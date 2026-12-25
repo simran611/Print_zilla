@@ -38,11 +38,11 @@ export const Footer: React.FC = () => {
             </p>
             <div className="space-y-2 text-xs text-zinc-600">
               <a
-                href="mailto:concierge@printzilla.in"
+                href="mailto:concierge@printora.in"
                 className="flex items-center gap-2 hover:text-[#111111] transition"
               >
                 <Mail className="w-4 h-4 text-[#9E7722]" />
-                concierge@printzilla.in
+                concierge@printora.in
               </a>
               <a
                 href="tel:+912248901122"
@@ -174,10 +174,10 @@ export const Footer: React.FC = () => {
             </ul>
           </div>
 
-          {/* About Print Zilla Column */}
+          {/* About Printora Column */}
           <div>
             <h4 className="text-xs font-bold uppercase tracking-wider text-[#111111] mb-4">
-              About Print Zilla
+              About Printora
             </h4>
             <ul className="space-y-2.5 text-sm text-zinc-600">
               <li>
@@ -206,7 +206,7 @@ export const Footer: React.FC = () => {
 
         {/* Bottom Copyright Bar */}
         <div className="mt-10 pt-6 border-t border-[#E6E2D8] flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-zinc-500">
-          <p>© 2026 Print Zilla. All rights reserved.</p>
+          <p>© 2026 Printora. All rights reserved.</p>
           <div className="flex items-center gap-4">
             <span>Precision Additive Manufacturing</span>
             <span className="w-1 h-1 rounded-full bg-[#C69A3B]" />

@@ -1,7 +1,8 @@
 import { API_BASE_URL, getAuthToken } from './apiClient';
 
-const VISITOR_KEY_STORAGE = 'print_zilla_visitor_id_v1';
-const SESSION_VISIT_FLAG = 'print_zilla_visit_session_v1';
+const VISITOR_KEY_STORAGE = 'printora_visitor_id_v1';
+const LEGACY_VISITOR_KEY_STORAGE = 'print_zilla_visitor_id_v1';
+const SESSION_VISIT_FLAG = 'printora_visit_session_v1';
 
 export type TrackEventType =
   | 'PAGE_VISIT'
@@ -15,14 +16,16 @@ export type TrackEventType =
 
 export function getOrCreateVisitorKey(): string {
   try {
-    let existing = window.localStorage.getItem(VISITOR_KEY_STORAGE);
+    let existing =
+      window.localStorage.getItem(VISITOR_KEY_STORAGE) ??
+      window.localStorage.getItem(LEGACY_VISITOR_KEY_STORAGE);
     if (!existing || existing.length < 6) {
       existing =
         typeof crypto !== 'undefined' && 'randomUUID' in crypto
           ? crypto.randomUUID()
           : `vis-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
-      window.localStorage.setItem(VISITOR_KEY_STORAGE, existing);
     }
+    window.localStorage.setItem(VISITOR_KEY_STORAGE, existing);
     return existing;
   } catch {
     return `vis-${Date.now()}`;

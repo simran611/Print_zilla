@@ -274,7 +274,7 @@ export async function attachStudioProductImage(params: {
       cacheStatus: 'PENDING',
       rightsStatus: 'STUDIO_CREATED',
       sourceType: 'STUDIO',
-      rightsNote: 'Original studio photograph created by Print Zilla.',
+      rightsNote: 'Original studio photograph created by Printora.',
     },
   });
 

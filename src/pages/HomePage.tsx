@@ -57,7 +57,7 @@ export const HomePage: React.FC = () => {
           setError(
             err instanceof Error
               ? err.message
-              : 'Unable to connect to Print Zilla catalog service.'
+              : 'Unable to connect to Printora catalog service.'
           );
         }
         setLoading(false);
@@ -105,7 +105,7 @@ export const HomePage: React.FC = () => {
       {
         id: 'studio-hero',
         image: '/images/hero-showcase.jpg',
-        alt: 'Print Zilla 3D printed studio showcase',
+        alt: 'Printora 3D printed studio showcase',
         spotlightLabel: 'Live 3D Print Catalog',
         spotlightTitle: 'Explore Ready-to-Print Designs',
         to: '/shop',
@@ -393,7 +393,7 @@ export const HomePage: React.FC = () => {
           </div>
           <div className="mt-6 flex items-center justify-center gap-2 text-xs text-zinc-500">
             <ShieldCheck className="w-4 h-4 text-[#C69A3B]" />
-            <span>Every Print Zilla piece passes a 6-point studio inspection before dispatch.</span>
+            <span>Every Printora piece passes a 6-point studio inspection before dispatch.</span>
           </div>
         </div>
       </section>

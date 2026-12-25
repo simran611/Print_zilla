@@ -783,7 +783,7 @@ export const ChatsAnalyticsPanel: React.FC<Props> = ({ onToast }) => {
                       type="text"
                       value={replyText}
                       onChange={(e) => setReplyText(e.target.value)}
-                      placeholder="Reply as Print Zilla Studio..."
+                      placeholder="Reply as Printora Studio..."
                       className="flex-1 h-9 px-3 rounded-lg border border-[#E6E2D8] text-xs focus:outline-none focus:border-zinc-400"
                     />
                     <button

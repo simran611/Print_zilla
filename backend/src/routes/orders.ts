@@ -768,7 +768,7 @@ export async function registerOrderRoutes(
           currency: 'INR',
           receipt: order.orderNumber.replace('#', ''),
           notes: {
-            printZillaOrderId: order.id,
+            printoraOrderId: order.id,
             orderNumber: order.orderNumber,
           },
         });
@@ -1195,7 +1195,7 @@ export async function registerOrderRoutes(
       title: `Order ${existing.orderNumber}: ${body.status.replace('_', ' ')}`,
       body: body.trackingNumber
         ? `Courier ${body.courierName ?? ''} • Tracking: ${body.trackingNumber}`.trim()
-        : body.note ?? `Your Print Zilla order is now ${body.status.replace('_', ' ').toLowerCase()}.`,
+        : body.note ?? `Your Printora order is now ${body.status.replace('_', ' ').toLowerCase()}.`,
       type: 'ORDER_UPDATE',
       linkUrl: '/track-order',
       gateway: effectiveGateway,

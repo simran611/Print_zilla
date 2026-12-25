@@ -96,7 +96,7 @@ export async function dispatchUserNotification(params: {
         if (subs.length === 0) return;
 
         webPush.setVapidDetails(
-          vapid.subject || 'mailto:concierge@printzilla.in',
+          vapid.subject || 'mailto:concierge@printora.in',
           vapid.publicKey!,
           vapid.privateKey!
         );
@@ -240,7 +240,7 @@ export async function notifyStudioAdmins(params: {
         subTasks.push(
           sendTransactionalEmail({
             to: settings.orderAlertEmail,
-            subject: `[Print Zilla Admin] ${title}`,
+            subject: `[Printora Admin] ${title}`,
             title,
             body,
             ctaLabel: 'Open Admin Studio',

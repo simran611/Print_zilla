@@ -37,7 +37,7 @@ export const HeroShowcase: React.FC<HeroShowcaseProps> = ({
       <div className="relative rounded-2xl overflow-hidden bg-[#FAF9F6] border border-[#E6E2D8] shadow-[0_24px_60px_-24px_rgba(0,0,0,0.14)] aspect-[4/3]">
         <img
           src="/images/hero-showcase.jpg"
-          alt="Print Zilla 3D printed studio showcase"
+          alt="Printora 3D printed studio showcase"
           className="w-full h-full object-cover"
         />
         <Link

@@ -172,7 +172,7 @@ export async function attachStudioPhotograph(params: {
     rightsStatus: 'STUDIO_CREATED',
     rightsNote:
       params.photographerNote?.trim() ||
-      `Original Print Zilla studio photograph (${cleanFileName}).`,
+      `Original Printora studio photograph (${cleanFileName}).`,
     setPrimary: params.setPrimary ?? true,
   });
 

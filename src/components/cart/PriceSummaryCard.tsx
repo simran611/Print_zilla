@@ -86,7 +86,7 @@ export const PriceSummaryCard: React.FC<PriceSummaryCardProps> = ({
 
       <div className="flex items-center gap-2 text-[11px] text-zinc-500 pt-1">
         <ShieldCheck className="w-4 h-4 text-[#C69A3B] shrink-0" />
-        <span>Safe &amp; insured transit packaging guaranteed by Print Zilla.</span>
+        <span>Safe &amp; insured transit packaging guaranteed by Printora.</span>
       </div>
     </div>
   );

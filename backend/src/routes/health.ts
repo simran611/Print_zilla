@@ -18,7 +18,7 @@ export async function registerHealthRoutes(
   app.get('/health', async () => {
     return {
       status: 'ok',
-      service: 'print-zilla-backend',
+      service: 'printora-backend',
       environment: deps.environment,
       uptimeSeconds: Math.floor(process.uptime()),
       timestamp: new Date().toISOString(),
@@ -37,7 +37,7 @@ export async function registerHealthRoutes(
 
     return reply.status(statusCode).send({
       status: ready ? 'ready' : 'degraded',
-      service: 'print-zilla-backend',
+      service: 'printora-backend',
       checks: {
         postgres: database,
         redis,

@@ -190,7 +190,7 @@ export class PrintablesCatalogProvider implements IMakerWorldProvider {
       headers: {
         'Content-Type': 'application/json',
         Accept: 'application/json',
-        'User-Agent': 'PrintZilla/1.0',
+        'User-Agent': 'Printora/1.0',
       },
       body: JSON.stringify({
         query: PRINTABLES_SEARCH_QUERY,

@@ -27,19 +27,19 @@ export async function sendTransactionalEmail(params: {
     return { sent: false, provider: 'disabled' };
   }
 
-  const from = params.config?.emailFrom?.trim() || 'Print Zilla <orders@printzilla.in>';
+  const from = params.config?.emailFrom?.trim() || 'Printora <orders@printora.in>';
   const safeCta = params.ctaUrl
     ? `<p style="margin:20px 0"><a href="${escapeHtml(params.ctaUrl)}" style="display:inline-block;background:#111111;color:#EAD28B;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:700">${escapeHtml(params.ctaLabel ?? 'View Order')}</a></p>`
     : '';
 
   const html = `
     <div style="font-family:Inter,system-ui,sans-serif;max-width:560px;margin:0 auto;padding:24px;background:#FAF9F6;border:1px solid #E6E2D8;border-radius:12px;color:#111111">
-      <div style="font-size:12px;font-weight:800;letter-spacing:0.15em;color:#9E7722;text-transform:uppercase">Print Zilla Atelier</div>
+      <div style="font-size:12px;font-weight:800;letter-spacing:0.15em;color:#9E7722;text-transform:uppercase">Printora Atelier</div>
       <h2 style="margin:10px 0 8px;font-size:18px">${escapeHtml(params.title)}</h2>
       <p style="margin:0 0 12px;font-size:14px;line-height:1.55;color:#3F3F46">${escapeHtml(params.body)}</p>
       ${safeCta}
       <hr style="border:none;border-top:1px solid #E6E2D8;margin:20px 0" />
-      <p style="margin:0;font-size:11px;color:#71717A">Precision 50-Micron 3D Prints • Print Zilla Studio</p>
+      <p style="margin:0;font-size:11px;color:#71717A">Precision 50-Micron 3D Prints • Printora Studio</p>
     </div>
   `.trim();
 

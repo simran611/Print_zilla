@@ -462,7 +462,7 @@ export async function collectInfrastructureTelemetry(params: {
           `https://api.github.com/repos/${repoSlug}`,
           {
             Accept: 'application/vnd.github+json',
-            'User-Agent': 'print-zilla-admin-health',
+            'User-Agent': 'printora-admin-health',
             ...(env.GITHUB_TOKEN?.trim()
               ? { Authorization: `Bearer ${env.GITHUB_TOKEN.trim()}` }
               : {}),

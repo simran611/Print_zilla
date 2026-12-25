@@ -44,7 +44,7 @@ export const ProductMediaImage: React.FC<ProductMediaImageProps> = ({
           <Box className="w-6 h-6 text-[#9E7722]" />
         </div>
         <span className="text-[11px] font-bold uppercase tracking-widest text-[#111111]">
-          Print Zilla Studio
+          Printora Studio
         </span>
         <span className="text-[11px] text-zinc-500 mt-0.5">
           {hasError ? 'Image Unavailable' : 'Studio Photography Pending'}
@@ -73,7 +73,7 @@ export const ProductMediaImage: React.FC<ProductMediaImageProps> = ({
         style={style}
         onLoad={() => setLoadedSrc(cleanSrc)}
         onError={(e) => {
-          console.error('[PrintZilla] Product image failed to load', {
+          console.error('[Printora] Product image failed to load', {
             src: cleanSrc,
             alt,
             context: debugContext ?? 'storefront',

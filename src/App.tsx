@@ -113,7 +113,7 @@ export function App() {
                     <div className="py-16 px-4">
                       <ErrorState
                         title="Page Not Found"
-                        message="The page you requested does not exist in our Print Zilla storefront."
+                        message="The page you requested does not exist in our Printora storefront."
                         onRetry={() => (window.location.href = '/')}
                       />
                     </div>

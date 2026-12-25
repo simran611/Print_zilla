@@ -184,7 +184,7 @@ describe('Image Acquisition Validation, Multi-Source API & Gallery', () => {
         fileName: 'studio-desk-caddy.jpg',
         contentType: 'image/jpeg',
         dataBase64: realStudioJpg.toString('base64'),
-        photographerNote: 'Shot in Print Zilla Studio booth',
+        photographerNote: 'Shot in Printora Studio booth',
         setPrimary: true,
         publishIfVerified: true,
       },

@@ -84,7 +84,7 @@ export function buildProductDescription(params: {
   const shortDescription = shortParts.join(' ').slice(0, 220);
 
   const paragraphs: string[] = [
-    `${model.title} is custom 3D printed on demand by Print Zilla Studio in durable ${baseMaterial} with ${layerNote} and hand-checked surface finishing before dispatch.`,
+    `${model.title} is custom 3D printed on demand by Printora Studio in durable ${baseMaterial} with ${layerNote} and hand-checked surface finishing before dispatch.`,
     useCasePhrase,
   ];
 

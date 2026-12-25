@@ -241,7 +241,7 @@ describe('Commercial Licensing Verifier & Media Separation', () => {
 });
 
 describe('Generated Original Descriptions & Pricing Engine', () => {
-  it('generates Print Zilla factual copy instead of copying creator HTML when description rights are unverified', () => {
+  it('generates Printora factual copy instead of copying creator HTML when description rights are unverified', () => {
     const model = makeModel({
       title: 'Hex Desk Tray',
       description: 'Buy me a coffee! Creator promo copy from MakerWorld.',
@@ -265,7 +265,7 @@ describe('Generated Original Descriptions & Pricing Engine', () => {
 
     expect(desc.descriptionSource).toBe('GENERATED_ORIGINAL');
     expect(desc.description).not.toContain('Buy me a coffee');
-    expect(desc.description).toContain('Print Zilla Studio');
+    expect(desc.description).toContain('Printora Studio');
     expect(desc.description).toContain('AtelierDesigner');
   });
 

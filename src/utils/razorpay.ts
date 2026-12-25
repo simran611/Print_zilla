@@ -83,7 +83,7 @@ export async function openRazorpayCheckout(params: {
       key: params.keyId,
       amount: params.amountPaise,
       currency: 'INR',
-      name: 'Print Zilla Atelier',
+      name: 'Printora Atelier',
       description: `Order ${params.orderNumber} • 3D Printing`,
       order_id: params.razorpayOrderId,
       prefill: params.prefill ?? {},

@@ -45,7 +45,7 @@ describe('Health & Error Handling Routes', () => {
     expect(res.statusCode).toBe(200);
     const body = res.json();
     expect(body.status).toBe('ok');
-    expect(body.service).toBe('print-zilla-backend');
+    expect(body.service).toBe('printora-backend');
     expect(body.environment).toBe('test');
     await app.close();
   });
