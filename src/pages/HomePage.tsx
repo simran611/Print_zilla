@@ -216,7 +216,7 @@ export const HomePage: React.FC = () => {
                 </div>
               </div>
 
-              <div className="mt-3 lg:flex-1 lg:overflow-y-auto lg:overscroll-contain lg:pr-1">
+              <div className="mt-3 lg:flex-1 lg:overflow-y-auto lg:pr-1">
                 {loading ? (
                   <div className="grid grid-cols-2 lg:grid-cols-1 gap-2.5">
                     {Array.from({ length: 6 }).map((_, i) => (
@@ -252,8 +252,8 @@ export const HomePage: React.FC = () => {
               </div>
             </aside>
 
-            {/* Right Main Catalog Area: Explore Products (independent scroll pane on desktop) */}
-            <div className="flex-1 min-w-0 lg:h-[calc(100vh-7rem)] lg:overflow-y-auto lg:overscroll-contain lg:pr-2">
+            {/* Right Main Catalog Area: Explore Products (scrolls independently, chains to page at top/bottom) */}
+            <div className="flex-1 min-w-0 lg:h-[calc(100vh-7rem)] lg:overflow-y-auto lg:pr-2">
               {loading && (
                 <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-4">
                   {Array.from({ length: 8 }).map((_, i) => (

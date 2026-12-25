@@ -1076,7 +1076,7 @@ export async function registerCatalogRoutes(
 
   app.get('/api/v1/home', async (_request, reply) => {
     reply.header('Cache-Control', 'public, max-age=60, stale-while-revalidate=300');
-    return cachedCompute('home:v4', 300_000, async () => {
+    return cachedCompute('home:v5', 300_000, async () => {
       const categories = await prisma.category.findMany({
         where: { isActive: true, deletedAt: null },
         orderBy: { displayOrder: 'asc' },
@@ -1151,8 +1151,8 @@ export async function registerCatalogRoutes(
         prisma.product.count({ where: baseWhere }),
         prisma.product.findMany({
           where: { AND: [baseWhere, { tags: { has: 'owner-collection' } }] },
-          orderBy: [{ updatedAt: 'desc' }, { createdAt: 'desc' }],
-          take: 60,
+          orderBy: [{ updatedAt: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
+          take: 100,
           include: PRODUCT_SERIALIZE_INCLUDE,
         }),
         prisma.product.findMany({
@@ -1167,7 +1167,7 @@ export async function registerCatalogRoutes(
       const sortedRest = [...exploreGeneral]
         .filter((p) => !ownerSeen.has(p.id))
         .sort((a, b) => scoreCollectorFigureQuality(b) - scoreCollectorFigureQuality(a));
-      const firstPageExploreLimit = Math.min(60, Math.max(24, ownerCollectionExplore.length));
+      const firstPageExploreLimit = Math.min(100, Math.max(24, ownerCollectionExplore.length));
       const exploreTop = [...ownerCollectionExplore, ...sortedRest].slice(0, firstPageExploreLimit);
       const trendingTop = [...ownerCollectionExplore.slice(0, 8), ...trending.filter((p) => !ownerSeen.has(p.id))].slice(0, 8);
 
@@ -1396,8 +1396,8 @@ export async function registerCatalogRoutes(
           }),
           prisma.product.findMany({
             where: { AND: [where, { tags: { has: 'owner-collection' } }] },
-            orderBy: [{ updatedAt: 'desc' }, { createdAt: 'desc' }],
-            take: Math.min(60, poolTake),
+            orderBy: [{ updatedAt: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
+            take: Math.min(100, Math.max(60, poolTake)),
             include: PRODUCT_SERIALIZE_INCLUDE,
           }),
         ]);
