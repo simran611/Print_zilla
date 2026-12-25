@@ -172,7 +172,9 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
     modelsCreated: number;
     modelsUpdated: number;
     modelsPublished: number;
+    creditsOrRequestsUsed: number;
     nextCursor?: string;
+    providerNotes?: string[];
   } | null>(null);
   const [newSiteName, setNewSiteName] = useState('');
   const [newSiteUrl, setNewSiteUrl] = useState('');
@@ -535,24 +537,69 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
     }
   };
 
-  const handleImportCollection = async (cursor?: string) => {
+  const handleImportCollection = async (startCursor?: string, importAllPages = true) => {
     const trimmed = collectionUrl.trim();
     if (!trimmed) return;
     setBusyKey('sync-collection');
     try {
-      const res = await adminService.syncCollection({
-        collection: trimmed,
-        limit: 15,
-        cursor,
-        fetchDetails: false,
-      });
-      setCollectionSyncResult(res.summary);
+      let cursor = startCursor;
+      let page = 0;
+      const maxPages = importAllPages ? 6 : 1;
+      let aggTitle: string | undefined;
+      let aggFetched = 0;
+      let aggCreated = 0;
+      let aggUpdated = 0;
+      let aggPublished = 0;
+      let aggCredits = 0;
+      const aggNotes: string[] = [];
+
+      while (page < maxPages) {
+        page += 1;
+        const res = await adminService.syncCollection({
+          collection: trimmed,
+          limit: 15,
+          cursor,
+          fetchDetails: false,
+        });
+        const s = res.summary;
+        if (!aggTitle && s.collectionTitle) aggTitle = s.collectionTitle;
+        aggFetched += s.modelsFetched;
+        aggCreated += s.modelsCreated;
+        aggUpdated += s.modelsUpdated;
+        aggPublished += s.modelsPublished;
+        aggCredits += s.creditsOrRequestsUsed ?? 1;
+        if (s.providerNotes?.length) aggNotes.push(...s.providerNotes);
+
+        cursor = s.nextCursor;
+        setCollectionSyncResult({
+          collectionTitle: aggTitle,
+          modelsFetched: aggFetched,
+          modelsCreated: aggCreated,
+          modelsUpdated: aggUpdated,
+          modelsPublished: aggPublished,
+          creditsOrRequestsUsed: aggCredits,
+          nextCursor: cursor,
+          providerNotes: [...new Set(aggNotes)].slice(0, 4),
+        });
+
+        if (!cursor || !importAllPages) break;
+      }
+
+      if (typeof window !== 'undefined') {
+        for (const storage of [window.localStorage, window.sessionStorage]) {
+          for (let i = storage.length - 1; i >= 0; i -= 1) {
+            const k = storage.key(i);
+            if (k && (k.startsWith('print_zilla_swr_') || k.startsWith('print_zilla_nav_'))) {
+              storage.removeItem(k);
+            }
+          }
+        }
+      }
+
       pushToast({
-        title: res.summary.collectionTitle
-          ? `Imported "${res.summary.collectionTitle}"`
-          : 'MakerWorld Collection Imported',
-        description: `Fetched ${res.summary.modelsFetched} • Created ${res.summary.modelsCreated} • Updated ${res.summary.modelsUpdated} • Published ${res.summary.modelsPublished}`,
-        variant: 'gold',
+        title: aggTitle ? `Imported "${aggTitle}"` : 'MakerWorld Collection Imported',
+        description: `Fetched ${aggFetched} • Created ${aggCreated} • Updated ${aggUpdated} • Published ${aggPublished}`,
+        variant: aggCreated + aggUpdated > 0 ? 'gold' : 'error',
       });
       await loadAll();
     } catch (err) {
@@ -2473,7 +2520,7 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
                       Import from Your MakerWorld Collection URL
                     </h2>
                     <p className="text-[11px] text-zinc-500 mt-0.5">
-                      Set your Bambu Lab collection to Public, paste its URL (e.g. https://makerworld.com/en/collections/123456), and import up to 15 models per click (1 FetchLayer credit/page).
+                      Set your Bambu Lab collection to Public, paste its URL (e.g. https://makerworld.com/en/collections/123456), and click Import Full Collection (auto-syncs all pages at 1 FetchLayer credit per 15 models, and pins them first on the front page).
                     </p>
                   </div>
                 </div>
@@ -2491,7 +2538,7 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
                   <button
                     type="button"
                     disabled={busyKey === 'sync-collection' || !collectionUrl.trim()}
-                    onClick={() => void handleImportCollection()}
+                    onClick={() => void handleImportCollection(undefined, true)}
                     className="px-4 h-9 rounded-lg gold-shimmer-btn text-xs font-extrabold hover:opacity-90 inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 shrink-0"
                   >
                     <RefreshCw
@@ -2499,25 +2546,39 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
                         busyKey === 'sync-collection' ? 'animate-spin' : ''
                       }`}
                     />
-                    {busyKey === 'sync-collection' ? 'Importing Collection...' : 'Import Collection'}
+                    {busyKey === 'sync-collection' ? 'Importing Full Collection...' : 'Import Full Collection'}
                   </button>
                   {collectionSyncResult?.nextCursor && (
                     <button
                       type="button"
                       disabled={busyKey === 'sync-collection'}
-                      onClick={() => void handleImportCollection(collectionSyncResult.nextCursor)}
+                      onClick={() => void handleImportCollection(collectionSyncResult.nextCursor, true)}
                       className="px-3.5 h-9 rounded-lg bg-[#111111] text-[#EAD28B] text-xs font-bold hover:bg-zinc-800 inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 shrink-0"
                     >
-                      Import Next Page
+                      Import Next Pages
                     </button>
                   )}
                 </div>
                 {collectionSyncResult && (
-                  <p className="text-[11px] font-medium text-emerald-700">
-                    {collectionSyncResult.collectionTitle ? `${collectionSyncResult.collectionTitle}: ` : ''}
-                    Fetched {collectionSyncResult.modelsFetched} • Created {collectionSyncResult.modelsCreated} • Updated {collectionSyncResult.modelsUpdated} • Published {collectionSyncResult.modelsPublished}
-                    {collectionSyncResult.nextCursor ? ' • More models available (click Import Next Page)' : ' • Complete'}
-                  </p>
+                  <div className="space-y-1">
+                    <p
+                      className={`text-[11px] font-medium ${
+                        collectionSyncResult.modelsCreated + collectionSyncResult.modelsUpdated > 0
+                          ? 'text-emerald-700'
+                          : 'text-amber-700'
+                      }`}
+                    >
+                      {collectionSyncResult.collectionTitle ? `${collectionSyncResult.collectionTitle}: ` : ''}
+                      Fetched {collectionSyncResult.modelsFetched} • Created {collectionSyncResult.modelsCreated} • Updated {collectionSyncResult.modelsUpdated} • Published {collectionSyncResult.modelsPublished} • Credits {collectionSyncResult.creditsOrRequestsUsed}
+                      {collectionSyncResult.nextCursor ? ' • More models available' : ' • Complete'}
+                    </p>
+                    {collectionSyncResult.providerNotes &&
+                      collectionSyncResult.providerNotes.length > 0 && (
+                        <p className="text-[11px] text-zinc-500">
+                          Notes: {collectionSyncResult.providerNotes.join(' | ')}
+                        </p>
+                      )}
+                  </div>
                 )}
               </div>
 

@@ -1076,7 +1076,7 @@ export async function registerCatalogRoutes(
 
   app.get('/api/v1/home', async (_request, reply) => {
     reply.header('Cache-Control', 'public, max-age=60, stale-while-revalidate=300');
-    return cachedCompute('home:v3', 300_000, async () => {
+    return cachedCompute('home:v4', 300_000, async () => {
       const categories = await prisma.category.findMany({
         where: { isActive: true, deletedAt: null },
         orderBy: { displayOrder: 'asc' },
@@ -1152,7 +1152,7 @@ export async function registerCatalogRoutes(
         prisma.product.findMany({
           where: { AND: [baseWhere, { tags: { has: 'owner-collection' } }] },
           orderBy: [{ updatedAt: 'desc' }, { createdAt: 'desc' }],
-          take: 24,
+          take: 60,
           include: PRODUCT_SERIALIZE_INCLUDE,
         }),
         prisma.product.findMany({
@@ -1167,7 +1167,8 @@ export async function registerCatalogRoutes(
       const sortedRest = [...exploreGeneral]
         .filter((p) => !ownerSeen.has(p.id))
         .sort((a, b) => scoreCollectorFigureQuality(b) - scoreCollectorFigureQuality(a));
-      const exploreTop = [...ownerCollectionExplore, ...sortedRest].slice(0, 24);
+      const firstPageExploreLimit = Math.min(60, Math.max(24, ownerCollectionExplore.length));
+      const exploreTop = [...ownerCollectionExplore, ...sortedRest].slice(0, firstPageExploreLimit);
       const trendingTop = [...ownerCollectionExplore.slice(0, 8), ...trending.filter((p) => !ownerSeen.has(p.id))].slice(0, 8);
 
       return {
@@ -1192,7 +1193,7 @@ export async function registerCatalogRoutes(
           total: totalExplore,
           page: 1,
           totalPages: Math.max(1, Math.ceil(totalExplore / 24)),
-          hasMore: 24 < totalExplore,
+          hasMore: exploreTop.length < totalExplore,
         },
       };
     });

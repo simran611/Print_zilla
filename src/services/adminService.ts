@@ -405,6 +405,7 @@ export const adminService = {
       modelsPublished: number;
       creditsOrRequestsUsed: number;
       nextCursor?: string;
+      providerNotes?: string[];
     };
   }> {
     return apiPost('/api/v1/admin/sync/collection', payload);
