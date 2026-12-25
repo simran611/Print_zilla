@@ -38,11 +38,11 @@ export const Footer: React.FC = () => {
             </p>
             <div className="space-y-2 text-xs text-zinc-600">
               <a
-                href="mailto:concierge@printora.in"
+                href="mailto:printora.lim@gmail.com"
                 className="flex items-center gap-2 hover:text-[#111111] transition"
               >
                 <Mail className="w-4 h-4 text-[#9E7722]" />
-                concierge@printora.in
+                printora.lim@gmail.com
               </a>
               <a
                 href="tel:+912248901122"

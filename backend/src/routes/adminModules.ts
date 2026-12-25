@@ -43,7 +43,7 @@ import { invalidateAllCatalogCaches } from '../utils/responseCache.js';
 export const DEFAULT_STORE_SETTINGS = {
   id: 'default',
   storeName: 'Printora',
-  supportEmail: 'concierge@printora.in',
+  supportEmail: 'printora.lim@gmail.com',
   supportPhone: '+91 22 4890 1122',
   announcementEnabled: true,
   announcementText:
@@ -60,7 +60,7 @@ export const DEFAULT_STORE_SETTINGS = {
   makerworldOnlyMode: true,
   defaultSyncLimit: 24,
   maintenanceMode: false,
-  orderAlertEmail: 'ops@printora.in',
+  orderAlertEmail: 'printora.lim@gmail.com',
   lowRatingAlertThreshold: 3,
 } as const;
 
@@ -115,19 +115,17 @@ export function serializeStoreSettings(row: {
 export async function getOrCreateStoreSettings(prisma: PrismaClient) {
   const existing = await prisma.storeSetting.findUnique({ where: { id: 'default' } });
   if (existing) {
-    if (
-      existing.storeName === 'Print Zilla' ||
+    const needsLegacySupportMigrate =
       existing.supportEmail === 'concierge@printzilla.in' ||
-      existing.orderAlertEmail === 'ops@printzilla.in'
-    ) {
+      existing.supportEmail === 'concierge@printora.in';
+    const needsLegacyAlertMigrate =
+      existing.orderAlertEmail === 'ops@printzilla.in' ||
+      existing.orderAlertEmail === 'ops@printora.in';
+    if (existing.storeName === 'Print Zilla' || needsLegacySupportMigrate || needsLegacyAlertMigrate) {
       const migratedData = {
         ...(existing.storeName === 'Print Zilla' ? { storeName: 'Printora' } : {}),
-        ...(existing.supportEmail === 'concierge@printzilla.in'
-          ? { supportEmail: 'concierge@printora.in' }
-          : {}),
-        ...(existing.orderAlertEmail === 'ops@printzilla.in'
-          ? { orderAlertEmail: 'ops@printora.in' }
-          : {}),
+        ...(needsLegacySupportMigrate ? { supportEmail: 'printora.lim@gmail.com' } : {}),
+        ...(needsLegacyAlertMigrate ? { orderAlertEmail: 'printora.lim@gmail.com' } : {}),
       };
       try {
         if (typeof prisma.storeSetting.update === 'function') {

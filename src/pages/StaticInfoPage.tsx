@@ -9,7 +9,7 @@ const TOPICS: Record<string, { title: string; subtitle: string; body: string[] }
     title: 'Contact Printora Concierge',
     subtitle: 'Studio support for custom quotes, bulk corporate gifting, and order updates.',
     body: [
-      'Email: concierge@printora.in (Average response under 3 business hours)',
+      'Email: printora.lim@gmail.com (Average response under 3 business hours)',
       'Phone: +91 22 4890 1122 (Mon–Sat, 10:00 AM – 7:00 PM IST)',
       'Flagship Fabrication Studios: Bandra West, Mumbai & Indiranagar, Bengaluru.',
     ],

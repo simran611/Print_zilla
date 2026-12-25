@@ -190,7 +190,7 @@ describe('Admin Operations Modules: System Health, Chats & Analytics, Feedback &
     const baseSetting = {
       id: 'default',
       storeName: 'Printora',
-      supportEmail: 'concierge@printora.in',
+      supportEmail: 'printora.lim@gmail.com',
       supportPhone: '+91 22 4890 1122',
       announcementEnabled: true,
       announcementText: 'Free shipping',
@@ -206,7 +206,7 @@ describe('Admin Operations Modules: System Health, Chats & Analytics, Feedback &
       makerworldOnlyMode: true,
       defaultSyncLimit: 24,
       maintenanceMode: false,
-      orderAlertEmail: 'ops@printora.in',
+      orderAlertEmail: 'printora.lim@gmail.com',
       lowRatingAlertThreshold: 3,
       updatedAt: new Date(),
     };

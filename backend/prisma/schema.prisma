@@ -846,7 +846,7 @@ model PartnerConversion {
 model StoreSetting {
   id                         String   @id @default("default") @db.VarChar(40)
   storeName                  String   @default("Printora") @map("store_name") @db.VarChar(120)
-  supportEmail               String   @default("concierge@printora.in") @map("support_email") @db.VarChar(255)
+  supportEmail               String   @default("printora.lim@gmail.com") @map("support_email") @db.VarChar(255)
   supportPhone               String   @default("+91 22 4890 1122") @map("support_phone") @db.VarChar(40)
   announcementEnabled        Boolean  @default(true) @map("announcement_enabled")
   announcementText           String   @default("Free insured express shipping on orders above ₹999 • Bambu Lab MakerWorld Catalog Live") @map("announcement_text") @db.VarChar(300)
@@ -862,7 +862,7 @@ model StoreSetting {
   makerworldOnlyMode         Boolean  @default(true) @map("makerworld_only_mode")
   defaultSyncLimit           Int      @default(24) @map("default_sync_limit")
   maintenanceMode            Boolean  @default(false) @map("maintenance_mode")
-  orderAlertEmail            String   @default("ops@printora.in") @map("order_alert_email") @db.VarChar(255)
+  orderAlertEmail            String   @default("printora.lim@gmail.com") @map("order_alert_email") @db.VarChar(255)
   lowRatingAlertThreshold    Int      @default(3) @map("low_rating_alert_threshold")
   updatedAt                  DateTime @updatedAt @map("updated_at")
 

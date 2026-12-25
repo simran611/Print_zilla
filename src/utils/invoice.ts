@@ -58,7 +58,7 @@ export function openPrintableInvoice(order: Order): void {
         <div class="sub">Tax Invoice / Supply Receipt</div>
         <div class="brand">PRINTORA ATELIER</div>
         <div style="font-size:12px;color:#555;margin-top:4px">Precision 50-Micron 3D Printing • Founded by Abhay Kushwaha (Light In Motion)</div>
-        <div style="font-size:12px;color:#555">Support: concierge@printora.in • ${typeof window !== 'undefined' ? escapeHtml(window.location.origin) : 'https://print-zilla.vercel.app'}</div>
+        <div style="font-size:12px;color:#555">Support: printora.lim@gmail.com • ${typeof window !== 'undefined' ? escapeHtml(window.location.origin) : 'https://print-zilla.vercel.app'}</div>
       </div>
       <div style="text-align:right;font-size:13px">
         <div><strong>Invoice / Order:</strong> ${escapeHtml(order.id)}</div>

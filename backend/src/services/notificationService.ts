@@ -96,7 +96,7 @@ export async function dispatchUserNotification(params: {
         if (subs.length === 0) return;
 
         webPush.setVapidDetails(
-          vapid.subject || 'mailto:concierge@printora.in',
+          vapid.subject || 'mailto:printora.lim@gmail.com',
           vapid.publicKey!,
           vapid.privateKey!
         );

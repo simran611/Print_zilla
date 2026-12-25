@@ -32,7 +32,7 @@ export const envSchema = z.object({
   GOOGLE_CLIENT_SECRET: z.string().optional().default(''),
   VAPID_PUBLIC_KEY: z.string().optional().default(''),
   VAPID_PRIVATE_KEY: z.string().optional().default(''),
-  VAPID_SUBJECT: z.string().default('mailto:concierge@printora.in'),
+  VAPID_SUBJECT: z.string().default('mailto:printora.lim@gmail.com'),
   DATABASE_URL: z.string().min(1, 'DATABASE_URL is required'),
   REDIS_URL: z.string().default('redis://127.0.0.1:6379'),
   FIREBASE_PROJECT_ID: z.string().optional().default(''),
