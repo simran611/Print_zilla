@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowUpRight, LayoutGrid, RotateCcw, SlidersHorizontal, X } from 'lucide-react';
+import { ArrowUpRight, Flame, RotateCcw, SlidersHorizontal, X } from 'lucide-react';
 import { CATEGORY_FALLBACK_IMAGES } from '../../data/bootstrapCatalog';
 import { productService } from '../../services/productService';
 import type { Category, MaterialType, ProductFilterState } from '../../types';
@@ -104,32 +104,39 @@ export const FilterSidebar: React.FC<FilterSidebarProps> = ({
           <button
             type="button"
             onClick={() => selectCategory('all')}
-            className={`w-full text-left group relative border rounded-xl p-2.5 flex items-center gap-3 transition-all duration-200 cursor-pointer ${
+            className={`w-full text-left group relative rounded-xl p-2.5 flex items-center gap-3 transition-all duration-200 cursor-pointer ${
               isAllCategories
-                ? 'border-[#C69A3B] bg-[#FAF3DE]/50 shadow-[0_6px_18px_-10px_rgba(198,154,59,0.35)]'
-                : 'border-[#E6E2D8] bg-white hover:border-[#C69A3B] hover:bg-[#FAF9F6]'
+                ? 'border-2 border-[#C69A3B] bg-gradient-to-r from-[#FAF3DE] via-[#F7E8BC] to-[#FAF3DE] shadow-[0_8px_22px_-8px_rgba(198,154,59,0.55)]'
+                : 'border border-[#DFC067] bg-[#FAF6EA] hover:border-[#C69A3B] hover:bg-[#FAF3DE] shadow-[0_4px_14px_-8px_rgba(198,154,59,0.35)]'
             }`}
           >
             <div
-              className={`w-11 h-11 rounded-lg border flex items-center justify-center shrink-0 ${
+              className={`w-11 h-11 rounded-lg border flex items-center justify-center shrink-0 transition-transform duration-200 group-hover:scale-105 ${
                 isAllCategories
-                  ? 'bg-[#111111] border-[#C69A3B] text-[#EAD28B]'
-                  : 'bg-[#FAF9F6] border-[#F0ECE1] text-[#9E7722]'
+                  ? 'bg-[#111111] border-[#C69A3B] text-[#EAD28B] shadow-xs'
+                  : 'bg-[#111111]/90 border-[#DFC067] text-[#EAD28B]'
               }`}
             >
-              <LayoutGrid className="w-5 h-5" />
+              <Flame className="w-5 h-5" />
             </div>
             <div className="flex-1 min-w-0">
-              <p className="text-xs sm:text-[13px] font-bold text-[#111111] line-clamp-1">
-                All Categories
+              <div className="flex items-center gap-1.5">
+                <p className="text-xs sm:text-[13px] font-extrabold text-[#111111] line-clamp-1">
+                  Trending
+                </p>
+                <span className="px-1.5 py-0.5 rounded-full bg-[#111111] text-[#EAD28B] text-[9px] font-bold uppercase tracking-wider shrink-0">
+                  Hot
+                </span>
+              </div>
+              <p className="text-[11px] font-medium text-[#7B5B14] mt-0.5">
+                Top curated 3D designs
               </p>
-              <p className="text-[11px] text-zinc-500 mt-0.5">Browse full catalog</p>
             </div>
             <ArrowUpRight
-              className={`w-3.5 h-3.5 shrink-0 transition-colors ${
+              className={`w-4 h-4 shrink-0 transition-colors ${
                 isAllCategories
-                  ? 'text-[#9E7722]'
-                  : 'text-zinc-400 group-hover:text-[#9E7722]'
+                  ? 'text-[#8E6919]'
+                  : 'text-[#9E7722] group-hover:text-[#111111]'
               }`}
             />
           </button>
