@@ -243,7 +243,14 @@ export class FetchLayerMakerWorldProvider implements IMakerWorldProvider {
       const unwrapped = asRecord(rec.model ?? rec.design ?? rec);
       const merged =
         unwrapped !== rec && Object.keys(unwrapped).length > 0 ? { ...rec, ...unwrapped } : rec;
-      return this.mapSearchItem(merged, raw);
+      const mapped = this.mapSearchItem(merged, raw);
+      const rawType = readString(merged, 'modelType', 'type')?.toLowerCase();
+      return {
+        ...mapped,
+        // FetchLayer /collection-detail omits/defaults isPrintable=false on collection summaries;
+        // preserve 3D MakerWorld collection models unless explicitly flagged as laser.
+        isPrintable: rawType === 'laser' ? false : true,
+      };
     });
     const notes = asArray(raw.notes).filter((n): n is string => typeof n === 'string');
     const nextCursor =
