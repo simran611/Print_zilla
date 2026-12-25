@@ -22,9 +22,6 @@ function isDefaultCatalogFilters(filters: ProductFilterState): boolean {
     !filters.section &&
     (filters.sort ?? 'popular') === 'popular' &&
     (filters.page ?? 1) === 1 &&
-    filters.minPrice === undefined &&
-    filters.maxPrice === undefined &&
-    filters.minRating === undefined &&
     (!filters.materials || filters.materials.length === 0) &&
     (!filters.colors || filters.colors.length === 0) &&
     (!filters.sizes || filters.sizes.length === 0) &&
@@ -211,9 +208,6 @@ export const ShopPage: React.FC = () => {
 
   const handleFilterChange = (next: ProductFilterState) => {
     setLocalFilters({
-      minPrice: next.minPrice,
-      maxPrice: next.maxPrice,
-      minRating: next.minRating,
       materials: next.materials,
       colors: next.colors,
       sizes: next.sizes,
@@ -347,8 +341,6 @@ export const ShopPage: React.FC = () => {
       {(filters.search ||
         (filters.category && filters.category !== 'all') ||
         filters.section ||
-        filters.minPrice !== undefined ||
-        filters.minRating ||
         (filters.materials && filters.materials.length > 0) ||
         (filters.colors && filters.colors.length > 0) ||
         (filters.sizes && filters.sizes.length > 0) ||
@@ -428,7 +420,7 @@ export const ShopPage: React.FC = () => {
               description="Try adjusting your filters or browse another category across our auto-synced MakerWorld catalog."
               suggestions={[
                 'Check spelling or try shorter keywords',
-                'Clear category or price filters to view all published items',
+                'Clear category or attribute filters to view all published items',
                 'Explore custom 3D printing if you have your own STL model',
               ]}
               actionLabel="RESET FILTERS"

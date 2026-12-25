@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { RotateCcw, SlidersHorizontal, Star, X } from 'lucide-react';
+import { ArrowUpRight, LayoutGrid, RotateCcw, SlidersHorizontal, X } from 'lucide-react';
+import { CATEGORY_FALLBACK_IMAGES } from '../../data/bootstrapCatalog';
 import { productService } from '../../services/productService';
 import type { Category, MaterialType, ProductFilterState } from '../../types';
 
@@ -29,13 +30,6 @@ const COLORS = [
 
 const SIZES = ['Small', 'Medium', 'Large', 'Standard'];
 
-const PRICE_RANGES = [
-  { label: 'Under ₹500', min: 0, max: 500 },
-  { label: '₹500 – ₹1,000', min: 500, max: 1000 },
-  { label: '₹1,000 – ₹2,000', min: 1000, max: 2000 },
-  { label: 'Above ₹2,000', min: 2000, max: undefined },
-];
-
 export const FilterSidebar: React.FC<FilterSidebarProps> = ({
   filters,
   onChange,
@@ -43,7 +37,9 @@ export const FilterSidebar: React.FC<FilterSidebarProps> = ({
   isMobileDrawer = false,
   onCloseMobile,
 }) => {
-  const [categories, setCategories] = useState<Category[]>([]);
+  const [categories, setCategories] = useState<Category[]>(() =>
+    productService.getInitialCategories()
+  );
 
   useEffect(() => {
     const controller = new AbortController();
@@ -59,8 +55,17 @@ export const FilterSidebar: React.FC<FilterSidebarProps> = ({
     return current.includes(value) ? current.filter((v) => v !== value) : [...current, value];
   };
 
+  const selectCategory = (slug: string) => {
+    onChange({ ...filters, category: slug, page: 1 });
+    if (isMobileDrawer && onCloseMobile) {
+      onCloseMobile();
+    }
+  };
+
+  const isAllCategories = !filters.category || filters.category === 'all';
+
   return (
-    <aside className="bg-white border border-[#E6E2D8] rounded-xl p-4 sm:p-5 space-y-6">
+    <aside className="bg-white border border-[#E6E2D8] rounded-2xl p-4 sm:p-5 space-y-6 shadow-2xs">
       <div className="flex items-center justify-between pb-3 border-b border-zinc-100">
         <div className="flex items-center gap-2">
           <SlidersHorizontal className="w-4 h-4 text-[#9E7722]" />
@@ -90,94 +95,97 @@ export const FilterSidebar: React.FC<FilterSidebarProps> = ({
         </div>
       </div>
 
-      {/* Category Filter */}
+      {/* Visual Category Filter Cards */}
       <div>
-        <h4 className="text-xs font-bold uppercase tracking-wider text-zinc-500 mb-2.5">
+        <h4 className="text-xs font-bold uppercase tracking-wider text-zinc-500 mb-3">
           Category
         </h4>
-        <div className="space-y-1.5 max-h-52 overflow-y-auto pr-1">
-          <label className="flex items-center gap-2.5 text-sm cursor-pointer py-0.5">
-            <input
-              type="radio"
-              name={isMobileDrawer ? 'cat-mobile' : 'cat-desktop'}
-              checked={!filters.category || filters.category === 'all'}
-              onChange={() => onChange({ ...filters, category: 'all', page: 1 })}
-              className="accent-[#C69A3B]"
+        <div className="space-y-2">
+          <button
+            type="button"
+            onClick={() => selectCategory('all')}
+            className={`w-full text-left group relative border rounded-xl p-2.5 flex items-center gap-3 transition-all duration-200 cursor-pointer ${
+              isAllCategories
+                ? 'border-[#C69A3B] bg-[#FAF3DE]/50 shadow-[0_6px_18px_-10px_rgba(198,154,59,0.35)]'
+                : 'border-[#E6E2D8] bg-white hover:border-[#C69A3B] hover:bg-[#FAF9F6]'
+            }`}
+          >
+            <div
+              className={`w-11 h-11 rounded-lg border flex items-center justify-center shrink-0 ${
+                isAllCategories
+                  ? 'bg-[#111111] border-[#C69A3B] text-[#EAD28B]'
+                  : 'bg-[#FAF9F6] border-[#F0ECE1] text-[#9E7722]'
+              }`}
+            >
+              <LayoutGrid className="w-5 h-5" />
+            </div>
+            <div className="flex-1 min-w-0">
+              <p className="text-xs sm:text-[13px] font-bold text-[#111111] line-clamp-1">
+                All Categories
+              </p>
+              <p className="text-[11px] text-zinc-500 mt-0.5">Browse full catalog</p>
+            </div>
+            <ArrowUpRight
+              className={`w-3.5 h-3.5 shrink-0 transition-colors ${
+                isAllCategories
+                  ? 'text-[#9E7722]'
+                  : 'text-zinc-400 group-hover:text-[#9E7722]'
+              }`}
             />
-            <span className="text-[#111111] font-medium">All Categories</span>
-          </label>
-          {categories.map((cat) => (
-            <label key={cat.id} className="flex items-center justify-between text-sm cursor-pointer py-0.5">
-              <span className="flex items-center gap-2.5">
-                <input
-                  type="radio"
-                  name={isMobileDrawer ? 'cat-mobile' : 'cat-desktop'}
-                  checked={filters.category === cat.slug}
-                  onChange={() => onChange({ ...filters, category: cat.slug, page: 1 })}
-                  className="accent-[#C69A3B]"
-                />
-                <span className="text-zinc-700 hover:text-[#111111]">{cat.name}</span>
-              </span>
-              <span className="text-[11px] text-zinc-400">{cat.itemCount}</span>
-            </label>
-          ))}
-        </div>
-      </div>
+          </button>
 
-      {/* Price Filter */}
-      <div className="pt-4 border-t border-zinc-100">
-        <h4 className="text-xs font-bold uppercase tracking-wider text-zinc-500 mb-2.5">
-          Price
-        </h4>
-        <div className="space-y-1.5">
-          {PRICE_RANGES.map((range) => {
-            const active =
-              filters.minPrice === range.min && filters.maxPrice === range.max;
-            return (
-              <label key={range.label} className="flex items-center gap-2.5 text-sm cursor-pointer py-0.5">
-                <input
-                  type="checkbox"
-                  checked={active}
-                  onChange={() =>
-                    onChange({
-                      ...filters,
-                      minPrice: active ? undefined : range.min,
-                      maxPrice: active ? undefined : range.max,
-                      page: 1,
-                    })
-                  }
-                  className="accent-[#C69A3B] rounded"
-                />
-                <span className="text-zinc-700">{range.label}</span>
-              </label>
-            );
-          })}
-        </div>
-      </div>
+          {categories.map((cat) => {
+            const active = filters.category === cat.slug;
+            const fallbackSrc =
+              CATEGORY_FALLBACK_IMAGES[cat.slug] ?? '/images/hero-showcase.jpg';
+            const imgSrc = cat.image?.trim() || fallbackSrc;
 
-      {/* Rating Filter */}
-      <div className="pt-4 border-t border-zinc-100">
-        <h4 className="text-xs font-bold uppercase tracking-wider text-zinc-500 mb-2.5">
-          Customer Rating
-        </h4>
-        <div className="space-y-1.5">
-          {[4.5, 4, 3.5].map((r) => {
-            const active = filters.minRating === r;
             return (
               <button
-                key={r}
+                key={cat.id}
                 type="button"
-                onClick={() =>
-                  onChange({ ...filters, minRating: active ? undefined : r, page: 1 })
-                }
-                className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs font-medium border transition cursor-pointer ${
+                onClick={() => selectCategory(cat.slug)}
+                className={`w-full text-left group relative border rounded-xl p-2.5 flex items-center gap-3 transition-all duration-200 cursor-pointer ${
                   active
-                    ? 'border-[#C69A3B] bg-[#FAF3DE]/60 text-[#111111]'
-                    : 'border-zinc-200 text-zinc-700 hover:border-zinc-300'
+                    ? 'border-[#C69A3B] bg-[#FAF3DE]/50 shadow-[0_6px_18px_-10px_rgba(198,154,59,0.35)]'
+                    : 'border-[#E6E2D8] bg-white hover:border-[#C69A3B] hover:bg-[#FAF9F6] hover:shadow-[0_6px_18px_-10px_rgba(198,154,59,0.35)]'
                 }`}
               >
-                <Star className="w-3.5 h-3.5 fill-[#C69A3B] text-[#C69A3B]" />
-                <span>{r}★ &amp; above</span>
+                <div className="w-11 h-11 rounded-lg bg-[#FAF9F6] border border-[#F0ECE1] overflow-hidden flex items-center justify-center relative shrink-0">
+                  <img
+                    src={imgSrc}
+                    alt={cat.name}
+                    loading="lazy"
+                    decoding="async"
+                    onError={(e) => {
+                      if (e.currentTarget.src !== fallbackSrc) {
+                        e.currentTarget.src = fallbackSrc;
+                      }
+                    }}
+                    className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.05]"
+                  />
+                </div>
+                <div className="flex-1 min-w-0">
+                  <p
+                    className={`text-xs sm:text-[13px] font-bold transition-colors line-clamp-1 ${
+                      active
+                        ? 'text-[#9E7722]'
+                        : 'text-[#111111] group-hover:text-[#9E7722]'
+                    }`}
+                  >
+                    {cat.name}
+                  </p>
+                  <p className="text-[11px] text-zinc-500 mt-0.5">
+                    {cat.itemCount > 0
+                      ? `${cat.itemCount} ${cat.itemCount === 1 ? 'design' : 'designs'}`
+                      : 'Browse category'}
+                  </p>
+                </div>
+                <ArrowUpRight
+                  className={`w-3.5 h-3.5 shrink-0 transition-colors ${
+                    active ? 'text-[#9E7722]' : 'text-zinc-400 group-hover:text-[#9E7722]'
+                  }`}
+                />
               </button>
             );
           })}
