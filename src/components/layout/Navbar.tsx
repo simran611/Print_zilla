@@ -299,44 +299,16 @@ export const Navbar: React.FC = () => {
                 )}
               </div>
 
-              <NavLink
-                to="/shop?section=new-arrivals"
-                className={() =>
-                  navLinkClass({ isActive: location.search.includes('new-arrivals') })
-                }
-              >
-                New Arrivals
-              </NavLink>
-              <NavLink
-                to="/shop?section=bestsellers"
-                className={() =>
-                  navLinkClass({ isActive: location.search.includes('bestsellers') })
-                }
-              >
-                Best Sellers
-              </NavLink>
               <NavLink to="/custom-printing" className={navLinkClass}>
                 <span className="inline-flex items-center gap-1">
                   <Sparkles className="w-3.5 h-3.5 text-[#C69A3B]" />
                   Customized Printing
                 </span>
               </NavLink>
-              <NavLink
-                to="/shop?section=offers"
-                className={() =>
-                  navLinkClass({ isActive: location.search.includes('offers') })
-                }
-              >
-                Offers
-              </NavLink>
             </div>
 
             <div className="flex items-center gap-4 text-xs text-zinc-500">
               <span>Made to Order &amp; Ready-to-Ship</span>
-              <span className="w-1 h-1 rounded-full bg-[#C69A3B]" />
-              <Link to="/shop?section=under-500" className="font-semibold text-[#9E7722] hover:underline">
-                Gifts Under ₹500
-              </Link>
             </div>
           </nav>
         </div>
@@ -365,11 +337,7 @@ export const Navbar: React.FC = () => {
             <div className="p-4 space-y-1 border-b border-zinc-100">
               {[
                 { label: 'Shop All Products', to: '/shop' },
-                { label: 'New Arrivals', to: '/shop?section=new-arrivals' },
-                { label: 'Best Sellers', to: '/shop?section=bestsellers' },
                 { label: 'Customized Printing', to: '/custom-printing' },
-                { label: 'Offers & Deals', to: '/shop?section=offers' },
-                { label: 'Gifts Under ₹500', to: '/shop?section=under-500' },
                 { label: 'Track Order', to: '/track-order' },
                 { label: 'My Account', to: '/account' },
               ].map((link) => (
