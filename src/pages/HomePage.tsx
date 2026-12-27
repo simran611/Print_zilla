@@ -137,21 +137,20 @@ export const HomePage: React.FC = () => {
               <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-white border border-[#DFC067] shadow-2xs">
                 <span className="w-2 h-2 rounded-full gold-metallic-bg" />
                 <span className="text-[11px] font-bold uppercase tracking-[0.18em] text-[#8E6919]">
-                  Curated 3D-Printed Atelier &amp; Marketplace
+                  The Printora Atelier
                 </span>
               </div>
 
-              <h1 className="text-4xl sm:text-5xl lg:text-[54px] font-extrabold text-[#111111] tracking-tight leading-[1.08]">
-                Bring Imagination{' '}
+              <h1 className="text-4xl sm:text-5xl lg:text-[56px] font-extrabold text-[#111111] tracking-tight leading-[1.08]">
+                The Art of{' '}
                 <span className="font-editorial italic font-semibold gold-metallic-text">
-                  to Life
+                  Form
                 </span>
               </h1>
 
               <p className="text-base sm:text-lg text-zinc-600 leading-relaxed max-w-xl">
-                Premium 3D printed designs, personalized creations and unique products made for
-                you. Crafted at 50-micron precision in luxury matte, resin, and metallic silk
-                finishes.
+                Discover a curated collection of sculptural objects and bespoke 3D creations,
+                thoughtfully designed with precision and refined finishes.
               </p>
 
               <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3.5 pt-1">
@@ -159,7 +158,7 @@ export const HomePage: React.FC = () => {
                   to="/shop"
                   className="h-12 px-7 rounded-xl gold-shimmer-btn font-extrabold text-sm tracking-wide inline-flex items-center justify-center gap-2"
                 >
-                  SHOP NOW
+                  EXPLORE COLLECTION
                   <ArrowRight className="w-4 h-4" />
                 </Link>
                 <Link
@@ -167,7 +166,7 @@ export const HomePage: React.FC = () => {
                   className="h-12 px-7 rounded-xl gold-outline-btn font-bold text-sm tracking-wide inline-flex items-center justify-center gap-2"
                 >
                   <Sparkles className="w-4 h-4 text-[#C69A3B]" />
-                  CUSTOMIZE YOUR PRINT
+                  BESPOKE PRINTING
                 </Link>
               </div>
 
