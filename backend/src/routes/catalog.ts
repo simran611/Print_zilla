@@ -1999,7 +1999,7 @@ export async function registerCatalogRoutes(
   });
 
   app.get('/sitemap.xml', async (_request, reply) => {
-    const baseUrl = 'https://print-zilla.vercel.app';
+    const baseUrl = 'https://printoraofficial.vercel.app';
     const products = await prisma.product.findMany({
       where: publishedWhereClause(),
       orderBy: { updatedAt: 'desc' },

@@ -64,6 +64,7 @@ export async function buildApp(options: BuildAppOptions): Promise<{
     configuredOrigins.push(`https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`);
   }
   if (process.env.VERCEL) {
+    configuredOrigins.push('https://printoraofficial.vercel.app');
     configuredOrigins.push('https://print-zilla.vercel.app');
   }
   const uniqueOrigins = Array.from(new Set(configuredOrigins));
@@ -112,7 +113,7 @@ export async function buildApp(options: BuildAppOptions): Promise<{
       emailFrom: env.EMAIL_FROM,
       adminAlertWebhookUrl: env.ADMIN_ALERT_WEBHOOK_URL,
     },
-    storefrontBaseUrl: configuredOrigins[0] || 'https://print-zilla.vercel.app',
+    storefrontBaseUrl: configuredOrigins[0] || 'https://printoraofficial.vercel.app',
   };
   const razorpayConfig = {
     keyId: env.RAZORPAY_KEY_ID,

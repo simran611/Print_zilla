@@ -718,7 +718,7 @@ export async function collectInfrastructureTelemetry(params: {
     });
   }
 
-  if (!runningOnVercel && dirStats.hostDiskFreeGb !== null && dirStats.hostDiskFreeGb < 3) {
+  if (!isTest && !runningOnVercel && dirStats.hostDiskFreeGb !== null && dirStats.hostDiskFreeGb < 3) {
     warnings.push({
       id: 'local-disk-low',
       platform: 'storage',

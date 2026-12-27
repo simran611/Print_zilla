@@ -219,7 +219,7 @@ export async function registerAuthRoutes(
           code: body.code,
           client_id: cid,
           client_secret: secret,
-          redirect_uri: body.redirectUri ?? 'https://print-zilla.vercel.app/account',
+          redirect_uri: body.redirectUri ?? 'https://printoraofficial.vercel.app/account',
           grant_type: 'authorization_code',
         }).toString(),
       });

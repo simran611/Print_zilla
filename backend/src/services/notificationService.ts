@@ -45,7 +45,7 @@ export function buildNotificationGatewayFromEnv(env: AppEnv): NotificationGatewa
       emailFrom: env.EMAIL_FROM,
       adminAlertWebhookUrl: env.ADMIN_ALERT_WEBHOOK_URL,
     },
-    storefrontBaseUrl: firstOrigin || 'https://print-zilla.vercel.app',
+    storefrontBaseUrl: firstOrigin || 'https://printoraofficial.vercel.app',
   };
 }
 

@@ -87,7 +87,7 @@ export const PartnersPanel: React.FC<Props> = ({ onToast }) => {
   };
 
   const handleCopyUrl = async (id: string, path: string, partnerCode: string) => {
-    const base = typeof window !== 'undefined' ? window.location.origin : 'https://print-zilla.vercel.app';
+    const base = typeof window !== 'undefined' ? window.location.origin : 'https://printoraofficial.vercel.app';
     const joiner = path.includes('?') ? '&' : '?';
     const fullUrl = `${base}${path}${joiner}ref=${encodeURIComponent(partnerCode)}`;
     try {

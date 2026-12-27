@@ -2,4 +2,4 @@ User-agent: *
 Disallow: /api/
 Disallow: /manage
 Allow: /
-Sitemap: https://print-zilla.vercel.app/sitemap.xml
+Sitemap: https://printoraofficial.vercel.app/sitemap.xml

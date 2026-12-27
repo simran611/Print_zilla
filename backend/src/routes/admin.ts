@@ -930,7 +930,7 @@ export async function registerAdminRoutes(
                         title: `${updated.name} is Back in Stock`,
                         body: `You asked to be notified when "${updated.name}" returned. Order now before studio print slots fill up.`,
                         ctaLabel: 'View Product',
-                        ctaUrl: `${gateway.storefrontBaseUrl ?? 'https://print-zilla.vercel.app'}/product/${updated.slug}`,
+                        ctaUrl: `${gateway.storefrontBaseUrl ?? 'https://printoraofficial.vercel.app'}/product/${updated.slug}`,
                         config: gateway.email,
                       })
                     : Promise.resolve(),
