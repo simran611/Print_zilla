@@ -3,15 +3,12 @@ import {
   ArrowLeft,
   Check,
   CheckCircle2,
-  CreditCard,
   Gift,
-  Landmark,
   Lock,
   MapPin,
   Plus,
   ShieldCheck,
   ShoppingBag,
-  Smartphone,
   Tag,
   Truck,
   UserCheck,
@@ -54,10 +51,10 @@ const INDIAN_STATES = [
 ];
 
 const PAYMENT_LABELS: Record<PaymentMethodType, string> = {
-  UPI: 'UPI (GPay, PhonePe, Paytm)',
-  CARD: 'Credit / Debit Card',
+  UPI: 'Razorpay Secure (UPI, Card, Wallets, NetBanking)',
+  CARD: 'Razorpay Secure (UPI, Card, Wallets, NetBanking)',
   COD: 'Cash on Delivery (COD)',
-  NETBANKING: 'Net Banking & Wallets',
+  NETBANKING: 'Razorpay Secure (UPI, Card, Wallets, NetBanking)',
 };
 
 export const CheckoutPage: React.FC = () => {
@@ -98,7 +95,6 @@ export const CheckoutPage: React.FC = () => {
   const [savingAddress, setSavingAddress] = useState(false);
 
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethodType>('UPI');
-  const [upiId, setUpiId] = useState('');
   const [placingOrder, setPlacingOrder] = useState(false);
   const [paymentError, setPaymentError] = useState<string | null>(null);
   const [couponInput, setCouponInput] = useState('');
@@ -583,9 +579,12 @@ export const CheckoutPage: React.FC = () => {
           {activeStep === 3 && (
             <div className="bg-white border border-[#E6E2D8] rounded-2xl p-5 sm:p-6 space-y-5">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <h2 className="text-lg font-bold text-[#111111]">
-                  3. Select a Payment Method
-                </h2>
+                <div>
+                  <h2 className="text-lg font-bold text-[#111111]">3. Payment</h2>
+                  <p className="text-xs text-zinc-500 mt-0.5">
+                    All transactions are secure and encrypted.
+                  </p>
+                </div>
                 <div className="flex items-center gap-2">
                   <span
                     className={`px-2.5 py-1 rounded-full text-[10px] font-bold border ${
@@ -596,7 +595,7 @@ export const CheckoutPage: React.FC = () => {
                   >
                     {razorpayEnabled
                       ? `Razorpay ${razorpayMode === 'live' ? 'Live' : 'Test'} Gateway`
-                      : 'Razorpay Gateway (Sandbox Mode)'}
+                      : 'Razorpay Gateway'}
                   </span>
                   <button
                     type="button"
@@ -609,73 +608,77 @@ export const CheckoutPage: React.FC = () => {
                 </div>
               </div>
 
-              <div className="space-y-3">
-                {[
-                  {
-                    id: 'UPI' as PaymentMethodType,
-                    title: 'UPI (GPay, PhonePe, Paytm)',
-                    desc: 'Instant verification via UPI ID',
-                    icon: Smartphone,
-                  },
-                  {
-                    id: 'CARD' as PaymentMethodType,
-                    title: 'Credit / Debit Card',
-                    desc: 'Visa, Mastercard, RuPay, Amex',
-                    icon: CreditCard,
-                  },
-                  {
-                    id: 'COD' as PaymentMethodType,
-                    title: 'Cash on Delivery (COD)',
-                    desc: 'Pay via cash or UPI QR at your doorstep',
-                    icon: Truck,
-                  },
-                  {
-                    id: 'NETBANKING' as PaymentMethodType,
-                    title: 'Net Banking & Wallets',
-                    desc: 'HDFC, ICICI, SBI, Axis & major wallets',
-                    icon: Landmark,
-                  },
-                ].map(({ id, title, desc, icon: Icon }) => {
-                  const active = paymentMethod === id;
-                  return (
-                    <div
-                      key={id}
-                      onClick={() => setPaymentMethod(id)}
-                      className={`p-4 rounded-xl border cursor-pointer transition ${
-                        active
-                          ? 'border-[#C69A3B] bg-[#FAF3DE]/35 ring-1 ring-[#C69A3B]'
-                          : 'border-[#E6E2D8] hover:border-zinc-400'
-                      }`}
-                    >
-                      <div className="flex items-center gap-3">
-                        <input
-                          type="radio"
-                          name="payment-method"
-                          checked={active}
-                          onChange={() => setPaymentMethod(id)}
-                          className="accent-[#C69A3B]"
-                        />
-                        <Icon className="w-5 h-5 text-[#9E7722]" />
-                        <div>
-                          <p className="text-sm font-bold text-[#111111]">{title}</p>
-                          <p className="text-xs text-zinc-500">{desc}</p>
-                        </div>
-                      </div>
-
-                      {active && id === 'UPI' && (
-                        <div className="mt-3 pl-7">
-                          <input
-                            type="text"
-                            value={upiId}
-                            onChange={(e) => setUpiId(e.target.value)}
-                            placeholder="Enter your UPI ID (e.g. name@upi)"
-                            className="w-full sm:w-72 h-9 px-3 rounded-lg bg-white border border-[#E6E2D8] text-xs font-medium"
-                          />
-                        </div>
-                      )}
+              <div className="rounded-xl border border-[#E6E2D8] overflow-hidden divide-y divide-[#E6E2D8]">
+                {/* Option 1: Razorpay Secure */}
+                <div
+                  onClick={() => setPaymentMethod('UPI')}
+                  className={`cursor-pointer transition ${
+                    paymentMethod !== 'COD' ? 'bg-[#FAF3DE]/35' : 'bg-white hover:bg-[#FAF9F6]'
+                  }`}
+                >
+                  <div className="p-4 flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <input
+                        type="radio"
+                        name="payment-method"
+                        checked={paymentMethod !== 'COD'}
+                        onChange={() => setPaymentMethod('UPI')}
+                        className="accent-[#C69A3B] shrink-0"
+                      />
+                      <span className="text-sm font-bold text-[#111111] truncate">
+                        Razorpay Secure (UPI, Card, Int&apos;l Card, Wallets)
+                      </span>
                     </div>
-                  );
-                })}
+                    <div className="hidden sm:flex items-center gap-1.5 shrink-0">
+                      <span className="px-1.5 py-0.5 rounded border border-[#E6E2D8] bg-white text-[10px] font-extrabold text-emerald-700">
+                        UPI
+                      </span>
+                      <span className="px-1.5 py-0.5 rounded border border-[#E6E2D8] bg-white text-[10px] font-extrabold text-blue-700">
+                        VISA
+                      </span>
+                      <span className="px-1.5 py-0.5 rounded border border-[#E6E2D8] bg-white text-[10px] font-extrabold text-red-600">
+                        MC
+                      </span>
+                      <span className="px-1.5 py-0.5 rounded border border-[#E6E2D8] bg-white text-[10px] font-bold text-zinc-500">
+                        +18
+                      </span>
+                    </div>
+                  </div>
+                  {paymentMethod !== 'COD' && (
+                    <div className="px-4 pb-4 pt-1 pl-10 text-xs text-zinc-600 border-t border-[#EFECE4]/70 bg-[#FAF9F6]">
+                      Razorpay Secure (UPI, Cards, Wallets &amp; NetBanking) will open when you click Pay Now to complete your purchase safely.
+                    </div>
+                  )}
+                </div>
+
+                {/* Option 2: Cash on Delivery (COD) */}
+                <div
+                  onClick={() => setPaymentMethod('COD')}
+                  className={`cursor-pointer transition ${
+                    paymentMethod === 'COD' ? 'bg-[#FAF3DE]/35' : 'bg-white hover:bg-[#FAF9F6]'
+                  }`}
+                >
+                  <div className="p-4 flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-3">
+                      <input
+                        type="radio"
+                        name="payment-method"
+                        checked={paymentMethod === 'COD'}
+                        onChange={() => setPaymentMethod('COD')}
+                        className="accent-[#C69A3B]"
+                      />
+                      <span className="text-sm font-bold text-[#111111]">
+                        Cash on Delivery (COD)
+                      </span>
+                    </div>
+                    <Truck className="w-4 h-4 text-[#9E7722] shrink-0" />
+                  </div>
+                  {paymentMethod === 'COD' && (
+                    <div className="px-4 pb-4 pt-1 pl-10 text-xs text-zinc-600 border-t border-[#EFECE4]/70 bg-[#FAF9F6]">
+                      Pay via cash or UPI QR at your doorstep when your 3D-printed order is delivered.
+                    </div>
+                  )}
+                </div>
               </div>
 
               <button
@@ -683,7 +686,9 @@ export const CheckoutPage: React.FC = () => {
                 onClick={() => setStep(4)}
                 className="w-full sm:w-auto h-12 px-8 rounded-xl gold-shimmer-btn font-extrabold text-sm tracking-wide cursor-pointer"
               >
-                USE THIS PAYMENT METHOD &amp; REVIEW ORDER
+                {paymentMethod === 'COD'
+                  ? 'CONTINUE TO CONFIRM COD ORDER'
+                  : 'USE RAZORPAY & REVIEW ORDER'}
               </button>
             </div>
           )}
@@ -749,9 +754,6 @@ export const CheckoutPage: React.FC = () => {
                     </button>
                   </div>
                   <p className="font-bold text-[#111111]">{PAYMENT_LABELS[paymentMethod]}</p>
-                  {paymentMethod === 'UPI' && upiId.trim() && (
-                    <p className="text-zinc-600">UPI ID: {upiId.trim()}</p>
-                  )}
                   <p className="text-zinc-500 inline-flex items-center gap-1 pt-1">
                     <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
                     Order places only after clicking Confirm Order
