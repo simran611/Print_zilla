@@ -11,7 +11,6 @@ import { Navbar } from './Navbar';
 export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { pathname, search } = useLocation();
   const navigationType = useNavigationType();
-  const isAdminRoute = pathname.startsWith('/adminlim067');
 
   useEffect(() => {
     if (navigationType !== 'POP') {
@@ -39,16 +38,6 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
       // ignore storage errors
     }
   }, [search]);
-
-  if (isAdminRoute) {
-    return (
-      <div className="min-h-screen bg-[#FAF9F6] text-[#111111]">
-        {children}
-        <ToastContainer />
-        <AuthModal />
-      </div>
-    );
-  }
 
   return (
     <div className="min-h-screen flex flex-col bg-white text-[#111111]">

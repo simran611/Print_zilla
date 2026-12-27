@@ -96,6 +96,70 @@ export async function createRazorpayOrder(
   };
 }
 
+export interface RazorpayPaymentRecord {
+  id: string;
+  amount: number;
+  currency: string;
+  status: string;
+  order_id?: string | null;
+  captured?: boolean;
+}
+
+/**
+ * Fetch authoritative payment details from Razorpay (`GET /v1/payments/:paymentId`).
+ */
+export async function fetchRazorpayPayment(
+  config: RazorpayConfig,
+  paymentId: string
+): Promise<RazorpayPaymentRecord> {
+  const keyId = config.keyId?.trim();
+  const keySecret = config.keySecret?.trim();
+  if (!keyId || !keySecret) {
+    throw new AppError(
+      'Razorpay API credentials are not configured on this server.',
+      503,
+      'RAZORPAY_NOT_CONFIGURED'
+    );
+  }
+
+  const authHeader = Buffer.from(`${keyId}:${keySecret}`).toString('base64');
+  const res = await fetch(
+    `https://api.razorpay.com/v1/payments/${encodeURIComponent(paymentId.trim())}`,
+    {
+      method: 'GET',
+      headers: {
+        Authorization: `Basic ${authHeader}`,
+      },
+    }
+  );
+
+  if (!res.ok) {
+    throw new AppError(
+      'Unable to verify payment with Razorpay gateway.',
+      400,
+      'RAZORPAY_PAYMENT_VERIFICATION_FAILED'
+    );
+  }
+
+  const data = (await res.json()) as Partial<RazorpayPaymentRecord>;
+  if (!data.id || typeof data.amount !== 'number') {
+    throw new AppError(
+      'Invalid payment verification response from Razorpay.',
+      400,
+      'RAZORPAY_PAYMENT_VERIFICATION_FAILED'
+    );
+  }
+
+  return {
+    id: data.id,
+    amount: Number(data.amount),
+    currency: String(data.currency ?? 'INR').toUpperCase(),
+    status: String(data.status ?? '').toLowerCase(),
+    order_id: data.order_id ?? null,
+    captured: Boolean(data.captured),
+  };
+}
+
 /**
  * Timing-safe verification of Razorpay Checkout callback signature:
  * HMAC_SHA256(`${razorpayOrderId}|${razorpayPaymentId}`, keySecret)

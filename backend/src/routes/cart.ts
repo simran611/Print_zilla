@@ -123,12 +123,15 @@ async function buildCartResponse(prisma: PrismaClient, cartId: string | null) {
       continue;
     }
 
-    const unitSellingPaise = row.customWeightGrams
-      ? calculateWeightBasedPricePaise(row.customWeightGrams)
-      : row.variant?.sellingPricePaise ??
-        (row.variant
-          ? row.product.sellingPricePaise + row.variant.priceDeltaPaise
-          : row.product.sellingPricePaise);
+    const baseSellingPaise =
+      row.variant?.sellingPricePaise ??
+      (row.variant
+        ? row.product.sellingPricePaise + row.variant.priceDeltaPaise
+        : row.product.sellingPricePaise);
+    const unitSellingPaise =
+      row.customWeightGrams && row.product.isCustomizable
+        ? Math.max(baseSellingPaise, calculateWeightBasedPricePaise(row.customWeightGrams))
+        : baseSellingPaise;
     const unitMrpPaise = Math.max(unitSellingPaise, row.product.mrpPaise);
     const primaryImg =
       row.product.images.find((i) => i.cacheStatus === 'CACHED' && i.cdnUrl) ??
@@ -244,6 +247,13 @@ export async function registerCartRoutes(
     if (product.isAvailable === false) {
       throw new AppError('This product is currently not available', 400, 'PRODUCT_OUT_OF_STOCK');
     }
+    if (body.customWeightGrams !== undefined && !product.isCustomizable) {
+      throw new AppError(
+        'Custom weight options are not enabled for this product',
+        400,
+        'INVALID_PRINT_OPTION'
+      );
+    }
 
     const matchedVariant =
       (body.variantSku
@@ -323,8 +333,20 @@ export async function registerCartRoutes(
 
     const item = await prisma.cartItem.findFirst({
       where: { id: itemId, cartId: cart.id, deletedAt: null },
+      include: { product: { select: { isCustomizable: true } } },
     });
     if (!item) throw new AppError('Cart item not found', 404, 'CART_ITEM_NOT_FOUND');
+    if (
+      body.customWeightGrams !== undefined &&
+      body.customWeightGrams !== null &&
+      !item.product.isCustomizable
+    ) {
+      throw new AppError(
+        'Custom weight options are not enabled for this product',
+        400,
+        'INVALID_PRINT_OPTION'
+      );
+    }
 
     await prisma.cartItem.update({
       where: { id: item.id },

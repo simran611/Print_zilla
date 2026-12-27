@@ -3,8 +3,10 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import type { PrismaClient } from '@prisma/client';
+import type { Redis } from 'ioredis';
 import { z } from 'zod';
 import { AppError } from '../middleware/errorHandler.js';
+import { enforceRateLimit } from '../middleware/rateLimit.js';
 import { dispatchUserNotification, type VapidConfig } from '../services/notificationService.js';
 import { rejectTamperedPayloadFields } from '../services/securityGuard.js';
 import { requireActiveSession } from '../utils/auth.js';
@@ -42,15 +44,21 @@ const submitQuoteSchema = z.object({
 export async function registerCustomPrintRoutes(
   app: FastifyInstance,
   prisma: PrismaClient,
-  options: { jwtSecret: string; vapid?: VapidConfig }
+  options: { jwtSecret: string; vapid?: VapidConfig; redis?: Redis }
 ) {
-  const { jwtSecret, vapid } = options;
+  const { jwtSecret, vapid, redis } = options;
 
   // Submitting custom print quote ("add to ask") requires login
   app.post(
     '/api/v1/custom-prints/quotes',
     { bodyLimit: 36 * 1024 * 1024 },
     async (request, reply) => {
+      await enforceRateLimit(request, reply, redis, {
+        namespace: 'custom_print_upload',
+        max: 12,
+        windowMs: 10 * 60 * 1000,
+        message: 'Too many custom file uploads. Please wait a few minutes before retrying.',
+      });
       const auth = await requireActiveSession(request, prisma, jwtSecret);
       await rejectTamperedPayloadFields({
         prisma,
@@ -58,7 +66,7 @@ export async function registerCustomPrintRoutes(
         ipAddress: request.ip,
         endpoint: '/api/v1/custom-prints/quotes',
         body: request.body,
-        forbiddenFields: ['estimatedUnitPaise', 'estimatedTotalPaise', 'status', 'userId'],
+        forbiddenFields: ['estimatedUnitPaise', 'estimatedTotalPaise', 'price', 'total', 'status', 'userId'],
       });
 
       const body = submitQuoteSchema.parse(request.body);

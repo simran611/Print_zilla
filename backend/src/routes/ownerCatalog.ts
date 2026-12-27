@@ -1,8 +1,9 @@
 import type { FastifyInstance } from 'fastify';
 import type { PrismaClient } from '@prisma/client';
 import { z } from 'zod';
+import type { AppEnv } from '../config/env.js';
 import { AppError } from '../middleware/errorHandler.js';
-import { requireAdminUser } from '../utils/auth.js';
+import { enforceAdminAccess } from '../utils/auth.js';
 import { invalidateAllCatalogCaches } from '../utils/responseCache.js';
 
 const targetParamSchema = z.object({
@@ -49,12 +50,19 @@ async function archiveProductForOwner(prisma: PrismaClient, idOrSlug: string) {
 export async function registerOwnerCatalogRoutes(
   app: FastifyInstance,
   prisma: PrismaClient,
-  options: { jwtSecret?: string; requireAdminAuth?: boolean } = {}
+  options: { env?: AppEnv; jwtSecret?: string; requireAdminAuth?: boolean } = {}
 ) {
-  const ensureOwnerAccess = (request: Parameters<typeof requireAdminUser>[0]) => {
-    if (options.requireAdminAuth && options.jwtSecret) {
-      requireAdminUser(request, options.jwtSecret);
+  const ensureOwnerAccess = (request: Parameters<typeof enforceAdminAccess>[0]) => {
+    if (options.env) {
+      enforceAdminAccess(request, options.env);
+      return;
     }
+    enforceAdminAccess(request, {
+      NODE_ENV: process.env.NODE_ENV === 'test' ? 'test' : 'production',
+      REQUIRE_ADMIN_AUTH: options.requireAdminAuth ?? true,
+      AUTH_SECRET: '',
+      AUTH_JWT_SECRET: options.jwtSecret ?? process.env.AUTH_JWT_SECRET ?? '',
+    });
   };
 
   app.get('/api/v1/owner/products', async (request) => {

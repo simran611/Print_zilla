@@ -1,11 +1,13 @@
 import type { FastifyInstance } from 'fastify';
 import type { PrismaClient } from '@prisma/client';
 import { z } from 'zod';
+import type { AppEnv } from '../config/env.js';
 import {
   attachLicensedAssetImage,
   attachStudioPhotograph,
   verifyMakerWorldImageRights,
 } from '../services/imageAcquisitionService.js';
+import { enforceAdminAccess } from '../utils/auth.js';
 
 const studioUploadSchema = z.object({
   target: z.string().min(1),
@@ -43,9 +45,24 @@ function decodeBase64Payload(input: string): Buffer {
 
 export async function registerMediaAcquisitionRoutes(
   app: FastifyInstance,
-  prisma: PrismaClient
+  prisma: PrismaClient,
+  env?: AppEnv
 ) {
-  app.get('/api/v1/catalog/media/products', async () => {
+  const ensureAdmin = (request: Parameters<typeof enforceAdminAccess>[0]) => {
+    if (env) {
+      enforceAdminAccess(request, env);
+    } else {
+      enforceAdminAccess(request, {
+        NODE_ENV: process.env.NODE_ENV === 'test' ? 'test' : 'production',
+        REQUIRE_ADMIN_AUTH: true,
+        AUTH_SECRET: process.env.AUTH_SECRET ?? '',
+        AUTH_JWT_SECRET: process.env.AUTH_JWT_SECRET ?? '',
+      });
+    }
+  };
+
+  app.get('/api/v1/catalog/media/products', async (request) => {
+    ensureAdmin(request);
     const products = await prisma.product.findMany({
       orderBy: { createdAt: 'desc' },
       take: 50,
@@ -94,6 +111,7 @@ export async function registerMediaAcquisitionRoutes(
     '/api/v1/catalog/media/studio-upload',
     { bodyLimit: 15 * 1024 * 1024 },
     async (request, reply) => {
+      ensureAdmin(request);
       const body = studioUploadSchema.parse(request.body);
       const buffer = decodeBase64Payload(body.dataBase64);
 
@@ -122,6 +140,7 @@ export async function registerMediaAcquisitionRoutes(
   );
 
   app.post('/api/v1/catalog/media/verify-makerworld', async (request) => {
+    ensureAdmin(request);
     const body = verifyMakerWorldSchema.parse(request.body);
 
     const result = await verifyMakerWorldImageRights({
@@ -148,6 +167,7 @@ export async function registerMediaAcquisitionRoutes(
     '/api/v1/catalog/media/licensed-asset',
     { bodyLimit: 15 * 1024 * 1024 },
     async (request, reply) => {
+      ensureAdmin(request);
       const body = licensedAssetSchema.parse(request.body);
       const buffer = body.dataBase64 ? decodeBase64Payload(body.dataBase64) : undefined;
 

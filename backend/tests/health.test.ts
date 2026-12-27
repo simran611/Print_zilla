@@ -82,7 +82,7 @@ describe('Health & Error Handling Routes', () => {
     const body = res.json();
     expect(body.status).toBe('degraded');
     expect(body.checks.postgres.ok).toBe(false);
-    expect(body.checks.postgres.error).toContain('DB connection refused');
+    expect(body.checks.postgres.error).toBeUndefined();
     expect(body.checks.redis.ok).toBe(true);
     await app.close();
   });

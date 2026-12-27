@@ -32,6 +32,7 @@ import {
   X,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { AdminAuthGate } from '../components/admin/AdminAuthGate';
 import { ChatsAnalyticsPanel } from '../components/admin/ChatsAnalyticsPanel';
 import { FeedbackLeadsPanel } from '../components/admin/FeedbackLeadsPanel';
 import { MarketplaceOpsPanel } from '../components/admin/MarketplaceOpsPanel';
@@ -43,6 +44,7 @@ import { useStore } from '../context/StoreContext';
 import {
   adminService,
   downloadAdminFile,
+  type AdminAuthSession,
   type AdminCustomQuote,
   type AdminCustomer,
   type AdminInfrastructureWarning,
@@ -113,7 +115,9 @@ function statusPillClass(status: string): string {
 }
 
 export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'home' }) => {
-  const { pushToast, isAuthenticated, openAuthModal, logout, user } = useStore();
+  const { pushToast } = useStore();
+  const [adminSession, setAdminSession] = useState<AdminAuthSession | null>(null);
+  const [checkingAdminSession, setCheckingAdminSession] = useState(true);
 
   const [tab, setTab] = useState<AdminTab>(initialTab);
   const [globalSearch, setGlobalSearch] = useState('');
@@ -278,8 +282,28 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
   }, []);
 
   useEffect(() => {
+    const controller = new AbortController();
+    adminService
+      .checkSession(controller.signal)
+      .then((session) => {
+        if (!controller.signal.aborted) {
+          setAdminSession(session);
+          setCheckingAdminSession(false);
+        }
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setAdminSession(null);
+          setCheckingAdminSession(false);
+        }
+      });
+    return () => controller.abort();
+  }, []);
+
+  useEffect(() => {
+    if (!adminSession?.authenticated) return;
     void loadAll();
-  }, [loadAll]);
+  }, [adminSession, loadAll]);
 
   // Live auto-refresh sync sources & logs while viewing Sync Sources tab or during active sync
   useEffect(() => {
@@ -792,6 +816,18 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
     { id: 'settings', label: 'Settings', icon: <Settings className="w-4 h-4" /> },
   ];
 
+  if (checkingAdminSession) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-[#FAF9F6] text-xs font-bold text-zinc-500">
+        Verifying administrator session...
+      </div>
+    );
+  }
+
+  if (!adminSession?.authenticated) {
+    return <AdminAuthGate onAuthenticated={(session) => setAdminSession(session)} />;
+  }
+
   return (
     <div className="min-h-screen flex flex-col bg-[#FAF9F6] text-[#111111]">
       {/* Top Luxury Obsidian Utility Strip matching Storefront Navbar */}
@@ -914,23 +950,13 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
             View Store
             <ArrowUpRight className="w-3.5 h-3.5 text-[#9E7722]" />
           </Link>
-          {isAuthenticated ? (
-            <button
-              type="button"
-              onClick={() => void logout()}
-              className="px-3.5 py-1.5 rounded-xl bg-[#111111] text-[#EAD28B] hover:bg-zinc-900 text-xs font-bold cursor-pointer transition"
-            >
-              Sign out ({user.name.split(' ')[0]})
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={() => openAuthModal('Sign in as store admin if RBAC is enabled.')}
-              className="px-4 py-1.5 rounded-xl gold-shimmer-btn text-xs font-extrabold cursor-pointer"
-            >
-              Admin Sign In
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={() => void adminService.logout().then(() => setAdminSession(null))}
+            className="px-3.5 py-1.5 rounded-xl bg-[#111111] text-[#EAD28B] hover:bg-zinc-900 text-xs font-bold cursor-pointer transition"
+          >
+            Sign out ({adminSession.admin.email.split('@')[0]})
+          </button>
         </div>
       </header>
 

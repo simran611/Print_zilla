@@ -204,6 +204,7 @@ export async function downloadAdminFile(path: string, fallbackFileName: string):
   const token = getAuthToken();
   const res = await fetch(`${API_BASE_URL}${path}`, {
     method: 'GET',
+    credentials: 'include',
     headers: {
       'X-Guest-Token': getOrCreateGuestToken(),
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
@@ -236,7 +237,28 @@ export async function downloadAdminFile(path: string, fallbackFileName: string):
   URL.revokeObjectURL(url);
 }
 
+export interface AdminAuthSession {
+  authenticated: boolean;
+  admin: {
+    email: string;
+    role: 'ADMIN' | 'SUPER_ADMIN';
+  };
+  expiresAt?: string;
+}
+
 export const adminService = {
+  async checkSession(signal?: AbortSignal): Promise<AdminAuthSession> {
+    return apiGet<AdminAuthSession>('/api/admin/auth', signal);
+  },
+
+  async login(email: string, password: string): Promise<AdminAuthSession> {
+    return apiPost<AdminAuthSession>('/api/admin/auth', { email, password });
+  },
+
+  async logout(): Promise<void> {
+    await apiDelete('/api/admin/auth');
+  },
+
   async getOverview(signal?: AbortSignal): Promise<AdminOverviewResponse> {
     return apiGet<AdminOverviewResponse>('/api/v1/admin/overview', signal);
   },

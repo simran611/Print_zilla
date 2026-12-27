@@ -39,8 +39,15 @@ export async function registerHealthRoutes(
       status: ready ? 'ready' : 'degraded',
       service: 'printora-backend',
       checks: {
-        postgres: database,
-        redis,
+        postgres: {
+          ok: database.ok,
+          latencyMs: database.latencyMs,
+        },
+        redis: {
+          ok: redis.ok,
+          configured: redis.configured,
+          latencyMs: redis.latencyMs,
+        },
       },
       timestamp: new Date().toISOString(),
     });

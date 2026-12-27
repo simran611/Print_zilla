@@ -65,8 +65,8 @@ export function trackStoreEvent(payload: {
   }
 }
 
-export function trackSiteVisitIfNeeded(pathname: string): void {
-  if (typeof window === 'undefined' || pathname.startsWith('/adminlim067')) return;
+export function trackSiteVisitIfNeeded(_pathname: string): void {
+  if (typeof window === 'undefined') return;
   try {
     const alreadyStarted = window.sessionStorage.getItem(SESSION_VISIT_FLAG) === '1';
     if (!alreadyStarted) {

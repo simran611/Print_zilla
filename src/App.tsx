@@ -2,6 +2,7 @@ import React, { Component, lazy, Suspense } from 'react';
 import { BrowserRouter, Route, Routes } from 'react-router-dom';
 import { ErrorState } from './components/common/EmptyState';
 import { Layout } from './components/layout/Layout';
+import { ToastContainer } from './components/common/ToastContainer';
 import { StoreProvider } from './context/StoreContext';
 import { AccountPage } from './pages/AccountPage';
 import { CartPage } from './pages/CartPage';
@@ -37,6 +38,7 @@ const ManageCatalogPage = lazyWithRetry(() =>
 const AdminPage = lazyWithRetry(() =>
   import('./pages/AdminPage').then((m) => ({ default: m.AdminPage }))
 );
+const STUDIO_CONSOLE_PATH = (import.meta.env.VITE_ADMIN_PATH || '/ops-vault-9x7m').trim();
 
 class RouteErrorBoundary extends Component<
   { children: React.ReactNode },
@@ -90,39 +92,54 @@ export function App() {
   return (
     <BrowserRouter>
       <StoreProvider>
-        <Layout>
-          <RouteErrorBoundary>
-            <Suspense fallback={<RouteLoadingFallback />}>
-              <Routes>
-                <Route path="/" element={<HomePage />} />
-                <Route path="/shop" element={<ShopPage />} />
-                <Route path="/product/:slug" element={<ProductDetailPage />} />
-                <Route path="/custom-printing" element={<CustomPrintPage />} />
-                <Route path="/cart" element={<CartPage />} />
-                <Route path="/checkout" element={<CheckoutPage />} />
-                <Route path="/order-success" element={<OrderSuccessPage />} />
-                <Route path="/wishlist" element={<WishlistPage />} />
-                <Route path="/account" element={<AccountPage defaultTab="orders" />} />
-                <Route path="/manage" element={<ManageCatalogPage />} />
-                <Route path="/adminlim067" element={<AdminPage />} />
-                <Route path="/track-order" element={<AccountPage defaultTab="track" />} />
-                <Route path="/info/:topic" element={<StaticInfoPage />} />
-                <Route
-                  path="*"
-                  element={
-                    <div className="py-16 px-4">
-                      <ErrorState
-                        title="Page Not Found"
-                        message="The page you requested does not exist in our Printora storefront."
-                        onRetry={() => (window.location.href = '/')}
+        <RouteErrorBoundary>
+          <Suspense fallback={<RouteLoadingFallback />}>
+            <Routes>
+              <Route
+                path={STUDIO_CONSOLE_PATH}
+                element={
+                  <>
+                    <AdminPage />
+                    <ToastContainer />
+                  </>
+                }
+              />
+              <Route
+                path="*"
+                element={
+                  <Layout>
+                    <Routes>
+                      <Route path="/" element={<HomePage />} />
+                      <Route path="/shop" element={<ShopPage />} />
+                      <Route path="/product/:slug" element={<ProductDetailPage />} />
+                      <Route path="/custom-printing" element={<CustomPrintPage />} />
+                      <Route path="/cart" element={<CartPage />} />
+                      <Route path="/checkout" element={<CheckoutPage />} />
+                      <Route path="/order-success" element={<OrderSuccessPage />} />
+                      <Route path="/wishlist" element={<WishlistPage />} />
+                      <Route path="/account" element={<AccountPage defaultTab="orders" />} />
+                      <Route path="/manage" element={<ManageCatalogPage />} />
+                      <Route path="/track-order" element={<AccountPage defaultTab="track" />} />
+                      <Route path="/info/:topic" element={<StaticInfoPage />} />
+                      <Route
+                        path="*"
+                        element={
+                          <div className="py-16 px-4">
+                            <ErrorState
+                              title="Page Not Found"
+                              message="The page you requested does not exist in our Printora storefront."
+                              onRetry={() => (window.location.href = '/')}
+                            />
+                          </div>
+                        }
                       />
-                    </div>
-                  }
-                />
-              </Routes>
-            </Suspense>
-          </RouteErrorBoundary>
-        </Layout>
+                    </Routes>
+                  </Layout>
+                }
+              />
+            </Routes>
+          </Suspense>
+        </RouteErrorBoundary>
       </StoreProvider>
     </BrowserRouter>
   );

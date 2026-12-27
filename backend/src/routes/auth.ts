@@ -1,8 +1,10 @@
 import crypto from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import type { PrismaClient } from '@prisma/client';
+import type { Redis } from 'ioredis';
 import { z } from 'zod';
 import { AppError } from '../middleware/errorHandler.js';
+import { enforceRateLimit } from '../middleware/rateLimit.js';
 import { type VapidConfig } from '../services/notificationService.js';
 import { recordTamperAttempt, rejectTamperedPayloadFields } from '../services/securityGuard.js';
 import { dispatchOtpSms, type SmsConfig } from '../services/smsService.js';
@@ -106,6 +108,8 @@ function sanitizeUser(u: {
   };
 }
 
+const DUMMY_PASSWORD_HASH = hashPassword('printora-constant-time-dummy-password-guard');
+
 function assertLoginAllowed(user: {
   permanentlyBanned: boolean;
   blockedUntil: Date | null;
@@ -113,7 +117,7 @@ function assertLoginAllowed(user: {
   deletedAt: Date | null;
 }) {
   if (user.deletedAt) {
-    throw new AppError('Invalid credentials or account deleted', 401, 'INVALID_CREDENTIALS');
+    throw new AppError('Invalid credentials', 401, 'INVALID_CREDENTIALS');
   }
   if (user.permanentlyBanned) {
     throw new AppError(
@@ -131,7 +135,7 @@ function assertLoginAllowed(user: {
     );
   }
   if (!user.isActive) {
-    throw new AppError('Account is inactive', 403, 'ACCOUNT_INACTIVE');
+    throw new AppError('Invalid credentials', 401, 'INVALID_CREDENTIALS');
   }
 }
 
@@ -146,14 +150,17 @@ export async function registerAuthRoutes(
     vapid?: VapidConfig;
     googleClientId?: string;
     googleClientSecret?: string;
+    redis?: Redis;
   }
 ) {
   const {
     jwtSecret,
+    nodeEnv = 'development',
     smsProvider = 'console',
     smsConfig,
     googleClientId,
     googleClientSecret,
+    redis,
   } = options;
 
   app.get('/api/v1/auth/google/config', async () => {
@@ -167,6 +174,11 @@ export async function registerAuthRoutes(
   });
 
   app.post('/api/v1/auth/google', async (request, reply) => {
+    await enforceRateLimit(request, reply, redis, {
+      namespace: 'auth_google',
+      max: 20,
+      windowMs: 15 * 60 * 1000,
+    });
     const cid = googleClientId?.trim();
     if (!cid) {
       throw new AppError(
@@ -289,26 +301,26 @@ export async function registerAuthRoutes(
     });
   });
 
-  app.post('/api/v1/auth/otp/request', async (request) => {
+  app.post('/api/v1/auth/otp/request', async (request, reply) => {
+    await enforceRateLimit(request, reply, redis, {
+      namespace: 'auth_otp_request',
+      max: 6,
+      windowMs: 10 * 60 * 1000,
+      message: 'Too many OTP requests. Please wait a few minutes before retrying.',
+    });
     const body = otpRequestSchema.parse(request.body);
     const phone = normalizePhone(body.phone);
     const otp = String(crypto.randomInt(100_000, 1_000_000));
     const expiresAt = new Date(Date.now() + 5 * 60 * 1000);
 
-    const [, existingUser] = await Promise.all([
-      prisma.phoneOtp.create({
-        data: {
-          phone,
-          otpHash: hashSha256(otp),
-          purpose: body.purpose,
-          expiresAt,
-        },
-      }),
-      prisma.user.findFirst({
-        where: { phone, deletedAt: null },
-        select: { id: true, fullName: true },
-      }),
-    ]);
+    await prisma.phoneOtp.create({
+      data: {
+        phone,
+        otpHash: hashSha256(otp),
+        purpose: body.purpose,
+        expiresAt,
+      },
+    });
 
     const effectiveSms: SmsConfig = smsConfig ?? {
       provider:
@@ -323,21 +335,29 @@ export async function registerAuthRoutes(
       sms: effectiveSms,
     });
 
-    if (deliveryMode === 'demo') {
-      request.log.info({ phone, otpDelivery: 'console' }, `SMS OTP generated for ${phone}: ${otp}`);
+    const exposeDemoOtp =
+      deliveryMode === 'demo' && nodeEnv !== 'production' && !process.env.VERCEL;
+
+    if (exposeDemoOtp) {
+      request.log.info({ phone, otpDelivery: 'console' }, 'Demo SMS OTP generated for non-production env');
     }
 
     return {
       sent: true,
       phone,
       expiresInSeconds: 300,
-      deliveryMode,
-      isExistingUser: Boolean(existingUser),
-      ...(deliveryMode === 'demo' ? { devOtp: otp } : {}),
+      deliveryMode: nodeEnv === 'production' || process.env.VERCEL ? 'sms' : deliveryMode,
+      ...(exposeDemoOtp ? { devOtp: otp } : {}),
     };
   });
 
   app.post('/api/v1/auth/otp/verify', async (request, reply) => {
+    await enforceRateLimit(request, reply, redis, {
+      namespace: 'auth_otp_verify',
+      max: 12,
+      windowMs: 10 * 60 * 1000,
+      message: 'Too many OTP verification attempts. Please wait before trying again.',
+    });
     const body = otpVerifySchema.parse(request.body);
     const phone = normalizePhone(body.phone);
 
@@ -388,7 +408,11 @@ export async function registerAuthRoutes(
           select: { id: true },
         });
         if (emailTaken) {
-          throw new AppError('Email already registered to another account', 409, 'EMAIL_ALREADY_EXISTS');
+          throw new AppError(
+            'Unable to complete registration with provided details',
+            409,
+            'REGISTRATION_CONFLICT'
+          );
         }
       }
 
@@ -507,6 +531,12 @@ export async function registerAuthRoutes(
   });
 
   app.post('/api/v1/auth/register', async (request, reply) => {
+    await enforceRateLimit(request, reply, redis, {
+      namespace: 'auth_register',
+      max: 10,
+      windowMs: 15 * 60 * 1000,
+      message: 'Too many registration attempts. Please try again later.',
+    });
     await rejectTamperedPayloadFields({
       prisma,
       ipAddress: request.ip,
@@ -525,7 +555,11 @@ export async function registerAuthRoutes(
         select: { id: true },
       });
       if (existingEmail) {
-        throw new AppError('An account with this email already exists', 409, 'EMAIL_ALREADY_EXISTS');
+        throw new AppError(
+          'Unable to create account with the provided details',
+          409,
+          'REGISTRATION_CONFLICT'
+        );
       }
     }
     if (normalizedPhone) {
@@ -534,7 +568,11 @@ export async function registerAuthRoutes(
         select: { id: true },
       });
       if (existingPhone) {
-        throw new AppError('An account with this phone number already exists', 409, 'PHONE_ALREADY_EXISTS');
+        throw new AppError(
+          'Unable to create account with the provided details',
+          409,
+          'REGISTRATION_CONFLICT'
+        );
       }
     }
 
@@ -593,7 +631,13 @@ export async function registerAuthRoutes(
     });
   });
 
-  app.post('/api/v1/auth/login', async (request) => {
+  app.post('/api/v1/auth/login', async (request, reply) => {
+    await enforceRateLimit(request, reply, redis, {
+      namespace: 'auth_login',
+      max: 15,
+      windowMs: 15 * 60 * 1000,
+      message: 'Too many login attempts. Please wait before trying again.',
+    });
     const body = loginSchema.parse(request.body);
     const identifier = (body.emailOrPhone ?? body.email ?? body.phone ?? '').trim();
 
@@ -613,7 +657,11 @@ export async function registerAuthRoutes(
       },
     });
 
-    if (!user || !verifyPassword(body.password, user.passwordHash)) {
+    const passwordValid = verifyPassword(
+      body.password,
+      user?.passwordHash ?? DUMMY_PASSWORD_HASH
+    );
+    if (!user || !passwordValid) {
       throw new AppError('Invalid credentials', 401, 'INVALID_CREDENTIALS');
     }
 

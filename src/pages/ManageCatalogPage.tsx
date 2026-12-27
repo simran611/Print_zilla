@@ -1,7 +1,9 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { ExternalLink, RotateCcw, Trash2 } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { AdminAuthGate } from '../components/admin/AdminAuthGate';
 import { EmptyState, ErrorState } from '../components/common/EmptyState';
+import { adminService, type AdminAuthSession } from '../services/adminService';
 import {
   ownerCatalogService,
   type OwnerCatalogItem,
@@ -9,11 +11,32 @@ import {
 import { formatINR } from '../utils/format';
 
 export const ManageCatalogPage: React.FC = () => {
+  const [adminSession, setAdminSession] = useState<AdminAuthSession | null>(null);
+  const [checkingAuth, setCheckingAuth] = useState(true);
   const [items, setItems] = useState<OwnerCatalogItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [tab, setTab] = useState<'active' | 'removed'>('active');
+
+  useEffect(() => {
+    const controller = new AbortController();
+    adminService
+      .checkSession(controller.signal)
+      .then((session) => {
+        if (!controller.signal.aborted) {
+          setAdminSession(session);
+          setCheckingAuth(false);
+        }
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setAdminSession(null);
+          setCheckingAuth(false);
+        }
+      });
+    return () => controller.abort();
+  }, []);
 
   const loadItems = useCallback(async (signal?: AbortSignal) => {
     setLoading(true);
@@ -33,10 +56,23 @@ export const ManageCatalogPage: React.FC = () => {
   }, []);
 
   useEffect(() => {
+    if (!adminSession?.authenticated) return;
     const controller = new AbortController();
     void loadItems(controller.signal);
     return () => controller.abort();
-  }, [loadItems]);
+  }, [adminSession, loadItems]);
+
+  if (checkingAuth) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-[#FAF9F6] text-xs font-bold text-zinc-500">
+        Verifying administrator session...
+      </div>
+    );
+  }
+
+  if (!adminSession?.authenticated) {
+    return <AdminAuthGate onAuthenticated={(session) => setAdminSession(session)} />;
+  }
 
   const handleRemove = async (id: string) => {
     setBusyId(id);
@@ -81,12 +117,13 @@ export const ManageCatalogPage: React.FC = () => {
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
-          <Link
-            to="/adminlim067"
-            className="px-4 py-2 rounded-lg text-xs font-bold bg-[#C69A3B] text-[#111111] hover:opacity-90 transition"
+          <button
+            type="button"
+            onClick={() => void adminService.logout().then(() => setAdminSession(null))}
+            className="px-4 py-2 rounded-lg text-xs font-bold bg-[#FAF9F6] text-zinc-700 border border-[#E6E2D8] hover:border-[#C69A3B] transition cursor-pointer"
           >
-            Open Full Admin Panel →
-          </Link>
+            Sign Out
+          </button>
           <button
             type="button"
             onClick={() => setTab('active')}

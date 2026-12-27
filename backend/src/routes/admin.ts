@@ -29,7 +29,7 @@ import {
 import { sendTransactionalSms } from '../services/smsService.js';
 import { isSafeExternalHttpUrl } from '../services/pipelineGuard.js';
 import { calculateWeightBasedPricePaise } from '../services/pricingEngine.js';
-import { requireAdminUser } from '../utils/auth.js';
+import { enforceAdminAccess } from '../utils/auth.js';
 import { invalidateAllCatalogCaches } from '../utils/responseCache.js';
 import { resolveStorageDir } from '../utils/storagePath.js';
 
@@ -75,10 +75,8 @@ export async function registerAdminRoutes(
   prisma: PrismaClient,
   env: AppEnv
 ) {
-  const ensureAdminAccess = (request: Parameters<typeof requireAdminUser>[0]) => {
-    if (env.REQUIRE_ADMIN_AUTH) {
-      requireAdminUser(request, env.AUTH_JWT_SECRET);
-    }
+  const ensureAdminAccess = (request: Parameters<typeof enforceAdminAccess>[0]) => {
+    enforceAdminAccess(request, env);
   };
   const gateway = buildNotificationGatewayFromEnv(env);
 

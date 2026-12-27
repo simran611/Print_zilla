@@ -38,7 +38,7 @@ import {
 } from '../services/notificationService.js';
 import { getRazorpayMode, isRazorpayConfigured } from '../services/razorpayService.js';
 import { isSmsGatewayConfigured } from '../services/smsService.js';
-import { requireAdminUser } from '../utils/auth.js';
+import { enforceAdminAccess } from '../utils/auth.js';
 import { invalidateAllCatalogCaches } from '../utils/responseCache.js';
 
 export const DEFAULT_STORE_SETTINGS = {
@@ -159,10 +159,8 @@ export async function registerAdminModuleRoutes(
   redis: Redis,
   env: AppEnv
 ) {
-  const ensureAdminAccess = (request: Parameters<typeof requireAdminUser>[0]) => {
-    if (env.REQUIRE_ADMIN_AUTH) {
-      requireAdminUser(request, env.AUTH_JWT_SECRET);
-    }
+  const ensureAdminAccess = (request: Parameters<typeof enforceAdminAccess>[0]) => {
+    enforceAdminAccess(request, env);
   };
 
   // -------------------------------------------------------------------------
@@ -269,7 +267,7 @@ export async function registerAdminModuleRoutes(
             title: `Infrastructure Alert: ${warn.title}`,
             body: `${warn.detail} Action: ${warn.actionHint}`,
             type: 'SYSTEM_HEALTH_ALERT',
-            linkUrl: '/adminlim067',
+            linkUrl: '/',
             gateway: buildNotificationGatewayFromEnv(env),
           }).catch(() => {});
         }
@@ -1567,7 +1565,7 @@ export async function registerAdminModuleRoutes(
         subject: body.subject,
         message: body.message,
         rating: body.rating ?? null,
-        sourcePage: '/adminlim067',
+        sourcePage: 'studio-admin',
         status: body.status,
         adminNotes: body.adminNotes || null,
       },
@@ -2057,7 +2055,7 @@ export async function registerAdminModuleRoutes(
       title: 'Test Studio Notification',
       body: 'Multi-channel notification probe triggered from Printora Admin Settings.',
       type: 'SYSTEM_TEST',
-      linkUrl: '/adminlim067',
+      linkUrl: '/',
       gateway,
     });
     return {

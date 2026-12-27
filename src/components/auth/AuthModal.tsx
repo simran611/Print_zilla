@@ -110,7 +110,7 @@ export const AuthPanel: React.FC<{
   const [otp, setOtp] = useState('');
   const [otpSent, setOtpSent] = useState(false);
   const [devOtpHint, setDevOtpHint] = useState<string | null>(null);
-  const [isExistingOtpUser, setIsExistingOtpUser] = useState(true);
+  const [needsFullName, setNeedsFullName] = useState(false);
 
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
@@ -149,7 +149,7 @@ export const AuthPanel: React.FC<{
     try {
       const res = await requestPhoneOtp(phone.trim());
       setOtpSent(true);
-      setIsExistingOtpUser(res.isExistingUser);
+      setNeedsFullName(false);
       setDevOtpHint(res.devOtp ?? null);
       pushToast({
         title: res.devOtp
@@ -175,14 +175,18 @@ export const AuthPanel: React.FC<{
       await verifyPhoneOtp({
         phone: phone.trim(),
         otp: otp.trim(),
-        fullName: isExistingOtpUser ? undefined : fullName.trim(),
+        fullName: fullName.trim() || undefined,
         email: email.trim() || undefined,
         password: password.trim() || undefined,
-        address: isExistingOtpUser ? undefined : buildOptionalAddress(),
+        address: needsFullName ? buildOptionalAddress() : undefined,
       });
       onSuccess?.();
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'OTP verification failed');
+      const msg = err instanceof Error ? err.message : 'OTP verification failed';
+      if (/full name is required/i.test(msg)) {
+        setNeedsFullName(true);
+      }
+      setErrorMsg(msg);
     } finally {
       setBusy(false);
     }
@@ -326,7 +330,15 @@ export const AuthPanel: React.FC<{
               />
             </div>
 
-            {!isExistingOtpUser && (
+            {!needsFullName ? (
+              <button
+                type="button"
+                onClick={() => setNeedsFullName(true)}
+                className="text-xs font-bold text-[#9E7722] underline cursor-pointer"
+              >
+                New to Printora? Add your name &amp; profile details
+              </button>
+            ) : (
               <>
                 <div>
                   <label className="block text-xs font-bold text-[#111111] mb-1">
@@ -444,9 +456,9 @@ export const AuthPanel: React.FC<{
               >
                 {busy
                   ? 'VERIFYING...'
-                  : isExistingOtpUser
-                  ? 'VERIFY & LOGIN'
-                  : 'CREATE ACCOUNT'}
+                  : needsFullName
+                  ? 'CREATE ACCOUNT'
+                  : 'VERIFY & LOGIN'}
               </button>
             </div>
           </form>

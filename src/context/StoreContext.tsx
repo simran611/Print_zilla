@@ -103,7 +103,6 @@ interface StoreContextValue {
     sent: boolean;
     phone: string;
     deliveryMode?: 'sms' | 'demo';
-    isExistingUser: boolean;
     devOtp?: string;
   }>;
   verifyPhoneOtp: (params: {

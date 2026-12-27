@@ -14,7 +14,7 @@ function createMockRedis(): Redis {
 }
 
 describe('Phone OTP Delivery Modes', () => {
-  it('returns demo devOtp in console mode even when NODE_ENV=production', async () => {
+  it('never leaks devOtp or account existence when NODE_ENV=production', async () => {
     const prodConsoleEnv = parseEnv({
       NODE_ENV: 'production',
       DATABASE_URL: 'postgresql://postgres:postgres@localhost:5432/print_zilla',
@@ -43,8 +43,9 @@ describe('Phone OTP Delivery Modes', () => {
     expect(res.statusCode).toBe(200);
     const body = res.json();
     expect(body.sent).toBe(true);
-    expect(body.deliveryMode).toBe('demo');
-    expect(body.devOtp).toMatch(/^\d{6}$/);
+    expect(body.deliveryMode).toBe('sms');
+    expect(body.devOtp).toBeUndefined();
+    expect(body.isExistingUser).toBeUndefined();
     expect(body.phone).toBe('+919876543210');
     await app.close();
   });

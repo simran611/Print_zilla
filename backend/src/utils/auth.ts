@@ -1,7 +1,17 @@
 import crypto from 'node:crypto';
 import type { PrismaClient } from '@prisma/client';
 import type { FastifyRequest } from 'fastify';
+import {
+  type AppEnv,
+  getEffectiveAuthSecret,
+  isInsecureDevSecret,
+  isProductionRuntime,
+  shouldEnforceAdminAuth,
+} from '../config/env.js';
 import { AppError } from '../middleware/errorHandler.js';
+
+export const ADMIN_SESSION_COOKIE_NAME = 'printora_admin_session';
+export const ADMIN_SESSION_TTL_SECONDS = 8 * 60 * 60; // 8 hours
 
 export interface AuthTokenPayload {
   userId: string;
@@ -251,7 +261,10 @@ export async function requireActiveSession(
     throw new AppError('Account is deactivated', 403, 'ACCOUNT_INACTIVE');
   }
 
-  if (now.getTime() - user.lastActiveAt.getTime() > ACTIVITY_UPDATE_INTERVAL_MS) {
+  if (
+    user.lastActiveAt instanceof Date &&
+    now.getTime() - user.lastActiveAt.getTime() > ACTIVITY_UPDATE_INTERVAL_MS
+  ) {
     await prisma.user.update({
       where: { id: user.id },
       data: { lastActiveAt: now },
@@ -300,13 +313,182 @@ export async function issueDeviceSession(params: {
   return { token, sessionId, expiresAt };
 }
 
+export function parseCookies(request: FastifyRequest): Record<string, string> {
+  const header = request.headers.cookie;
+  if (!header || typeof header !== 'string') return {};
+  const result: Record<string, string> = {};
+  for (const part of header.split(';')) {
+    const eqIdx = part.indexOf('=');
+    if (eqIdx <= 0) continue;
+    const key = part.slice(0, eqIdx).trim();
+    const val = part.slice(eqIdx + 1).trim();
+    if (!key) continue;
+    try {
+      result[key] = decodeURIComponent(val);
+    } catch {
+      result[key] = val;
+    }
+  }
+  return result;
+}
+
+export function shouldUseSecureCookies(request: FastifyRequest, nodeEnv?: string): boolean {
+  if (nodeEnv === 'production' || Boolean(process.env.VERCEL)) return true;
+  const proto = request.headers['x-forwarded-proto'];
+  if (typeof proto === 'string' && proto.split(',')[0]?.trim().toLowerCase() === 'https') {
+    return true;
+  }
+  return request.protocol === 'https';
+}
+
+export function buildAdminSessionSetCookieHeader(
+  token: string,
+  maxAgeSeconds: number,
+  secure: boolean
+): string {
+  const parts = [
+    `${ADMIN_SESSION_COOKIE_NAME}=${encodeURIComponent(token)}`,
+    'HttpOnly',
+    'Path=/',
+    'SameSite=Lax',
+    `Max-Age=${Math.max(0, Math.floor(maxAgeSeconds))}`,
+  ];
+  if (secure) parts.push('Secure');
+  return parts.join('; ');
+}
+
+export function signAdminCookieToken(
+  email: string,
+  secret: string,
+  ttlSeconds = ADMIN_SESSION_TTL_SECONDS
+): string {
+  const now = Math.floor(Date.now() / 1000);
+  const payload = base64UrlEncode(
+    JSON.stringify({
+      sub: 'admin',
+      email: email.trim().toLowerCase(),
+      role: 'SUPER_ADMIN',
+      iat: now,
+      exp: now + ttlSeconds,
+    })
+  );
+  const sig = base64UrlEncode(crypto.createHmac('sha256', secret).update(payload).digest());
+  return `${payload}.${sig}`;
+}
+
+export function verifyAdminCookieToken(token: string, secret: string): AuthTokenPayload {
+  const segments = token.split('.');
+  if (segments.length !== 2 || !segments[0] || !segments[1]) {
+    throw new AppError('Invalid admin session cookie', 401, 'UNAUTHORIZED');
+  }
+  const [payloadPart, sigPart] = segments;
+  const expectedSig = base64UrlEncode(
+    crypto.createHmac('sha256', secret).update(payloadPart).digest()
+  );
+  const sigBuf = Buffer.from(sigPart);
+  const expBuf = Buffer.from(expectedSig);
+  if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
+    throw new AppError('Invalid or tampered admin session', 401, 'UNAUTHORIZED');
+  }
+
+  let parsed: { sub?: string; email?: string; role?: string; iat?: number; exp?: number };
+  try {
+    parsed = JSON.parse(base64UrlDecode(payloadPart)) as {
+      sub?: string;
+      email?: string;
+      role?: string;
+      iat?: number;
+      exp?: number;
+    };
+  } catch {
+    throw new AppError('Malformed admin session', 401, 'UNAUTHORIZED');
+  }
+
+  const now = Math.floor(Date.now() / 1000);
+  if (
+    parsed.sub !== 'admin' ||
+    !parsed.email ||
+    (parsed.role !== 'ADMIN' && parsed.role !== 'SUPER_ADMIN') ||
+    !parsed.exp ||
+    parsed.exp < now
+  ) {
+    throw new AppError('Admin session expired; please sign in again', 401, 'TOKEN_EXPIRED');
+  }
+
+  return {
+    userId: 'studio-admin',
+    sessionId: 'admin-cookie',
+    email: parsed.email,
+    role: parsed.role,
+    iat: parsed.iat ?? now,
+    exp: parsed.exp,
+  };
+}
+
+export function isAdminAuthConfigured(
+  env: Pick<AppEnv, 'ADMIN_EMAIL' | 'ADMIN_PASSWORD' | 'ADMIN_PASSWORD_HASH'>
+): boolean {
+  const hasEmail = Boolean(env.ADMIN_EMAIL?.trim());
+  const hasPass = Boolean(env.ADMIN_PASSWORD?.trim() || env.ADMIN_PASSWORD_HASH?.trim());
+  return hasEmail && hasPass;
+}
+
+export function verifyAdminCredentials(params: {
+  email: string;
+  password: string;
+  adminEmail: string;
+  adminPassword?: string;
+  adminPasswordHash?: string;
+}): boolean {
+  const expectedEmail = params.adminEmail.trim().toLowerCase();
+  const actualEmail = params.email.trim().toLowerCase();
+  if (!expectedEmail || (!params.adminPassword?.trim() && !params.adminPasswordHash?.trim())) {
+    return false;
+  }
+
+  const emailMatches = timingSafeHashEquals(actualEmail, hashSha256(expectedEmail));
+
+  let passwordMatches = false;
+  if (params.adminPasswordHash?.trim()) {
+    passwordMatches = verifyPassword(params.password, params.adminPasswordHash.trim());
+  } else if (params.adminPassword?.trim()) {
+    passwordMatches = timingSafeHashEquals(params.password, hashSha256(params.adminPassword));
+  }
+
+  return emailMatches && passwordMatches;
+}
+
 export function requireAdminUser(
   request: FastifyRequest,
   jwtSecret: string
 ): AuthTokenPayload {
+  const cookies = parseCookies(request);
+  const adminCookie = cookies[ADMIN_SESSION_COOKIE_NAME];
+  if (adminCookie) {
+    return verifyAdminCookieToken(adminCookie, jwtSecret);
+  }
+
   const user = requireAuthUser(request, jwtSecret);
   if (user.role !== 'ADMIN' && user.role !== 'SUPER_ADMIN') {
     throw new AppError('Admin access required', 403, 'FORBIDDEN');
   }
   return user;
+}
+
+export function enforceAdminAccess(
+  request: FastifyRequest,
+  env: Pick<AppEnv, 'NODE_ENV' | 'REQUIRE_ADMIN_AUTH' | 'AUTH_SECRET' | 'AUTH_JWT_SECRET'>
+): AuthTokenPayload | null {
+  if (!shouldEnforceAdminAuth(env)) {
+    return null;
+  }
+  const secret = getEffectiveAuthSecret(env);
+  if (isProductionRuntime(env) && isInsecureDevSecret(secret)) {
+    throw new AppError(
+      'Admin authentication secret is not safely configured.',
+      503,
+      'ADMIN_AUTH_NOT_CONFIGURED'
+    );
+  }
+  return requireAdminUser(request, secret);
 }

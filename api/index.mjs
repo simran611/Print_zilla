@@ -51,7 +51,7 @@ export default async function handler(req, res) {
       JSON.stringify({
         error: {
           code: 'SERVERLESS_INIT_ERROR',
-          message: err instanceof Error ? err.message : 'Backend failed to initialize',
+          message: 'Service temporarily unavailable.',
         },
       })
     );

@@ -202,11 +202,6 @@ export const Footer: React.FC = () => {
                   Custom Printing
                 </Link>
               </li>
-              <li>
-                <Link to="/manage" className="hover:text-[#111111] transition">
-                  Manage Catalog
-                </Link>
-              </li>
             </ul>
           </div>
         </div>

@@ -4,13 +4,14 @@ import helmet from '@fastify/helmet';
 import Fastify, { type FastifyInstance } from 'fastify';
 import type { PrismaClient } from '@prisma/client';
 import type { Redis } from 'ioredis';
-import type { AppEnv } from './config/env.js';
+import { getEffectiveAuthSecret, type AppEnv } from './config/env.js';
 import { buildLoggerConfig } from './config/logger.js';
 import { getPrismaClient } from './db/prisma.js';
 import { createRedisClient } from './db/redis.js';
 import { createCatalogProviders } from './integrations/makerworld/providerFactory.js';
 import { globalErrorHandler } from './middleware/errorHandler.js';
 import { registerAddressRoutes } from './routes/addresses.js';
+import { registerAdminAuthRoutes } from './routes/adminAuth.js';
 import { registerAdminModuleRoutes } from './routes/adminModules.js';
 import { registerAdminRoutes } from './routes/admin.js';
 import { registerAuthRoutes } from './routes/auth.js';
@@ -39,8 +40,10 @@ export async function buildApp(options: BuildAppOptions): Promise<{
   const { env } = options;
   const prisma = options.prisma ?? getPrismaClient(env.DATABASE_URL);
   const redis = options.redis ?? createRedisClient(env.REDIS_URL);
+  const effectiveAuthSecret = getEffectiveAuthSecret(env);
 
   const app = Fastify({
+    trustProxy: true,
     logger: buildLoggerConfig(env, options.logger !== false),
   });
 
@@ -118,26 +121,32 @@ export async function buildApp(options: BuildAppOptions): Promise<{
     fallbackWebhookSecret: env.PAYMENT_WEBHOOK_SECRET,
   };
 
+  await registerAdminAuthRoutes(app, redis, env);
+
   const mediaProvider = createCatalogProviders(env).find((p) => Boolean(p.downloadMedia));
   await registerCatalogRoutes(app, prisma, { mediaProvider, env, redis });
-  await registerMediaAcquisitionRoutes(app, prisma);
+  await registerMediaAcquisitionRoutes(app, prisma, env);
   await registerOwnerCatalogRoutes(app, prisma, {
-    jwtSecret: env.AUTH_JWT_SECRET,
+    env,
+    jwtSecret: effectiveAuthSecret,
     requireAdminAuth: env.REQUIRE_ADMIN_AUTH,
   });
   await registerAuthRoutes(app, prisma, {
-    jwtSecret: env.AUTH_JWT_SECRET,
+    jwtSecret: effectiveAuthSecret,
     nodeEnv: env.NODE_ENV,
     smsProvider: env.SMS_PROVIDER,
     smsConfig,
     vapid,
     googleClientId: env.GOOGLE_CLIENT_ID,
     googleClientSecret: env.GOOGLE_CLIENT_SECRET,
+    redis,
   });
-  await registerAddressRoutes(app, prisma, env.AUTH_JWT_SECRET);
-  await registerCartRoutes(app, prisma, env.AUTH_JWT_SECRET);
+  await registerAddressRoutes(app, prisma, effectiveAuthSecret);
+  await registerCartRoutes(app, prisma, effectiveAuthSecret);
   await registerOrderRoutes(app, prisma, {
-    jwtSecret: env.AUTH_JWT_SECRET,
+    env,
+    redis,
+    jwtSecret: effectiveAuthSecret,
     paymentWebhookSecret: env.PAYMENT_WEBHOOK_SECRET,
     requireAdminAuth: env.REQUIRE_ADMIN_AUTH,
     vapid,
@@ -145,16 +154,17 @@ export async function buildApp(options: BuildAppOptions): Promise<{
     gateway: notificationGateway,
   });
   await registerCustomPrintRoutes(app, prisma, {
-    jwtSecret: env.AUTH_JWT_SECRET,
+    jwtSecret: effectiveAuthSecret,
     vapid,
+    redis,
   });
   await registerNotificationRoutes(app, prisma, {
-    jwtSecret: env.AUTH_JWT_SECRET,
+    jwtSecret: effectiveAuthSecret,
     vapid,
   });
   await registerAdminRoutes(app, prisma, env);
   await registerAdminModuleRoutes(app, prisma, redis, env);
-  await registerStoreEngagementRoutes(app, prisma, env.AUTH_JWT_SECRET, env);
+  await registerStoreEngagementRoutes(app, prisma, effectiveAuthSecret, env, redis);
 
   return { app, prisma, redis };
 }

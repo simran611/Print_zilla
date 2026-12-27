@@ -27,6 +27,7 @@ import {
   notifyStudioAdmins,
 } from '../services/notificationService.js';
 import { isSafeExternalHttpUrl } from '../services/pipelineGuard.js';
+import { enforceRateLimit } from '../middleware/rateLimit.js';
 import { getOptionalAuthUser, requireActiveSession } from '../utils/auth.js';
 import {
   invalidateAllCatalogCaches,
@@ -1658,7 +1659,12 @@ export async function registerCatalogRoutes(
   });
 
   app.post('/api/v1/products/:slugOrId/reviews', async (request, reply) => {
-    const jwtSecret = options?.env?.AUTH_JWT_SECRET ?? process.env.AUTH_JWT_SECRET;
+    await enforceRateLimit(request, reply, options?.redis, {
+      namespace: 'product_reviews',
+      max: 12,
+      windowMs: 10 * 60 * 1000,
+    });
+    const jwtSecret = options?.env?.AUTH_SECRET || options?.env?.AUTH_JWT_SECRET || process.env.AUTH_JWT_SECRET;
     if (!jwtSecret) {
       throw new AppError('Authentication configuration unavailable', 500, 'AUTH_CONFIG_ERROR');
     }
@@ -1841,7 +1847,12 @@ export async function registerCatalogRoutes(
   });
 
   app.post('/api/v1/products/:slugOrId/questions', async (request, reply) => {
-    const jwtSecret = options?.env?.AUTH_JWT_SECRET ?? process.env.AUTH_JWT_SECRET ?? '';
+    await enforceRateLimit(request, reply, options?.redis, {
+      namespace: 'product_questions',
+      max: 12,
+      windowMs: 10 * 60 * 1000,
+    });
+    const jwtSecret = options?.env?.AUTH_SECRET || options?.env?.AUTH_JWT_SECRET || process.env.AUTH_JWT_SECRET || '';
     const auth = jwtSecret ? getOptionalAuthUser(request, jwtSecret) : null;
     const { slugOrId } = z.object({ slugOrId: z.string().min(1) }).parse(request.params);
     const body = z
@@ -1890,7 +1901,7 @@ export async function registerCatalogRoutes(
         title: `New Product Question on ${product.name}`,
         body: `${askerName} asked: "${body.question}"`,
         type: 'PRODUCT_QA',
-        linkUrl: '/adminlim067',
+        linkUrl: '/',
         gateway: buildNotificationGatewayFromEnv(options.env),
       }).catch(() => {});
     }
@@ -1927,7 +1938,12 @@ export async function registerCatalogRoutes(
   });
 
   app.post('/api/v1/products/:slugOrId/stock-alert', async (request, reply) => {
-    const jwtSecret = options?.env?.AUTH_JWT_SECRET ?? process.env.AUTH_JWT_SECRET ?? '';
+    await enforceRateLimit(request, reply, options?.redis, {
+      namespace: 'stock_alert',
+      max: 15,
+      windowMs: 10 * 60 * 1000,
+    });
+    const jwtSecret = options?.env?.AUTH_SECRET || options?.env?.AUTH_JWT_SECRET || process.env.AUTH_JWT_SECRET || '';
     const auth = jwtSecret ? getOptionalAuthUser(request, jwtSecret) : null;
     const { slugOrId } = z.object({ slugOrId: z.string().min(1) }).parse(request.params);
     const body = z

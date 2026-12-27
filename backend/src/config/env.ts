@@ -1,6 +1,9 @@
 import 'dotenv/config';
 import { z } from 'zod';
 
+export const DEV_DEFAULT_JWT_SECRET = 'print-zilla-dev-jwt-secret-change-in-prod';
+export const DEV_DEFAULT_WEBHOOK_SECRET = 'print-zilla-dev-webhook-secret-change-in-prod';
+
 export const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().int().min(1).max(65535).default(4000),
@@ -9,14 +12,18 @@ export const envSchema = z.object({
     .enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'])
     .default('info'),
   CORS_ORIGIN: z.string().default('http://localhost:5173'),
-  AUTH_JWT_SECRET: z.string().default('print-zilla-dev-jwt-secret-change-in-prod'),
-  PAYMENT_WEBHOOK_SECRET: z.string().default('print-zilla-dev-webhook-secret-change-in-prod'),
+  AUTH_JWT_SECRET: z.string().default(DEV_DEFAULT_JWT_SECRET),
+  AUTH_SECRET: z.string().optional().default(''),
+  ADMIN_EMAIL: z.string().optional().default(''),
+  ADMIN_PASSWORD: z.string().optional().default(''),
+  ADMIN_PASSWORD_HASH: z.string().optional().default(''),
+  PAYMENT_WEBHOOK_SECRET: z.string().default(DEV_DEFAULT_WEBHOOK_SECRET),
   RAZORPAY_KEY_ID: z.string().optional().default(''),
   RAZORPAY_KEY_SECRET: z.string().optional().default(''),
   RAZORPAY_WEBHOOK_SECRET: z.string().optional().default(''),
   REQUIRE_ADMIN_AUTH: z
     .enum(['true', 'false'])
-    .default('false')
+    .default('true')
     .transform((v) => v === 'true'),
   SMS_PROVIDER: z.enum(['console', 'twilio', 'msg91', 'fast2sms']).default('console'),
   TWILIO_ACCOUNT_SID: z.string().optional().default(''),
@@ -88,6 +95,39 @@ export const envSchema = z.object({
 });
 
 export type AppEnv = z.infer<typeof envSchema>;
+
+export function getEffectiveAuthSecret(env: Pick<AppEnv, 'AUTH_SECRET' | 'AUTH_JWT_SECRET'>): string {
+  const custom = env.AUTH_SECRET?.trim();
+  if (custom) return custom;
+  return env.AUTH_JWT_SECRET?.trim() || '';
+}
+
+export function isInsecureDevSecret(secret?: string): boolean {
+  const trimmed = (secret ?? '').trim();
+  return (
+    !trimmed ||
+    trimmed === DEV_DEFAULT_JWT_SECRET ||
+    trimmed === DEV_DEFAULT_WEBHOOK_SECRET ||
+    trimmed.length < 16
+  );
+}
+
+export function isProductionRuntime(env: Pick<AppEnv, 'NODE_ENV'>): boolean {
+  return env.NODE_ENV === 'production' || Boolean(process.env.VERCEL);
+}
+
+/**
+ * Admin authentication ALWAYS enforces fail-closed checks in production / Vercel /
+ * development unless an automated test suite explicitly passes REQUIRE_ADMIN_AUTH='false'
+ * under NODE_ENV='test'.
+ */
+export function shouldEnforceAdminAuth(env: Pick<AppEnv, 'NODE_ENV' | 'REQUIRE_ADMIN_AUTH'>): boolean {
+  if (isProductionRuntime(env)) return true;
+  if (env.NODE_ENV === 'test' && env.REQUIRE_ADMIN_AUTH === false) {
+    return false;
+  }
+  return true;
+}
 
 export function parseEnv(raw: Record<string, string | undefined>): AppEnv {
   const parsed = envSchema.safeParse(raw);

@@ -140,7 +140,10 @@ async function requestJson<T>(
 ): Promise<T> {
   let res: Response;
   try {
-    res = await fetch(`${API_BASE_URL}${path}`, init);
+    res = await fetch(`${API_BASE_URL}${path}`, {
+      credentials: 'include',
+      ...init,
+    });
   } catch (err) {
     if (err instanceof Error && err.name === 'AbortError') {
       throw err;

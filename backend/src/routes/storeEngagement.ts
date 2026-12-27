@@ -1,8 +1,10 @@
 import type { FastifyInstance } from 'fastify';
 import type { PrismaClient } from '@prisma/client';
+import type { Redis } from 'ioredis';
 import { z } from 'zod';
 import type { AppEnv } from '../config/env.js';
 import { isFirestoreEnabledForEnv } from '../db/firestore.js';
+import { enforceRateLimit } from '../middleware/rateLimit.js';
 import {
   appendFirestoreChatMessage,
   createFirestoreChatThread,
@@ -21,7 +23,8 @@ export async function registerStoreEngagementRoutes(
   app: FastifyInstance,
   prisma: PrismaClient,
   jwtSecret: string,
-  env?: AppEnv
+  env?: AppEnv,
+  redis?: Redis
 ) {
   // Public safe store settings (announcement bar, shipping threshold, pricing display)
   app.get('/api/v1/settings/public', async () => {
@@ -44,6 +47,12 @@ export async function registerStoreEngagementRoutes(
 
   // Public customer feedback, contact, and bulk inquiry lead submission
   app.post('/api/v1/leads', async (request, reply) => {
+    await enforceRateLimit(request, reply, redis, {
+      namespace: 'public_leads',
+      max: 10,
+      windowMs: 10 * 60 * 1000,
+      message: 'Too many submissions. Please wait a few minutes before trying again.',
+    });
     const body = z
       .object({
         type: z.enum(['LEAD', 'FEEDBACK', 'BULK_INQUIRY', 'SUPPORT']).default('LEAD'),
@@ -168,6 +177,11 @@ export async function registerStoreEngagementRoutes(
   });
 
   app.post('/api/v1/support/chats', async (request, reply) => {
+    await enforceRateLimit(request, reply, redis, {
+      namespace: 'support_chat_create',
+      max: 10,
+      windowMs: 10 * 60 * 1000,
+    });
     const auth = getOptionalAuthUser(request, jwtSecret);
     const guestTokenHeader = request.headers['x-guest-token'];
     const guestToken =
@@ -262,6 +276,11 @@ export async function registerStoreEngagementRoutes(
   });
 
   app.post('/api/v1/support/chats/:id/messages', async (request, reply) => {
+    await enforceRateLimit(request, reply, redis, {
+      namespace: 'support_chat_message',
+      max: 25,
+      windowMs: 5 * 60 * 1000,
+    });
     const auth = getOptionalAuthUser(request, jwtSecret);
     const guestTokenHeader = request.headers['x-guest-token'];
     const guestToken =
@@ -366,7 +385,12 @@ export async function registerStoreEngagementRoutes(
   });
 
   // Partner referral link click tracker
-  app.post('/api/v1/partners/track', async (request) => {
+  app.post('/api/v1/partners/track', async (request, reply) => {
+    await enforceRateLimit(request, reply, redis, {
+      namespace: 'partners_track',
+      max: 30,
+      windowMs: 5 * 60 * 1000,
+    });
     const { code } = z
       .object({
         code: z.string().trim().min(2).max(64),
@@ -402,7 +426,12 @@ export async function registerStoreEngagementRoutes(
   });
 
   // Public storefront behavioral analytics tracker (visitors, clicks, searches, cart adds)
-  app.post('/api/v1/analytics/track', async (request) => {
+  app.post('/api/v1/analytics/track', async (request, reply) => {
+    await enforceRateLimit(request, reply, redis, {
+      namespace: 'analytics_track',
+      max: 120,
+      windowMs: 60 * 1000,
+    });
     const auth = getOptionalAuthUser(request, jwtSecret);
     const body = z
       .object({

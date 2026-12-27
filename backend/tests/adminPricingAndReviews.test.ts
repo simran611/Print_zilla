@@ -12,6 +12,11 @@ const testEnv = parseEnv({
   AUTH_JWT_SECRET: 'test_secret_key_for_admin_pricing_reviews_1234',
 });
 
+const testAdminToken = signJwtToken(
+  { userId: 'admin-1', email: 'admin@printora.in', role: 'SUPER_ADMIN' },
+  testEnv.AUTH_JWT_SECRET
+);
+
 function createMockRedis(): Redis {
   return {
     status: 'ready',
@@ -79,6 +84,7 @@ describe('Admin Product/Order Editing, Availability & Customer Review Ratings', 
     const res = await app.inject({
       method: 'PATCH',
       url: `/api/v1/admin/products/${productId}`,
+      headers: { authorization: `Bearer ${testAdminToken}` },
       payload: {
         priceInr: 600,
         discountPercent: 20,
@@ -246,6 +252,7 @@ describe('Admin Product/Order Editing, Availability & Customer Review Ratings', 
     const res = await app.inject({
       method: 'PATCH',
       url: `/api/v1/admin/orders/${orderId}`,
+      headers: { authorization: `Bearer ${testAdminToken}` },
       payload: {
         status: 'PRINTING',
         paymentStatus: 'PAID',

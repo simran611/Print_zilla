@@ -1,8 +1,15 @@
 import crypto from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import type { OrderStatus, PaymentMethodType, PrismaClient } from '@prisma/client';
+import type { Redis } from 'ioredis';
 import { z } from 'zod';
+import {
+  type AppEnv,
+  isInsecureDevSecret,
+  isProductionRuntime,
+} from '../config/env.js';
 import { AppError } from '../middleware/errorHandler.js';
+import { enforceRateLimit } from '../middleware/rateLimit.js';
 import {
   calculateBulkDiscount,
   calculateRewardPointsEarned,
@@ -18,6 +25,7 @@ import {
 import { calculateWeightBasedPricePaise } from '../services/pricingEngine.js';
 import {
   createRazorpayOrder,
+  fetchRazorpayPayment,
   getEffectiveRazorpayWebhookSecret,
   getRazorpayMode,
   isRazorpayConfigured,
@@ -28,9 +36,9 @@ import {
 import { recordTamperAttempt, rejectTamperedPayloadFields } from '../services/securityGuard.js';
 import { isSmsGatewayConfigured } from '../services/smsService.js';
 import {
+  enforceAdminAccess,
   getOptionalAuthUser,
   requireActiveSession,
-  requireAdminUser,
 } from '../utils/auth.js';
 import {
   FREE_DELIVERY_THRESHOLD_PAISE,
@@ -48,30 +56,34 @@ const shippingAddressSchema = z.object({
   label: z.string().trim().max(32).optional(),
 });
 
-const placeOrderSchema = z.object({
-  paymentMethod: z.enum(['UPI', 'CARD', 'COD', 'NETBANKING']),
-  addressId: z.string().uuid().optional(),
-  shippingAddress: shippingAddressSchema.optional(),
-  referralCode: z.string().trim().max(64).optional(),
-  couponCode: z.string().trim().max(48).optional(),
-  isGift: z.boolean().optional().default(false),
-  giftMessage: z.string().trim().max(300).optional(),
-  gstin: z.string().trim().max(24).optional(),
-  deferCartClear: z.boolean().optional().default(false),
-  items: z
-    .array(
-      z.object({
-        productId: z.string().uuid(),
-        variantSku: z.string().trim().max(120).optional(),
-        sizeLabel: z.string().trim().max(80).optional(),
-        colorName: z.string().trim().max(80).optional(),
-        quantity: z.coerce.number().int().min(1).max(20),
-        customWeightGrams: z.coerce.number().int().min(5).max(5000).optional(),
-        customNote: z.string().trim().max(500).optional(),
-      })
-    )
-    .optional(),
-});
+const placeOrderSchema = z
+  .object({
+    paymentMethod: z.enum(['UPI', 'CARD', 'COD', 'NETBANKING']),
+    addressId: z.string().uuid().optional(),
+    shippingAddress: shippingAddressSchema.optional(),
+    referralCode: z.string().trim().max(64).optional(),
+    couponCode: z.string().trim().max(48).optional(),
+    isGift: z.boolean().optional().default(false),
+    giftMessage: z.string().trim().max(300).optional(),
+    gstin: z.string().trim().max(24).optional(),
+    deferCartClear: z.boolean().optional().default(false),
+    items: z
+      .array(
+        z
+          .object({
+            productId: z.string().uuid(),
+            variantSku: z.string().trim().max(120).optional(),
+            sizeLabel: z.string().trim().max(80).optional(),
+            colorName: z.string().trim().max(80).optional(),
+            quantity: z.coerce.number().int().min(1).max(20),
+            customWeightGrams: z.coerce.number().int().min(5).max(5000).optional(),
+            customNote: z.string().trim().max(500).optional(),
+          })
+          .strict()
+      )
+      .optional(),
+  })
+  .strict();
 
 const confirmPaymentSchema = z.object({
   provider: z.string().trim().max(40).default('razorpay'),
@@ -214,6 +226,8 @@ export async function registerOrderRoutes(
   app: FastifyInstance,
   prisma: PrismaClient,
   options: {
+    env?: AppEnv;
+    redis?: Redis;
     jwtSecret: string;
     paymentWebhookSecret: string;
     requireAdminAuth: boolean;
@@ -222,8 +236,16 @@ export async function registerOrderRoutes(
     gateway?: NotificationGatewayConfig;
   }
 ) {
-  const { jwtSecret, paymentWebhookSecret, requireAdminAuth, vapid, razorpay, gateway } = options;
+  const { env, redis, jwtSecret, paymentWebhookSecret, requireAdminAuth, vapid, razorpay, gateway } =
+    options;
   const effectiveGateway: NotificationGatewayConfig = gateway ?? { vapid };
+  const adminEnvGuard = env ?? {
+    NODE_ENV: process.env.NODE_ENV === 'test' ? ('test' as const) : ('production' as const),
+    REQUIRE_ADMIN_AUTH: requireAdminAuth,
+    AUTH_SECRET: '',
+    AUTH_JWT_SECRET: jwtSecret,
+  };
+  const prodRuntime = env ? isProductionRuntime(env) : process.env.NODE_ENV === 'production';
 
   app.get('/api/v1/payments/gateway-config', async () => {
     return {
@@ -242,16 +264,100 @@ export async function registerOrderRoutes(
     };
   });
 
-  app.post('/api/v1/coupons/validate', async (request) => {
+  app.post('/api/v1/coupons/validate', async (request, reply) => {
+    await enforceRateLimit(request, reply, redis, {
+      namespace: 'coupons_validate',
+      max: 20,
+      windowMs: 5 * 60 * 1000,
+    });
     const auth = getOptionalAuthUser(request, jwtSecret);
     const body = z
       .object({
         code: z.string().trim().min(1).max(48),
-        subtotalInr: z.coerce.number().min(0),
+        subtotalInr: z.coerce.number().min(0).optional(),
+        items: z
+          .array(
+            z.object({
+              productId: z.string().uuid(),
+              variantSku: z.string().trim().max(120).optional(),
+              quantity: z.coerce.number().int().min(1).max(20),
+              customWeightGrams: z.coerce.number().int().min(5).max(5000).optional(),
+            })
+          )
+          .optional(),
       })
       .parse(request.body);
 
-    const subtotalPaise = Math.round(body.subtotalInr * 100);
+    let subtotalPaise = 0;
+    const guestTokenHeader = request.headers['x-guest-token'];
+    const guestToken =
+      typeof guestTokenHeader === 'string' && guestTokenHeader.trim().length >= 8
+        ? guestTokenHeader.trim()
+        : null;
+
+    if (body.items && body.items.length > 0 && typeof prisma.product?.findMany === 'function') {
+      const productIds = Array.from(new Set(body.items.map((i) => i.productId)));
+      const dbProducts = await prisma.product.findMany({
+        where: { id: { in: productIds }, publishStatus: 'PUBLISHED', deletedAt: null },
+        include: { variants: { where: { deletedAt: null } } },
+      });
+      const byId = new Map(dbProducts.map((p) => [p.id, p]));
+      let itemCount = 0;
+      let sellingPaise = 0;
+      for (const line of body.items) {
+        const product = byId.get(line.productId);
+        if (!product) continue;
+        const variant = line.variantSku
+          ? product.variants.find((v) => v.sku === line.variantSku)
+          : product.variants[0];
+        const baseSellingPaise =
+          variant?.sellingPricePaise ??
+          (variant ? product.sellingPricePaise + variant.priceDeltaPaise : product.sellingPricePaise);
+        const unitPaise =
+          line.customWeightGrams && product.isCustomizable
+            ? Math.max(baseSellingPaise, calculateWeightBasedPricePaise(line.customWeightGrams))
+            : baseSellingPaise;
+        sellingPaise += unitPaise * line.quantity;
+        itemCount += line.quantity;
+      }
+      const { bulkDiscountPaise } = calculateBulkDiscount(sellingPaise, itemCount);
+      subtotalPaise = Math.max(0, sellingPaise - bulkDiscountPaise);
+    } else if ((auth?.userId || guestToken) && typeof prisma.cart?.findUnique === 'function') {
+      const cart = await prisma.cart.findUnique({
+        where: auth?.userId ? { userId: auth.userId } : { guestToken: guestToken! },
+        include: {
+          items: {
+            where: { savedForLater: false, deletedAt: null },
+            include: {
+              product: { select: { sellingPricePaise: true, isCustomizable: true, deletedAt: true, publishStatus: true } },
+              variant: { select: { sellingPricePaise: true, priceDeltaPaise: true } },
+            },
+          },
+        },
+      });
+      if (cart && cart.items.length > 0) {
+        let itemCount = 0;
+        let sellingPaise = 0;
+        for (const ci of cart.items) {
+          if (ci.product.deletedAt || ci.product.publishStatus !== 'PUBLISHED') continue;
+          const baseSellingPaise =
+            ci.variant?.sellingPricePaise ??
+            (ci.variant ? ci.product.sellingPricePaise + ci.variant.priceDeltaPaise : ci.product.sellingPricePaise);
+          const unitPaise =
+            ci.customWeightGrams && ci.product.isCustomizable
+              ? Math.max(baseSellingPaise, calculateWeightBasedPricePaise(ci.customWeightGrams))
+              : baseSellingPaise;
+          sellingPaise += unitPaise * ci.quantity;
+          itemCount += ci.quantity;
+        }
+        const { bulkDiscountPaise } = calculateBulkDiscount(sellingPaise, itemCount);
+        subtotalPaise = Math.max(0, sellingPaise - bulkDiscountPaise);
+      } else if (typeof body.subtotalInr === 'number') {
+        subtotalPaise = Math.round(body.subtotalInr * 100);
+      }
+    } else if (typeof body.subtotalInr === 'number') {
+      subtotalPaise = Math.round(body.subtotalInr * 100);
+    }
     const { coupon, couponDiscountPaise } = await validateAndComputeCoupon({
       prisma,
       code: body.code,
@@ -292,7 +398,12 @@ export async function registerOrderRoutes(
     return { items: orders.map(serializeOrder) };
   });
 
-  app.get('/api/v1/orders/track/:orderNumber', async (request) => {
+  app.get('/api/v1/orders/track/:orderNumber', async (request, reply) => {
+    await enforceRateLimit(request, reply, redis, {
+      namespace: 'orders_track',
+      max: 30,
+      windowMs: 60 * 1000,
+    });
     const { orderNumber } = z.object({ orderNumber: z.string().min(3) }).parse(request.params);
     const { phone } = z.object({ phone: z.string().optional() }).parse(request.query);
     const normalized = orderNumber.startsWith('#') ? orderNumber : `#${orderNumber}`;
@@ -341,6 +452,11 @@ export async function registerOrderRoutes(
   });
 
   app.post('/api/v1/orders', async (request, reply) => {
+    await enforceRateLimit(request, reply, redis, {
+      namespace: 'orders_create',
+      max: 20,
+      windowMs: 10 * 60 * 1000,
+    });
     const auth = await requireActiveSession(request, prisma, jwtSecret);
     await rejectTamperedPayloadFields({
       prisma,
@@ -354,8 +470,6 @@ export async function registerOrderRoutes(
         'discountPaise',
         'deliveryFeePaise',
         'unitPricePaise',
-        'paymentStatus',
-        'status',
         'userId',
       ],
     });
@@ -515,10 +629,19 @@ export async function registerOrderRoutes(
       }
 
       const customWeightG = line.customWeightGrams ?? null;
+      if (customWeightG !== null && !product.isCustomizable) {
+        throw new AppError(
+          `Custom weight option is not supported on "${product.name}"`,
+          400,
+          'INVALID_PRINT_OPTION'
+        );
+      }
+      const baseSellingPaise =
+        variant?.sellingPricePaise ??
+        (variant ? product.sellingPricePaise + variant.priceDeltaPaise : product.sellingPricePaise);
       const unitPricePaise = customWeightG
-        ? calculateWeightBasedPricePaise(customWeightG)
-        : variant?.sellingPricePaise ??
-          (variant ? product.sellingPricePaise + variant.priceDeltaPaise : product.sellingPricePaise);
+        ? Math.max(baseSellingPaise, calculateWeightBasedPricePaise(customWeightG))
+        : baseSellingPaise;
       const unitMrpPaise = Math.max(unitPricePaise, product.mrpPaise);
 
       subtotalSellingPaise += unitPricePaise * line.quantity;
@@ -671,7 +794,7 @@ export async function registerOrderRoutes(
         title: `New Order ${order.orderNumber} (₹${Math.round(order.totalAmountPaise / 100)})`,
         body: `Customer ${addressSnapshot.fullName} • ${body.paymentMethod} • ${orderItemsCreate.length} item(s).`,
         type: 'NEW_ORDER',
-        linkUrl: '/adminlim067',
+        linkUrl: '/',
         gateway: effectiveGateway,
       }).catch(() => {}),
     ];
@@ -723,7 +846,12 @@ export async function registerOrderRoutes(
     return reply.status(201).send({ order: serializeOrder(order) });
   });
 
-  app.post('/api/v1/orders/:orderNumber/payment/razorpay/order', async (request) => {
+  app.post('/api/v1/orders/:orderNumber/payment/razorpay/order', async (request, reply) => {
+    await enforceRateLimit(request, reply, redis, {
+      namespace: 'payment_init',
+      max: 20,
+      windowMs: 10 * 60 * 1000,
+    });
     const auth = await requireActiveSession(request, prisma, jwtSecret);
     const { orderNumber } = z.object({ orderNumber: z.string().min(3) }).parse(request.params);
     const normalized = orderNumber.startsWith('#') ? orderNumber : `#${orderNumber}`;
@@ -804,7 +932,12 @@ export async function registerOrderRoutes(
     };
   });
 
-  app.post('/api/v1/orders/:orderNumber/payment/confirm', async (request) => {
+  app.post('/api/v1/orders/:orderNumber/payment/confirm', async (request, reply) => {
+    await enforceRateLimit(request, reply, redis, {
+      namespace: 'payment_confirm',
+      max: 15,
+      windowMs: 10 * 60 * 1000,
+    });
     const auth = await requireActiveSession(request, prisma, jwtSecret);
     const { orderNumber } = z.object({ orderNumber: z.string().min(3) }).parse(request.params);
     const body = confirmPaymentSchema.parse(request.body);
@@ -829,14 +962,49 @@ export async function registerOrderRoutes(
         reason: 'IDOR attempt to confirm payment on another customer order.',
       });
     }
+    if (order.paymentMethod === 'COD') {
+      throw new AppError(
+        'Cash on Delivery orders cannot be marked paid from checkout.',
+        400,
+        'COD_CONFIRM_FORBIDDEN'
+      );
+    }
+    if (order.status === 'CANCELLED') {
+      throw new AppError('Cannot confirm payment for a cancelled order.', 400, 'ORDER_CANCELLED');
+    }
+
+    if (body.providerPaymentId && typeof prisma.payment?.findFirst === 'function') {
+      const replayed = await prisma.payment.findFirst({
+        where: {
+          providerPaymentId: body.providerPaymentId,
+          orderId: { not: order.id },
+        },
+        select: { id: true },
+      });
+      if (replayed && !order.payments.some((p) => p.id === replayed.id)) {
+        throw new AppError(
+          'This payment transaction has already been applied to another order.',
+          400,
+          'PAYMENT_REPLAY_DETECTED'
+        );
+      }
+    }
 
     const rzpConfigured = isRazorpayConfigured(razorpay);
+    const expectedRzpOrderId = order.payments[0]?.providerOrderId;
     if (rzpConfigured && body.provider === 'razorpay') {
       if (!body.providerOrderId || !body.providerPaymentId || !body.signature) {
         throw new AppError(
           'Missing Razorpay payment signature fields (razorpay_order_id, razorpay_payment_id, razorpay_signature).',
           400,
           'RAZORPAY_SIGNATURE_REQUIRED'
+        );
+      }
+      if (expectedRzpOrderId && expectedRzpOrderId !== body.providerOrderId) {
+        throw new AppError(
+          'Razorpay order ID does not match this order.',
+          400,
+          'RAZORPAY_ORDER_MISMATCH'
         );
       }
       const valid = verifyRazorpayPaymentSignature({
@@ -846,15 +1014,30 @@ export async function registerOrderRoutes(
         razorpaySignature: body.signature,
       });
       if (!valid) {
-        await recordTamperAttempt({
-          prisma,
-          userId: auth.userId,
-          ipAddress: request.ip,
-          endpoint: `/api/v1/orders/${orderNumber}/payment/confirm`,
-          reason: 'Invalid/tampered Razorpay payment signature.',
-        });
+        throw new AppError(
+          'Invalid or tampered Razorpay payment signature.',
+          400,
+          'INVALID_PAYMENT_SIGNATURE'
+        );
+      }
+
+      const gatewayPayment = await fetchRazorpayPayment(razorpay!, body.providerPaymentId);
+      if (
+        (gatewayPayment.status !== 'captured' && gatewayPayment.status !== 'authorized') ||
+        gatewayPayment.currency !== 'INR' ||
+        gatewayPayment.amount !== order.totalAmountPaise ||
+        (gatewayPayment.order_id && gatewayPayment.order_id !== body.providerOrderId)
+      ) {
+        throw new AppError(
+          'Gateway payment amount, currency, or status verification failed.',
+          400,
+          'PAYMENT_VERIFICATION_FAILED'
+        );
       }
     } else if (body.providerOrderId && body.providerPaymentId && body.signature) {
+      if (prodRuntime && isInsecureDevSecret(paymentWebhookSecret)) {
+        throw new AppError('Payment verification secret not configured.', 503, 'PAYMENT_CONFIG_ERROR');
+      }
       const expected = crypto
         .createHmac('sha256', paymentWebhookSecret)
         .update(`${body.providerOrderId}|${body.providerPaymentId}`)
@@ -863,14 +1046,18 @@ export async function registerOrderRoutes(
         expected.length !== body.signature.length ||
         !crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(body.signature))
       ) {
-        await recordTamperAttempt({
-          prisma,
-          userId: auth.userId,
-          ipAddress: request.ip,
-          endpoint: `/api/v1/orders/${orderNumber}/payment/confirm`,
-          reason: 'Invalid/tampered payment confirmation signature.',
-        });
+        throw new AppError(
+          'Invalid or tampered payment confirmation signature.',
+          400,
+          'INVALID_PAYMENT_SIGNATURE'
+        );
       }
+    } else {
+      throw new AppError(
+        'Verified payment signature is required to confirm payment.',
+        400,
+        'PAYMENT_VERIFICATION_REQUIRED'
+      );
     }
 
     const orderUpdateOp = prisma.order.update({
@@ -938,7 +1125,7 @@ export async function registerOrderRoutes(
         title: `Payment Confirmed: ${order.orderNumber}`,
         body: `₹${Math.round(order.totalAmountPaise / 100)} received via ${body.provider.toUpperCase()} (${body.providerPaymentId ?? 'verified'}).`,
         type: 'PAYMENT_PAID',
-        linkUrl: '/adminlim067',
+        linkUrl: '/',
         gateway: effectiveGateway,
       }),
     ]);
@@ -969,6 +1156,9 @@ export async function registerOrderRoutes(
         parsed: Record<string, unknown>;
       };
       const secret = getEffectiveRazorpayWebhookSecret(razorpay);
+      if (!secret || (prodRuntime && isInsecureDevSecret(secret))) {
+        throw new AppError('Webhook verification is not safely configured', 503, 'WEBHOOK_NOT_CONFIGURED');
+      }
 
       if (
         typeof sig !== 'string' ||
@@ -1019,6 +1209,28 @@ export async function registerOrderRoutes(
 
       if (!nextStatus) {
         return { received: true, event };
+      }
+
+      if (razorpayPaymentId && typeof prisma.payment?.findFirst === 'function') {
+        const replayed = await prisma.payment.findFirst({
+          where: {
+            providerPaymentId: razorpayPaymentId,
+            orderId: { not: paymentRow.order.id },
+          },
+          select: { id: true },
+        });
+        if (replayed && replayed.id !== paymentRow.id) {
+          throw new AppError('Replayed payment transaction detected', 400, 'PAYMENT_REPLAY_DETECTED');
+        }
+      }
+
+      if (
+        nextStatus === 'PAID' &&
+        typeof paymentEntity.amount === 'number' &&
+        typeof paymentRow.order.totalAmountPaise === 'number' &&
+        Number(paymentEntity.amount) !== paymentRow.order.totalAmountPaise
+      ) {
+        throw new AppError('Payment amount does not match order total', 400, 'PAYMENT_AMOUNT_MISMATCH');
       }
 
       await prisma.$transaction([
@@ -1085,6 +1297,9 @@ export async function registerOrderRoutes(
   });
 
   app.post('/api/v1/payments/webhook', async (request) => {
+    if (prodRuntime && isInsecureDevSecret(paymentWebhookSecret)) {
+      throw new AppError('Payment webhook secret is not safely configured', 503, 'WEBHOOK_NOT_CONFIGURED');
+    }
     const sig = request.headers['x-webhook-signature'];
     const rawStr = JSON.stringify(request.body ?? {});
     const expected = crypto
@@ -1116,6 +1331,19 @@ export async function registerOrderRoutes(
     });
     if (!order) {
       throw new AppError('Order not found for webhook', 404, 'ORDER_NOT_FOUND');
+    }
+
+    if (typeof prisma.payment?.findFirst === 'function') {
+      const replayed = await prisma.payment.findFirst({
+        where: {
+          providerPaymentId: payload.providerPaymentId,
+          orderId: { not: order.id },
+        },
+        select: { id: true },
+      });
+      if (replayed && !order.payments.some((p) => p.id === replayed.id)) {
+        throw new AppError('Replayed payment transaction detected', 400, 'PAYMENT_REPLAY_DETECTED');
+      }
     }
 
     await prisma.$transaction(async (tx) => {
@@ -1153,9 +1381,7 @@ export async function registerOrderRoutes(
   });
 
   app.patch('/api/v1/orders/:id/status', async (request) => {
-    const auth = requireAdminAuth
-      ? requireAdminUser(request, jwtSecret)
-      : getOptionalAuthUser(request, jwtSecret);
+    const auth = enforceAdminAccess(request, adminEnvGuard);
     const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
     const body = updateStatusSchema.parse(request.body);
 
@@ -1320,7 +1546,7 @@ export async function registerOrderRoutes(
         title: `Order Cancelled: ${existing.orderNumber}`,
         body: `Customer cancelled before shipping. Reason: ${body.reason}`,
         type: 'ORDER_CANCELLED',
-        linkUrl: '/adminlim067',
+        linkUrl: '/',
         gateway: effectiveGateway,
       }),
     ]);
@@ -1393,7 +1619,7 @@ export async function registerOrderRoutes(
         title: `${body.type} Request: ${existing.orderNumber}`,
         body: `Reason: ${body.reason}`,
         type: 'RETURN_REQUEST',
-        linkUrl: '/adminlim067',
+        linkUrl: '/',
         gateway: effectiveGateway,
       }),
     ]);
