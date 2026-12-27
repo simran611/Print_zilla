@@ -641,6 +641,8 @@ export const adminService = {
     discountValue: number;
     minOrderInr?: number;
     maxDiscountInr?: number | null;
+    maxUses?: number | null;
+    expiresAt?: string | null;
     firstOrderOnly?: boolean;
   }): Promise<void> {
     await apiPost('/api/v1/admin/coupons', payload);

@@ -280,8 +280,9 @@ export async function registerOrderRoutes(
   app.post('/api/v1/coupons/validate', async (request, reply) => {
     await enforceRateLimit(request, reply, redis, {
       namespace: 'coupons_validate',
-      max: 20,
-      windowMs: 5 * 60 * 1000,
+      max: 10,
+      windowMs: 10 * 60 * 1000,
+      message: 'Too many discount code attempts. Please try again later.',
     });
     const auth = getOptionalAuthUser(request, jwtSecret);
     const body = z
@@ -371,13 +372,31 @@ export async function registerOrderRoutes(
     } else if (typeof body.subtotalInr === 'number') {
       subtotalPaise = Math.round(body.subtotalInr * 100);
     }
-    const { coupon, couponDiscountPaise } = await validateAndComputeCoupon({
-      prisma,
-      code: body.code,
-      subtotalAfterBulkPaise: subtotalPaise,
-      userId: auth?.userId ?? null,
-    });
+    let validatedCoupon: Awaited<ReturnType<typeof validateAndComputeCoupon>>;
+    try {
+      validatedCoupon = await validateAndComputeCoupon({
+        prisma,
+        code: body.code,
+        subtotalAfterBulkPaise: subtotalPaise,
+        userId: auth?.userId ?? null,
+      });
+    } catch (err) {
+      if (
+        err instanceof AppError &&
+        ['COUPON_NOT_FOUND', 'COUPON_EXPIRED', 'COUPON_LIMIT_REACHED', 'COUPON_FIRST_ORDER_ONLY'].includes(
+          err.code
+        )
+      ) {
+        throw new AppError(
+          'Discount code is invalid or unavailable.',
+          400,
+          'INVALID_COUPON'
+        );
+      }
+      throw err;
+    }
 
+    const { coupon, couponDiscountPaise } = validatedCoupon;
     const finalSubtotalPaise = Math.max(0, subtotalPaise - couponDiscountPaise);
     const deliveryFeePaise =
       finalSubtotalPaise >= FREE_DELIVERY_THRESHOLD_PAISE || finalSubtotalPaise === 0
@@ -388,8 +407,6 @@ export async function registerOrderRoutes(
       valid: true,
       code: coupon.code,
       title: coupon.title,
-      discountType: coupon.discountType,
-      discountValue: coupon.discountValue,
       discountInr: Math.round(couponDiscountPaise / 100),
       finalSubtotalInr: Math.round(finalSubtotalPaise / 100),
       deliveryFeeInr: Math.round(deliveryFeePaise / 100),

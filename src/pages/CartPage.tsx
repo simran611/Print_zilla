@@ -98,7 +98,7 @@ export const CartPage: React.FC = () => {
                     type="text"
                     value={couponInput}
                     onChange={(e) => setCouponInput(e.target.value.toUpperCase())}
-                    placeholder="Try WELCOME10 or PRINT100"
+                    placeholder="Enter discount code"
                     className="flex-1 h-9 px-3 rounded-lg border border-[#E6E2D8] text-xs font-bold uppercase"
                   />
                   <button

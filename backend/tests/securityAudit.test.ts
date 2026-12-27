@@ -393,4 +393,94 @@ describe('Security Audit & Hardening Verification', () => {
 
     await app.close();
   });
+
+  it('hides discount code existence/rules from external attackers and rate-limits guessing (429)', async () => {
+    const prodEnv = parseEnv({
+      NODE_ENV: 'production',
+      AUTH_SECRET: PROD_SECRET,
+      DATABASE_URL: 'postgresql://postgres:secret@localhost:5432/print_zilla',
+    });
+
+    const findUnique = vi
+      .fn()
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({
+        id: 'c-exp',
+        code: 'EXPIRED99',
+        title: 'Expired VIP',
+        discountType: 'PERCENT',
+        discountValue: 50,
+        minOrderPaise: 0,
+        maxDiscountPaise: null,
+        maxUses: 10,
+        usedCount: 10,
+        firstOrderOnly: false,
+        isActive: true,
+        expiresAt: new Date(Date.now() - 10_000),
+      })
+      .mockResolvedValue({
+        id: 'c-ok',
+        code: 'SECRET-VIP88',
+        title: 'VIP Discount',
+        discountType: 'PERCENT',
+        discountValue: 20,
+        minOrderPaise: 0,
+        maxDiscountPaise: 50_000,
+        maxUses: 5,
+        usedCount: 0,
+        firstOrderOnly: false,
+        isActive: true,
+        expiresAt: null,
+      });
+
+    const mockPrisma = { coupon: { findUnique } } as unknown as PrismaClient;
+    const { app } = await buildApp({
+      env: prodEnv,
+      prisma: mockPrisma,
+      redis: createMockRedis(),
+      logger: false,
+    });
+
+    const missingRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/coupons/validate',
+      payload: { code: 'DOESNOTEXIST', subtotalInr: 1000 },
+    });
+    const expiredRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/coupons/validate',
+      payload: { code: 'EXPIRED99', subtotalInr: 1000 },
+    });
+    expect(missingRes.statusCode).toBe(400);
+    expect(expiredRes.statusCode).toBe(400);
+    expect(missingRes.json().error.code).toBe('INVALID_COUPON');
+    expect(expiredRes.json().error.code).toBe('INVALID_COUPON');
+    expect(missingRes.json().error.message).toBe(expiredRes.json().error.message);
+
+    // Valid code strips internal discountType / discountValue
+    const validRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/coupons/validate',
+      payload: { code: 'SECRET-VIP88', subtotalInr: 1000 },
+    });
+    expect(validRes.statusCode).toBe(200);
+    expect(validRes.json().discountType).toBeUndefined();
+    expect(validRes.json().discountValue).toBeUndefined();
+
+    // Brute-force guessing triggers 429
+    let rateLimited = false;
+    for (let i = 0; i < 12; i++) {
+      const attempt = await app.inject({
+        method: 'POST',
+        url: '/api/v1/coupons/validate',
+        payload: { code: `GUESS${i}`, subtotalInr: 1000 },
+      });
+      if (attempt.statusCode === 429) {
+        rateLimited = true;
+        break;
+      }
+    }
+    expect(rateLimited).toBe(true);
+    await app.close();
+  });
 });

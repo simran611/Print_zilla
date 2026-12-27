@@ -1360,6 +1360,17 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }>('/api/v1/coupons/validate', {
       code: code.trim(),
       subtotalInr: cartSummary.subtotalDiscounted,
+      items: cart.map((c) => {
+        const matchedSku = c.product.variantOptions?.find(
+          (v) => v.sizeLabel === c.selectedSize && v.colorName === c.selectedColor
+        )?.sku;
+        return {
+          productId: c.product.id,
+          ...(matchedSku ? { variantSku: matchedSku } : {}),
+          quantity: c.quantity,
+          ...(c.customWeightGrams ? { customWeightGrams: c.customWeightGrams } : {}),
+        };
+      }),
     });
     const next = { code: res.code, title: res.title, discountInr: res.discountInr };
     setAppliedCoupon(next);

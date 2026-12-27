@@ -1,5 +1,16 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { MessageSquare, Plus, RefreshCw, RotateCcw, Tag, Trash2 } from 'lucide-react';
+import {
+  Check,
+  Copy,
+  MessageSquare,
+  Plus,
+  RefreshCw,
+  RotateCcw,
+  ShieldCheck,
+  Sparkles,
+  Tag,
+  Trash2,
+} from 'lucide-react';
 import {
   adminService,
   type AdminCouponItem,
@@ -9,10 +20,33 @@ import {
 
 interface Props {
   onToast: (t: { title: string; description?: string; variant?: 'default' | 'gold' | 'error' }) => void;
+  initialSubTab?: 'coupons' | 'qa' | 'returns';
+  lockSubTab?: boolean;
 }
 
-export const MarketplaceOpsPanel: React.FC<Props> = ({ onToast }) => {
-  const [subTab, setSubTab] = useState<'coupons' | 'qa' | 'returns'>('coupons');
+function generateSecureDiscountCode(): string {
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const bytes = new Uint8Array(8);
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < bytes.length; i++) {
+      bytes[i] = Math.floor(Math.random() * 256);
+    }
+  }
+  let suffix = '';
+  for (let i = 0; i < bytes.length; i++) {
+    suffix += alphabet[bytes[i] % alphabet.length];
+  }
+  return `PRNT-${suffix}`;
+}
+
+export const MarketplaceOpsPanel: React.FC<Props> = ({
+  onToast,
+  initialSubTab = 'coupons',
+  lockSubTab = false,
+}) => {
+  const [subTab, setSubTab] = useState<'coupons' | 'qa' | 'returns'>(initialSubTab);
   const [coupons, setCoupons] = useState<AdminCouponItem[]>([]);
   const [questions, setQuestions] = useState<AdminQuestionItem[]>([]);
   const [returns, setReturns] = useState<AdminReturnRequestItem[]>([]);
@@ -24,7 +58,10 @@ export const MarketplaceOpsPanel: React.FC<Props> = ({ onToast }) => {
   const [discountValue, setDiscountValue] = useState('10');
   const [minOrderInr, setMinOrderInr] = useState('499');
   const [maxDiscountInr, setMaxDiscountInr] = useState('250');
+  const [maxUses, setMaxUses] = useState('');
+  const [expiresAtDate, setExpiresAtDate] = useState('');
   const [firstOrderOnly, setFirstOrderOnly] = useState(false);
+  const [copiedCode, setCopiedCode] = useState<string | null>(null);
 
   const [answerDrafts, setAnswerDrafts] = useState<Record<string, string>>({});
   const [returnNoteDrafts, setReturnNoteDrafts] = useState<Record<string, string>>({});
@@ -57,10 +94,14 @@ export const MarketplaceOpsPanel: React.FC<Props> = ({ onToast }) => {
 
   const handleCreateCoupon = async (e: React.FormEvent) => {
     e.preventDefault();
+    const parsedMaxUses = maxUses.trim() ? Number.parseInt(maxUses, 10) : null;
+    const parsedExpiry = expiresAtDate.trim()
+      ? new Date(`${expiresAtDate}T23:59:59.000Z`).toISOString()
+      : null;
     try {
       await adminService.createCoupon({
         code: code.trim().toUpperCase(),
-        title: title.trim(),
+        title: title.trim() || `${discountValue}${discountType === 'PERCENT' ? '%' : ' INR'} Private Discount`,
         discountType,
         discountValue: Number.parseInt(discountValue, 10) || 10,
         minOrderInr: Number.parseInt(minOrderInr, 10) || 0,
@@ -68,18 +109,33 @@ export const MarketplaceOpsPanel: React.FC<Props> = ({ onToast }) => {
           discountType === 'PERCENT' && maxDiscountInr.trim()
             ? Number.parseInt(maxDiscountInr, 10)
             : null,
+        maxUses: parsedMaxUses && parsedMaxUses > 0 ? parsedMaxUses : null,
+        expiresAt: parsedExpiry,
         firstOrderOnly,
       });
       setCode('');
       setTitle('');
-      onToast({ title: 'Promo code created', variant: 'gold' });
+      setMaxUses('');
+      setExpiresAtDate('');
+      onToast({ title: 'Secure discount code created', variant: 'gold' });
       await loadAll();
     } catch (err) {
       onToast({
-        title: 'Failed to create coupon',
+        title: 'Failed to create discount code',
         description: err instanceof Error ? err.message : 'Try again',
         variant: 'error',
       });
+    }
+  };
+
+  const handleCopyCode = async (couponCode: string) => {
+    try {
+      await navigator.clipboard.writeText(couponCode);
+      setCopiedCode(couponCode);
+      setTimeout(() => setCopiedCode(null), 1800);
+      onToast({ title: `Copied ${couponCode}`, variant: 'gold' });
+    } catch {
+      onToast({ title: 'Discount Code', description: couponCode });
     }
   };
 
@@ -88,10 +144,14 @@ export const MarketplaceOpsPanel: React.FC<Props> = ({ onToast }) => {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-extrabold text-[#111111]">
-            Promo Coupons, Customer Q&amp;A &amp; Returns
+            {lockSubTab && subTab === 'coupons'
+              ? 'Private Discount Code Generator'
+              : 'Promo Coupons, Customer Q&A & Returns'}
           </h1>
           <p className="text-xs text-zinc-500 mt-0.5">
-            Manage discount codes, answer product questions, and approve replacements or refunds.
+            {lockSubTab && subTab === 'coupons'
+              ? 'Generate unguessable checkout discount codes with usage caps & expiry. Protected server-side.'
+              : 'Manage discount codes, answer product questions, and approve replacements or refunds.'}
           </p>
         </div>
         <button
@@ -104,61 +164,80 @@ export const MarketplaceOpsPanel: React.FC<Props> = ({ onToast }) => {
         </button>
       </div>
 
-      <div className="flex flex-wrap gap-2">
-        {[
-          { id: 'coupons' as const, label: `Promo Coupons (${coupons.length})`, icon: Tag },
-          {
-            id: 'qa' as const,
-            label: `Product Q&A (${questions.filter((q) => !q.answer).length} unanswered)`,
-            icon: MessageSquare,
-          },
-          {
-            id: 'returns' as const,
-            label: `Returns & Replacements (${returns.filter((r) => r.status === 'REQUESTED').length} pending)`,
-            icon: RotateCcw,
-          },
-        ].map(({ id, label, icon: Icon }) => (
-          <button
-            key={id}
-            type="button"
-            onClick={() => setSubTab(id)}
-            className={`px-4 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer ${
-              subTab === id
-                ? 'bg-[#111111] text-[#EAD28B]'
-                : 'bg-white border border-[#E6E2D8] text-zinc-700 hover:border-[#C69A3B]'
-            }`}
-          >
-            <Icon className="w-3.5 h-3.5" />
-            {label}
-          </button>
-        ))}
-      </div>
+      {!lockSubTab && (
+        <div className="flex flex-wrap gap-2">
+          {[
+            { id: 'coupons' as const, label: `Promo Coupons (${coupons.length})`, icon: Tag },
+            {
+              id: 'qa' as const,
+              label: `Product Q&A (${questions.filter((q) => !q.answer).length} unanswered)`,
+              icon: MessageSquare,
+            },
+            {
+              id: 'returns' as const,
+              label: `Returns & Replacements (${returns.filter((r) => r.status === 'REQUESTED').length} pending)`,
+              icon: RotateCcw,
+            },
+          ].map(({ id, label, icon: Icon }) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => setSubTab(id)}
+              className={`px-4 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer ${
+                subTab === id
+                  ? 'bg-[#111111] text-[#EAD28B]'
+                  : 'bg-white border border-[#E6E2D8] text-zinc-700 hover:border-[#C69A3B]'
+              }`}
+            >
+              <Icon className="w-3.5 h-3.5" />
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
 
       {subTab === 'coupons' && (
         <div className="space-y-4">
+          <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 px-4 py-2.5 flex items-center gap-2.5 text-xs text-emerald-900">
+            <ShieldCheck className="w-4 h-4 text-emerald-700 shrink-0" />
+            <span>
+              <strong>Protected from external attackers:</strong> Discount codes are stored server-side only, never bundled into public website JavaScript or public APIs, and rate-limited (10 guesses / 10 min) with generic error messages during checkout.
+            </span>
+          </div>
+
           <form
             onSubmit={handleCreateCoupon}
-            className="bg-white rounded-xl border border-[#E6E2D8] p-5 space-y-3 text-xs"
+            className="bg-white rounded-xl border border-[#E6E2D8] p-5 space-y-3.5 text-xs"
           >
-            <h2 className="text-sm font-bold text-[#111111] flex items-center gap-1.5">
-              <Plus className="w-4 h-4 text-[#9E7722]" />
-              Create Promo Code
-            </h2>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-sm font-bold text-[#111111] flex items-center gap-1.5">
+                <Plus className="w-4 h-4 text-[#9E7722]" />
+                Create / Generate Discount Code
+              </h2>
+              <button
+                type="button"
+                onClick={() => setCode(generateSecureDiscountCode())}
+                className="px-3 h-8 rounded-lg bg-[#FAF3DE] border border-[#DFC067] text-[#8E6919] font-extrabold inline-flex items-center gap-1.5 hover:bg-[#f4e9c4] cursor-pointer"
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                Generate Secure Random Code
+              </button>
+            </div>
             <div className="grid grid-cols-1 sm:grid-cols-6 gap-2.5">
               <input
                 type="text"
                 required
                 value={code}
                 onChange={(e) => setCode(e.target.value.toUpperCase())}
-                placeholder="Code (e.g. FESTIVE15)"
-                className="h-9 px-3 rounded-lg border border-[#E6E2D8] font-bold uppercase"
+                placeholder="Code (e.g. PRNT-8X4M)"
+                className="h-9 px-3 rounded-lg border border-[#E6E2D8] font-bold uppercase font-mono"
               />
               <input
                 type="text"
                 required
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
-                placeholder="Offer title"
+                placeholder="Internal label / offer title"
                 className="sm:col-span-2 h-9 px-3 rounded-lg border border-[#E6E2D8]"
               />
               <select
@@ -200,6 +279,26 @@ export const MarketplaceOpsPanel: React.FC<Props> = ({ onToast }) => {
                     />
                   </label>
                 )}
+                <label className="inline-flex items-center gap-1.5">
+                  <span className="text-zinc-600">Max Uses:</span>
+                  <input
+                    type="number"
+                    min={1}
+                    value={maxUses}
+                    onChange={(e) => setMaxUses(e.target.value)}
+                    placeholder="Unlimited"
+                    className="w-24 h-8 px-2 rounded-lg border border-[#E6E2D8]"
+                  />
+                </label>
+                <label className="inline-flex items-center gap-1.5">
+                  <span className="text-zinc-600">Expires:</span>
+                  <input
+                    type="date"
+                    value={expiresAtDate}
+                    onChange={(e) => setExpiresAtDate(e.target.value)}
+                    className="h-8 px-2 rounded-lg border border-[#E6E2D8]"
+                  />
+                </label>
                 <label className="inline-flex items-center gap-1.5 font-semibold cursor-pointer">
                   <input
                     type="checkbox"
@@ -214,51 +313,72 @@ export const MarketplaceOpsPanel: React.FC<Props> = ({ onToast }) => {
                 type="submit"
                 className="px-4 h-9 rounded-lg gold-shimmer-btn font-extrabold cursor-pointer"
               >
-                Create Coupon
+                Create Discount Code
               </button>
             </div>
           </form>
 
           <div className="bg-white rounded-xl border border-[#E6E2D8] divide-y divide-[#EFECE4]">
-            {coupons.map((c) => (
-              <div key={c.id} className="p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
-                <div>
-                  <div className="flex items-center gap-2">
-                    <span className="px-2.5 py-0.5 rounded bg-[#111111] text-[#EAD28B] font-extrabold">
-                      {c.code}
-                    </span>
-                    <span className="font-bold text-[#111111]">{c.title}</span>
-                  </div>
-                  <p className="text-zinc-500 mt-1">
-                    {c.discountType === 'PERCENT' ? `${c.discountValue}% off` : `₹${c.discountValue} flat off`}
-                    {c.maxDiscountInr ? ` (up to ₹${c.maxDiscountInr})` : ''} • Min ₹{c.minOrderInr} • Used{' '}
-                    <strong>{c.usedCount}</strong> time(s){c.firstOrderOnly ? ' • First Order Only' : ''}
-                  </p>
-                </div>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      void adminService.updateCoupon(c.id, { isActive: !c.isActive }).then(loadAll)
-                    }
-                    className={`px-3 py-1.5 rounded-lg font-bold cursor-pointer border ${
-                      c.isActive
-                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                        : 'bg-zinc-100 text-zinc-600 border-zinc-200'
-                    }`}
-                  >
-                    {c.isActive ? 'Active' : 'Paused'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void adminService.deleteCoupon(c.id).then(loadAll)}
-                    className="p-2 rounded-lg border border-[#E6E2D8] text-zinc-500 hover:text-red-600 cursor-pointer"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                </div>
+            {coupons.length === 0 ? (
+              <div className="p-8 text-center text-xs text-zinc-500">
+                No discount codes created yet. Generate a random code above to share privately with customers.
               </div>
-            ))}
+            ) : (
+              coupons.map((c) => (
+                <div key={c.id} className="p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <span className="px-2.5 py-0.5 rounded bg-[#111111] text-[#EAD28B] font-extrabold font-mono">
+                        {c.code}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => void handleCopyCode(c.code)}
+                        className="p-1 rounded border border-[#E6E2D8] text-zinc-600 hover:text-[#111111] cursor-pointer"
+                        title="Copy discount code"
+                      >
+                        {copiedCode === c.code ? (
+                          <Check className="w-3.5 h-3.5 text-emerald-600" />
+                        ) : (
+                          <Copy className="w-3.5 h-3.5" />
+                        )}
+                      </button>
+                      <span className="font-bold text-[#111111]">{c.title}</span>
+                    </div>
+                    <p className="text-zinc-500 mt-1">
+                      {c.discountType === 'PERCENT' ? `${c.discountValue}% off` : `₹${c.discountValue} flat off`}
+                      {c.maxDiscountInr ? ` (up to ₹${c.maxDiscountInr})` : ''} • Min ₹{c.minOrderInr} • Used{' '}
+                      <strong>{c.usedCount}</strong>
+                      {c.maxUses ? `/${c.maxUses}` : ''} time(s)
+                      {c.expiresAt ? ` • Expires ${new Date(c.expiresAt).toLocaleDateString('en-IN')}` : ''}
+                      {c.firstOrderOnly ? ' • First Order Only' : ''}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void adminService.updateCoupon(c.id, { isActive: !c.isActive }).then(loadAll)
+                      }
+                      className={`px-3 py-1.5 rounded-lg font-bold cursor-pointer border ${
+                        c.isActive
+                          ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                          : 'bg-zinc-100 text-zinc-600 border-zinc-200'
+                      }`}
+                    >
+                      {c.isActive ? 'Active' : 'Paused'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void adminService.deleteCoupon(c.id).then(loadAll)}
+                      className="p-2 rounded-lg border border-[#E6E2D8] text-zinc-500 hover:text-red-600 cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              ))
+            )}
           </div>
         </div>
       )}

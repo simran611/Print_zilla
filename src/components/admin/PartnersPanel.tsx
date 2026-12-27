@@ -6,6 +6,7 @@ import {
   Link2,
   Plus,
   RefreshCw,
+  Tag,
   Trash2,
   Wallet,
 } from 'lucide-react';
@@ -14,9 +15,10 @@ import { formatINR } from '../../utils/format';
 
 interface Props {
   onToast: (t: { title: string; description?: string; variant?: 'default' | 'gold' | 'error' }) => void;
+  onOpenDiscounts?: () => void;
 }
 
-export const PartnersPanel: React.FC<Props> = ({ onToast }) => {
+export const PartnersPanel: React.FC<Props> = ({ onToast, onOpenDiscounts }) => {
   const [data, setData] = useState<AdminPartnersResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [busyKey, setBusyKey] = useState<string | null>(null);
@@ -200,7 +202,17 @@ export const PartnersPanel: React.FC<Props> = ({ onToast }) => {
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {onOpenDiscounts && (
+            <button
+              type="button"
+              onClick={onOpenDiscounts}
+              className="px-3.5 h-9 rounded-lg bg-[#FAF3DE] border border-[#DFC067] text-xs font-extrabold text-[#8E6919] inline-flex items-center gap-1.5 hover:bg-[#f4e9c4] cursor-pointer"
+            >
+              <Tag className="w-3.5 h-3.5" />
+              Generate Discount Codes
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setShowCreate((prev) => !prev)}

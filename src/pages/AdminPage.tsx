@@ -27,6 +27,7 @@ import {
   ShoppingBag,
   Star,
   Trash2,
+  Tag,
   Upload,
   Users,
   X,
@@ -67,6 +68,7 @@ type AdminTab =
   | 'products'
   | 'customers'
   | 'sync'
+  | 'discounts'
   | 'ops'
   | 'analytics'
   | 'feedback'
@@ -803,7 +805,8 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
     { id: 'products', label: 'Products', icon: <Package className="w-4 h-4" /> },
     { id: 'customers', label: 'Customers', icon: <Users className="w-4 h-4" /> },
     { id: 'sync', label: 'Sync Sources', icon: <Globe className="w-4 h-4" /> },
-    { id: 'ops', label: 'Offers, Q&A & Returns', icon: <RotateCcw className="w-4 h-4" /> },
+    { id: 'discounts', label: 'Discount Codes', icon: <Tag className="w-4 h-4" /> },
+    { id: 'ops', label: 'Q&A & Returns', icon: <RotateCcw className="w-4 h-4" /> },
     { id: 'analytics', label: 'Chats & Analytics', icon: <BarChart3 className="w-4 h-4" /> },
     { id: 'feedback', label: 'Feedback & Leads', icon: <Inbox className="w-4 h-4" /> },
     { id: 'partners', label: 'Partner Links & Earnings', icon: <Link2 className="w-4 h-4" /> },
@@ -2790,8 +2793,15 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
             </div>
           )}
 
+          {/* PRIVATE DISCOUNT CODES GENERATOR TAB */}
+          {tab === 'discounts' && (
+            <MarketplaceOpsPanel initialSubTab="coupons" lockSubTab onToast={pushToast} />
+          )}
+
           {/* OFFERS, Q&A & RETURNS TAB */}
-          {tab === 'ops' && <MarketplaceOpsPanel onToast={pushToast} />}
+          {tab === 'ops' && (
+            <MarketplaceOpsPanel initialSubTab="qa" onToast={pushToast} />
+          )}
 
           {/* CHATS & ANALYTICS TAB */}
           {tab === 'analytics' && <ChatsAnalyticsPanel onToast={pushToast} />}
@@ -2800,7 +2810,12 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
           {tab === 'feedback' && <FeedbackLeadsPanel onToast={pushToast} />}
 
           {/* PARTNER LINKS & EARNINGS TAB */}
-          {tab === 'partners' && <PartnersPanel onToast={pushToast} />}
+          {tab === 'partners' && (
+            <PartnersPanel
+              onToast={pushToast}
+              onOpenDiscounts={() => setTab('discounts')}
+            />
+          )}
 
           {/* SYSTEM HEALTH TAB */}
           {tab === 'health' && <SystemHealthPanel onToast={pushToast} />}

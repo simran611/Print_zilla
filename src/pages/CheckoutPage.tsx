@@ -816,7 +816,7 @@ export const CheckoutPage: React.FC = () => {
                         type="text"
                         value={couponInput}
                         onChange={(e) => setCouponInput(e.target.value.toUpperCase())}
-                        placeholder="WELCOME10 / PRINT100"
+                        placeholder="Enter discount code"
                         className="flex-1 h-8 px-2.5 rounded-lg border border-[#E6E2D8] bg-white text-xs font-bold uppercase"
                       />
                       <button
