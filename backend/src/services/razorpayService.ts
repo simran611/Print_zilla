@@ -67,30 +67,84 @@ export async function createRazorpayOrder(
     );
   }
 
-  const client = new Razorpay({
-    key_id: keyId,
-    key_secret: keySecret,
-  });
+  const receipt = params.receipt.slice(0, 40);
+  const currency = params.currency ?? 'INR';
 
   try {
-    const data = await client.orders.create({
-      amount: amountPaise,
-      currency: params.currency ?? 'INR',
-      receipt: params.receipt.slice(0, 40),
-      payment_capture: true,
-      ...(params.notes ? { notes: params.notes } : {}),
+    const RazorpayCtor =
+      (Razorpay as unknown as { default?: typeof Razorpay }).default ?? Razorpay;
+
+    if (typeof RazorpayCtor === 'function') {
+      try {
+        const client = new RazorpayCtor({
+          key_id: keyId,
+          key_secret: keySecret,
+        });
+
+        const data = await client.orders.create({
+          amount: amountPaise,
+          currency,
+          receipt,
+          payment_capture: true,
+          ...(params.notes ? { notes: params.notes } : {}),
+        });
+
+        if (data?.id) {
+          return {
+            id: data.id,
+            amount: Number(data.amount ?? amountPaise),
+            currency: String(data.currency ?? currency),
+            receipt: String(data.receipt ?? receipt),
+            status: String(data.status ?? 'created'),
+          };
+        }
+      } catch (sdkErr) {
+        const rzpErr = sdkErr as { statusCode?: number; error?: { description?: string } };
+        if (rzpErr?.statusCode === 400 || rzpErr?.statusCode === 401) {
+          throw sdkErr;
+        }
+        // Fall through to native fetch transport if SDK CJS/axios fails in serverless runtime
+      }
+    }
+
+    // Fallback direct REST call if CJS/ESM bundler wraps SDK unexpectedly
+    const authHeader = Buffer.from(`${keyId}:${keySecret}`).toString('base64');
+    const res = await fetch('https://api.razorpay.com/v1/orders', {
+      method: 'POST',
+      headers: {
+        Authorization: `Basic ${authHeader}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        amount: amountPaise,
+        currency,
+        receipt,
+        payment_capture: 1,
+        ...(params.notes ? { notes: params.notes } : {}),
+      }),
     });
 
-    if (!data?.id) {
+    if (!res.ok) {
+      const bodyText = await res.text().catch(() => '');
+      const errCode = res.status === 401 ? 401 : res.status === 400 ? 400 : 500;
+      throw new AppError(
+        `Razorpay order creation failed (${res.status}): ${bodyText.slice(0, 180)}`,
+        errCode,
+        res.status === 401 ? 'RAZORPAY_AUTH_FAILED' : 'RAZORPAY_ORDER_FAILED'
+      );
+    }
+
+    const restData = (await res.json()) as Partial<RazorpayOrderResult>;
+    if (!restData.id) {
       throw new AppError('Razorpay did not return an order ID.', 500, 'RAZORPAY_INVALID_RESPONSE');
     }
 
     return {
-      id: data.id,
-      amount: Number(data.amount ?? amountPaise),
-      currency: String(data.currency ?? 'INR'),
-      receipt: String(data.receipt ?? params.receipt),
-      status: String(data.status ?? 'created'),
+      id: restData.id,
+      amount: Number(restData.amount ?? amountPaise),
+      currency: String(restData.currency ?? currency),
+      receipt: String(restData.receipt ?? receipt),
+      status: String(restData.status ?? 'created'),
     };
   } catch (err) {
     if (err instanceof AppError) throw err;
