@@ -111,6 +111,19 @@ function generateOrderNumber(): string {
   return `#PZ${num}`;
 }
 
+function buildOrderLookupWhere(rawIdentifier: string) {
+  const trimmed = rawIdentifier.trim();
+  const normalized = trimmed.startsWith('#') ? trimmed : `#${trimmed}`;
+  const isUuid =
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(trimmed);
+  return {
+    deletedAt: null,
+    OR: isUuid
+      ? [{ id: trimmed }, { orderNumber: normalized }, { orderNumber: trimmed }]
+      : [{ orderNumber: normalized }, { orderNumber: trimmed }],
+  };
+}
+
 function formatEstimatedDelivery(): Date {
   return new Date(Date.now() + 5 * 24 * 60 * 60 * 1000);
 }
@@ -854,13 +867,9 @@ export async function registerOrderRoutes(
     });
     const auth = await requireActiveSession(request, prisma, jwtSecret);
     const { orderNumber } = z.object({ orderNumber: z.string().min(3) }).parse(request.params);
-    const normalized = orderNumber.startsWith('#') ? orderNumber : `#${orderNumber}`;
 
     const order = await prisma.order.findFirst({
-      where: {
-        deletedAt: null,
-        OR: [{ id: orderNumber }, { orderNumber: normalized }, { orderNumber }],
-      },
+      where: buildOrderLookupWhere(orderNumber),
       include: {
         payments: true,
         user: { select: { fullName: true, email: true, phone: true } },
@@ -941,13 +950,9 @@ export async function registerOrderRoutes(
     const auth = await requireActiveSession(request, prisma, jwtSecret);
     const { orderNumber } = z.object({ orderNumber: z.string().min(3) }).parse(request.params);
     const body = confirmPaymentSchema.parse(request.body);
-    const normalized = orderNumber.startsWith('#') ? orderNumber : `#${orderNumber}`;
 
     const order = await prisma.order.findFirst({
-      where: {
-        deletedAt: null,
-        OR: [{ id: orderNumber }, { orderNumber: normalized }, { orderNumber }],
-      },
+      where: buildOrderLookupWhere(orderNumber),
       include: { payments: true },
     });
     if (!order) {
@@ -1152,14 +1157,8 @@ export async function registerOrderRoutes(
 
     let effectiveAmountPaise = body.amount;
     if (body.orderNumber) {
-      const normalized = body.orderNumber.startsWith('#')
-        ? body.orderNumber
-        : `#${body.orderNumber}`;
       const order = await prisma.order.findFirst({
-        where: {
-          deletedAt: null,
-          OR: [{ id: body.orderNumber }, { orderNumber: normalized }, { orderNumber: body.orderNumber }],
-        },
+        where: buildOrderLookupWhere(body.orderNumber),
         include: { payments: true },
       });
       if (!order) {
@@ -1611,13 +1610,9 @@ export async function registerOrderRoutes(
         reason: z.string().trim().min(3).max(200).default('Cancelled by customer'),
       })
       .parse(request.body ?? {});
-    const normalized = orderNumber.startsWith('#') ? orderNumber : `#${orderNumber}`;
 
     const existing = await prisma.order.findFirst({
-      where: {
-        deletedAt: null,
-        OR: [{ id: orderNumber }, { orderNumber: normalized }, { orderNumber }],
-      },
+      where: buildOrderLookupWhere(orderNumber),
       include: { items: true },
     });
     if (!existing) throw new AppError('Order not found', 404, 'ORDER_NOT_FOUND');
@@ -1712,13 +1707,9 @@ export async function registerOrderRoutes(
         photoUrl: z.string().max(450_000).optional(),
       })
       .parse(request.body);
-    const normalized = orderNumber.startsWith('#') ? orderNumber : `#${orderNumber}`;
 
     const existing = await prisma.order.findFirst({
-      where: {
-        deletedAt: null,
-        OR: [{ id: orderNumber }, { orderNumber: normalized }, { orderNumber }],
-      },
+      where: buildOrderLookupWhere(orderNumber),
     });
     if (!existing) throw new AppError('Order not found', 404, 'ORDER_NOT_FOUND');
     if (existing.userId !== auth.userId) {
