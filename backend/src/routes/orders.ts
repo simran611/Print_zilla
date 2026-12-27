@@ -1133,6 +1133,153 @@ export async function registerOrderRoutes(
     return { order: serializeOrder(updated) };
   });
 
+  // Standard Razorpay Checkout compatibility routes (/api/create-order & /api/verify-payment)
+  app.post('/api/create-order', async (request, reply) => {
+    await enforceRateLimit(request, reply, redis, {
+      namespace: 'razorpay_create_order',
+      max: 20,
+      windowMs: 10 * 60 * 1000,
+    });
+    const auth = await requireActiveSession(request, prisma, jwtSecret);
+    const body = z
+      .object({
+        amount: z.coerce.number().int().min(100, 'Minimum amount is 100 paise'),
+        currency: z.string().trim().min(3).max(8).default('INR'),
+        receipt: z.string().trim().max(40).optional(),
+        orderNumber: z.string().trim().min(3).optional(),
+      })
+      .parse(request.body ?? {});
+
+    let effectiveAmountPaise = body.amount;
+    if (body.orderNumber) {
+      const normalized = body.orderNumber.startsWith('#')
+        ? body.orderNumber
+        : `#${body.orderNumber}`;
+      const order = await prisma.order.findFirst({
+        where: {
+          deletedAt: null,
+          OR: [{ id: body.orderNumber }, { orderNumber: normalized }, { orderNumber: body.orderNumber }],
+        },
+        include: { payments: true },
+      });
+      if (!order) {
+        throw new AppError('Order not found', 404, 'ORDER_NOT_FOUND');
+      }
+      if (order.userId !== auth.userId) {
+        throw new AppError('Forbidden order access', 403, 'FORBIDDEN');
+      }
+      effectiveAmountPaise = order.totalAmountPaise;
+    }
+
+    const rzpOrder = await createRazorpayOrder(razorpay ?? {}, {
+      amountPaise: effectiveAmountPaise,
+      currency: body.currency.toUpperCase(),
+      receipt: body.receipt || `rcpt_${Date.now()}`,
+    });
+
+    return {
+      order_id: rzpOrder.id,
+      amount: rzpOrder.amount,
+      currency: rzpOrder.currency,
+    };
+  });
+
+  app.post('/api/verify-payment', async (request, reply) => {
+    await enforceRateLimit(request, reply, redis, {
+      namespace: 'razorpay_verify_payment',
+      max: 20,
+      windowMs: 10 * 60 * 1000,
+    });
+    const body = z
+      .object({
+        razorpay_order_id: z.string().trim().min(1),
+        razorpay_payment_id: z.string().trim().min(1),
+        razorpay_signature: z.string().trim().min(1),
+      })
+      .parse(request.body ?? {});
+
+    if (!isRazorpayConfigured(razorpay)) {
+      throw new AppError(
+        'Razorpay API credentials are not configured on this server.',
+        500,
+        'RAZORPAY_NOT_CONFIGURED'
+      );
+    }
+
+    const valid = verifyRazorpayPaymentSignature({
+      keySecret: razorpay!.keySecret!.trim(),
+      razorpayOrderId: body.razorpay_order_id,
+      razorpayPaymentId: body.razorpay_payment_id,
+      razorpaySignature: body.razorpay_signature,
+    });
+    if (!valid) {
+      throw new AppError(
+        'Invalid payment signature.',
+        400,
+        'INVALID_PAYMENT_SIGNATURE'
+      );
+    }
+
+    if (typeof prisma.payment?.findFirst === 'function') {
+      const paymentRow = await prisma.payment.findFirst({
+        where: { providerOrderId: body.razorpay_order_id },
+        include: { order: true },
+      });
+      if (paymentRow?.order) {
+        const replayed = await prisma.payment.findFirst({
+          where: {
+            providerPaymentId: body.razorpay_payment_id,
+            orderId: { not: paymentRow.order.id },
+          },
+          select: { id: true },
+        });
+        if (replayed && replayed.id !== paymentRow.id) {
+          throw new AppError(
+            'This payment transaction has already been used.',
+            400,
+            'PAYMENT_REPLAY_DETECTED'
+          );
+        }
+
+        const gatewayPayment = await fetchRazorpayPayment(razorpay!, body.razorpay_payment_id);
+        if (
+          (gatewayPayment.status !== 'captured' && gatewayPayment.status !== 'authorized') ||
+          gatewayPayment.currency !== 'INR' ||
+          gatewayPayment.amount !== paymentRow.order.totalAmountPaise ||
+          (gatewayPayment.order_id && gatewayPayment.order_id !== body.razorpay_order_id)
+        ) {
+          throw new AppError(
+            'Payment amount or status verification failed.',
+            400,
+            'PAYMENT_VERIFICATION_FAILED'
+          );
+        }
+
+        await prisma.$transaction([
+          prisma.payment.update({
+            where: { id: paymentRow.id },
+            data: {
+              provider: 'razorpay',
+              providerOrderId: body.razorpay_order_id,
+              providerPaymentId: body.razorpay_payment_id,
+              status: 'PAID',
+            },
+          }),
+          prisma.order.update({
+            where: { id: paymentRow.order.id },
+            data: { paymentStatus: 'PAID' },
+          }),
+        ]);
+      }
+    }
+
+    return {
+      verified: true,
+      orderId: body.razorpay_order_id,
+      paymentId: body.razorpay_payment_id,
+    };
+  });
+
   // Official Razorpay Webhook (`payment.captured`, `order.paid`, `payment.failed`, `refund.processed`)
   await app.register(async (webhookScope) => {
     webhookScope.addContentTypeParser(

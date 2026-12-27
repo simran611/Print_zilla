@@ -1457,9 +1457,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         prefill?: { name?: string; email?: string; contact?: string };
       }>(`/api/v1/orders/${encodeURIComponent(targetOrderId)}/payment/razorpay/order`, {});
 
-      if (rzpInit.mode !== 'sandbox' && rzpInit.keyId) {
+      const checkoutKeyId = rzpInit.keyId || import.meta.env.VITE_RAZORPAY_KEY_ID || '';
+      if (rzpInit.mode !== 'sandbox' && checkoutKeyId) {
         const rzpSuccess = await openRazorpayCheckout({
-          keyId: rzpInit.keyId,
+          keyId: checkoutKeyId,
           razorpayOrderId: rzpInit.razorpayOrderId,
           amountPaise: rzpInit.amountPaise,
           orderNumber: rzpInit.orderNumber || targetOrderId,

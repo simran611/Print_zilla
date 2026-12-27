@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import Razorpay from 'razorpay';
 import { AppError } from '../middleware/errorHandler.js';
 
 export interface RazorpayConfig {
@@ -36,7 +37,7 @@ export function getEffectiveRazorpayWebhookSecret(config?: RazorpayConfig): stri
 }
 
 /**
- * Create an order on Razorpay Orders API (`POST /v1/orders`).
+ * Create an order on Razorpay Orders API (`POST /v1/orders`) via official Razorpay Node SDK.
  */
 export async function createRazorpayOrder(
   config: RazorpayConfig,
@@ -52,48 +53,71 @@ export async function createRazorpayOrder(
   if (!keyId || !keySecret) {
     throw new AppError(
       'Razorpay API credentials are not configured on this server.',
-      503,
+      401,
       'RAZORPAY_NOT_CONFIGURED'
     );
   }
 
-  const authHeader = Buffer.from(`${keyId}:${keySecret}`).toString('base64');
-  const res = await fetch('https://api.razorpay.com/v1/orders', {
-    method: 'POST',
-    headers: {
-      Authorization: `Basic ${authHeader}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      amount: params.amountPaise,
-      currency: params.currency ?? 'INR',
-      receipt: params.receipt.slice(0, 40),
-      payment_capture: 1,
-      ...(params.notes ? { notes: params.notes } : {}),
-    }),
-  });
-
-  if (!res.ok) {
-    const bodyText = await res.text().catch(() => '');
+  const amountPaise = Math.round(params.amountPaise);
+  if (!Number.isFinite(amountPaise) || amountPaise < 100) {
     throw new AppError(
-      `Razorpay order creation failed (${res.status}): ${bodyText.slice(0, 180)}`,
-      502,
-      'RAZORPAY_ORDER_FAILED'
+      'Razorpay requires a minimum order amount of 100 paise (₹1).',
+      400,
+      'RAZORPAY_MINIMUM_AMOUNT'
     );
   }
 
-  const data = (await res.json()) as Partial<RazorpayOrderResult>;
-  if (!data.id) {
-    throw new AppError('Razorpay did not return an order ID.', 502, 'RAZORPAY_INVALID_RESPONSE');
-  }
+  const client = new Razorpay({
+    key_id: keyId,
+    key_secret: keySecret,
+  });
 
-  return {
-    id: data.id,
-    amount: Number(data.amount ?? params.amountPaise),
-    currency: data.currency ?? 'INR',
-    receipt: data.receipt ?? params.receipt,
-    status: data.status ?? 'created',
-  };
+  try {
+    const data = await client.orders.create({
+      amount: amountPaise,
+      currency: params.currency ?? 'INR',
+      receipt: params.receipt.slice(0, 40),
+      payment_capture: true,
+      ...(params.notes ? { notes: params.notes } : {}),
+    });
+
+    if (!data?.id) {
+      throw new AppError('Razorpay did not return an order ID.', 500, 'RAZORPAY_INVALID_RESPONSE');
+    }
+
+    return {
+      id: data.id,
+      amount: Number(data.amount ?? amountPaise),
+      currency: String(data.currency ?? 'INR'),
+      receipt: String(data.receipt ?? params.receipt),
+      status: String(data.status ?? 'created'),
+    };
+  } catch (err) {
+    if (err instanceof AppError) throw err;
+    const rzpErr = err as {
+      statusCode?: number;
+      error?: { description?: string; code?: string };
+      message?: string;
+    };
+    const statusCode = rzpErr?.statusCode;
+    const desc =
+      rzpErr?.error?.description || rzpErr?.message || 'Unable to create Razorpay order.';
+    if (statusCode === 401) {
+      throw new AppError(
+        `Razorpay authentication failed: ${desc}`,
+        401,
+        'RAZORPAY_AUTH_FAILED'
+      );
+    }
+    if (statusCode === 400) {
+      throw new AppError(desc, 400, 'RAZORPAY_INVALID_ORDER_REQUEST');
+    }
+    throw new AppError(
+      `Razorpay order creation failed: ${desc}`,
+      500,
+      'RAZORPAY_ORDER_FAILED'
+    );
+  }
 }
 
 export interface RazorpayPaymentRecord {

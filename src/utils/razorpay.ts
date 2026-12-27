@@ -33,10 +33,30 @@ export function loadRazorpayCheckoutScript(): Promise<void> {
       'script[src="https://checkout.razorpay.com/v1/checkout.js"]'
     );
     if (existing) {
-      existing.addEventListener('load', () => resolve(), { once: true });
+      if (window.Razorpay) {
+        resolve();
+        return;
+      }
+      const timeoutId = window.setTimeout(() => {
+        if (window.Razorpay) {
+          resolve();
+        } else {
+          scriptPromise = null;
+          reject(new Error('Razorpay payment script timed out while loading.'));
+        }
+      }, 10_000);
+      existing.addEventListener(
+        'load',
+        () => {
+          window.clearTimeout(timeoutId);
+          resolve();
+        },
+        { once: true }
+      );
       existing.addEventListener(
         'error',
         () => {
+          window.clearTimeout(timeoutId);
           scriptPromise = null;
           reject(new Error('Failed to load Razorpay payment script.'));
         },

@@ -187,4 +187,102 @@ describe('Razorpay Gateway & Notification Config', () => {
     });
     await app.close();
   });
+
+  it('validates /api/create-order minimum amount (100 paise) and /api/verify-payment signatures', async () => {
+    const keySecret = 'rzp_test_verify_sec_999';
+    const jwtSecret = 'test_jwt_secret_for_razorpay_compat_routes_123';
+    const env = parseEnv({
+      NODE_ENV: 'test',
+      DATABASE_URL: 'postgresql://postgres:postgres@localhost:5432/print_zilla',
+      AUTH_JWT_SECRET: jwtSecret,
+      RAZORPAY_KEY_ID: 'rzp_test_verify_id_999',
+      RAZORPAY_KEY_SECRET: keySecret,
+    });
+
+    const userId = '66666666-6666-4666-8666-666666666666';
+    const { signJwtToken } = await import('../src/utils/auth.js');
+    const token = signJwtToken(
+      { userId, email: 'pay@printora.in', role: 'CUSTOMER' },
+      jwtSecret
+    );
+
+    const mockPrisma = {
+      user: {
+        findFirst: vi.fn().mockResolvedValue({
+          id: userId,
+          permanentlyBanned: false,
+          blockedUntil: null,
+          isActive: true,
+          deletedAt: null,
+          lastActiveAt: new Date(),
+        }),
+      },
+      payment: {
+        findFirst: vi.fn().mockResolvedValue(null),
+      },
+    } as unknown as PrismaClient;
+
+    const mockRedis = { status: 'wait', disconnect: vi.fn() } as unknown as Redis;
+    const { app } = await buildApp({ env, prisma: mockPrisma, redis: mockRedis, logger: false });
+
+    // Unauthenticated create-order -> 401
+    const unauth = await app.inject({
+      method: 'POST',
+      url: '/api/create-order',
+      payload: { amount: 5000 },
+    });
+    expect(unauth.statusCode).toBe(401);
+
+    // Below minimum 100 paise -> 400
+    const lowAmt = await app.inject({
+      method: 'POST',
+      url: '/api/create-order',
+      headers: { authorization: `Bearer ${token}` },
+      payload: { amount: 50 },
+    });
+    expect(lowAmt.statusCode).toBe(400);
+
+    // Missing verify fields -> 400
+    const missingVerify = await app.inject({
+      method: 'POST',
+      url: '/api/verify-payment',
+      payload: { razorpay_order_id: 'order_1' },
+    });
+    expect(missingVerify.statusCode).toBe(400);
+
+    // Signature mismatch -> 400
+    const badSig = await app.inject({
+      method: 'POST',
+      url: '/api/verify-payment',
+      payload: {
+        razorpay_order_id: 'order_test_1',
+        razorpay_payment_id: 'pay_test_1',
+        razorpay_signature: 'invalid_sig',
+      },
+    });
+    expect(badSig.statusCode).toBe(400);
+
+    // Valid HMAC-SHA256 signature -> 200
+    const goodSig = crypto
+      .createHmac('sha256', keySecret)
+      .update('order_test_1|pay_test_1')
+      .digest('hex');
+    const goodVerify = await app.inject({
+      method: 'POST',
+      url: '/api/verify-payment',
+      payload: {
+        razorpay_order_id: 'order_test_1',
+        razorpay_payment_id: 'pay_test_1',
+        razorpay_signature: goodSig,
+      },
+    });
+    expect(goodVerify.statusCode).toBe(200);
+    expect(goodVerify.json()).toEqual({
+      verified: true,
+      orderId: 'order_test_1',
+      paymentId: 'pay_test_1',
+    });
+
+    await app.close();
+  });
 });

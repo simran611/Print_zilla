@@ -100,6 +100,7 @@ export const CheckoutPage: React.FC = () => {
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethodType>('UPI');
   const [upiId, setUpiId] = useState('');
   const [placingOrder, setPlacingOrder] = useState(false);
+  const [paymentError, setPaymentError] = useState<string | null>(null);
   const [couponInput, setCouponInput] = useState('');
   const [applyingCoupon, setApplyingCoupon] = useState(false);
   const [isGift, setIsGift] = useState(false);
@@ -218,6 +219,7 @@ export const CheckoutPage: React.FC = () => {
       return;
     }
     setPlacingOrder(true);
+    setPaymentError(null);
     try {
       const order = await placeOrder({
         address: activeAddress,
@@ -229,9 +231,11 @@ export const CheckoutPage: React.FC = () => {
       });
       navigate('/order-success', { state: { order } });
     } catch (err) {
+      const errMsg = err instanceof Error ? err.message : 'Please try again';
+      setPaymentError(errMsg);
       pushToast({
         title: 'Order could not be placed',
-        description: err instanceof Error ? err.message : 'Please try again',
+        description: errMsg,
         variant: 'error',
       });
     } finally {
@@ -870,6 +874,15 @@ export const CheckoutPage: React.FC = () => {
                   />
                 </div>
               </div>
+
+              {paymentError && (
+                <div
+                  role="alert"
+                  className="p-3.5 rounded-xl bg-red-50 border border-red-200 text-xs font-semibold text-red-700"
+                >
+                  {paymentError}
+                </div>
+              )}
 
               <button
                 type="button"
