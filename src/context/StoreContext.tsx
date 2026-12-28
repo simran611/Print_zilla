@@ -189,31 +189,24 @@ const EMPTY_CART_SUMMARY: CartSummary = {
 
 function computeCartSummary(items: CartItem[]): CartSummary {
   let itemCount = 0;
-  let subtotalOriginal = 0;
   let subtotalDiscounted = 0;
   for (const item of items) {
-    const unitOriginal = Math.max(item.product.price, item.product.originalPrice);
     itemCount += item.quantity;
-    subtotalOriginal += unitOriginal * item.quantity;
     subtotalDiscounted += item.product.price * item.quantity;
   }
-  const bulkDiscountPercent = itemCount >= 5 ? 10 : itemCount >= 2 ? 5 : 0;
-  const bulkDiscountInr =
-    bulkDiscountPercent > 0 ? Math.round((subtotalDiscounted * bulkDiscountPercent) / 100) : 0;
-  const netSubtotal = Math.max(0, subtotalDiscounted - bulkDiscountInr);
   const deliveryFee =
-    itemCount === 0 || netSubtotal >= FREE_DELIVERY_THRESHOLD_INR
+    itemCount === 0 || subtotalDiscounted >= FREE_DELIVERY_THRESHOLD_INR
       ? 0
       : STANDARD_DELIVERY_FEE_INR;
   return {
-    subtotalOriginal,
-    subtotalDiscounted: netSubtotal,
-    totalDiscount: Math.max(0, subtotalOriginal - netSubtotal),
-    bulkDiscountPercent,
-    bulkDiscountInr,
+    subtotalOriginal: subtotalDiscounted,
+    subtotalDiscounted,
+    totalDiscount: 0,
+    bulkDiscountPercent: 0,
+    bulkDiscountInr: 0,
     deliveryFee,
     freeDeliveryThreshold: FREE_DELIVERY_THRESHOLD_INR,
-    grandTotal: netSubtotal + deliveryFee,
+    grandTotal: subtotalDiscounted + deliveryFee,
     itemCount,
   };
 }
@@ -629,13 +622,12 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         };
       })
     );
-    const netSub = Math.max(0, res.summary.subtotalInr - (res.summary.bulkDiscountInr ?? 0));
     setCartSummary({
-      subtotalOriginal: res.summary.subtotalMrpInr,
-      subtotalDiscounted: netSub,
-      totalDiscount: res.summary.discountInr,
-      bulkDiscountPercent: res.summary.bulkDiscountPercent ?? 0,
-      bulkDiscountInr: res.summary.bulkDiscountInr ?? 0,
+      subtotalOriginal: res.summary.subtotalInr,
+      subtotalDiscounted: res.summary.subtotalInr,
+      totalDiscount: 0,
+      bulkDiscountPercent: 0,
+      bulkDiscountInr: 0,
       deliveryFee: res.summary.deliveryFeeInr,
       freeDeliveryThreshold: 999,
       grandTotal: res.summary.totalInr,

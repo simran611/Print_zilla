@@ -2,7 +2,6 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { PrismaClient } from '@prisma/client';
 import { z } from 'zod';
 import { AppError } from '../middleware/errorHandler.js';
-import { calculateBulkDiscount } from '../services/commerceFeatures.js';
 import { calculateWeightBasedPricePaise } from '../services/pricingEngine.js';
 import { rejectTamperedPayloadFields } from '../services/securityGuard.js';
 import { extractBearerToken, requireActiveSession } from '../utils/auth.js';
@@ -170,8 +169,7 @@ async function buildCartResponse(prisma: PrismaClient, cartId: string | null) {
     }
   }
 
-  const { bulkDiscountPercent, bulkDiscountPaise } = calculateBulkDiscount(subtotalPaise, itemCount);
-  const netSubtotalPaise = Math.max(0, subtotalPaise - bulkDiscountPaise);
+  const netSubtotalPaise = subtotalPaise;
   const deliveryFeePaise =
     itemCount === 0 || netSubtotalPaise >= FREE_DELIVERY_THRESHOLD_PAISE
       ? 0
@@ -183,11 +181,11 @@ async function buildCartResponse(prisma: PrismaClient, cartId: string | null) {
     savedForLater,
     summary: {
       itemCount,
-      subtotalMrpInr: Math.round(subtotalMrpPaise / 100),
+      subtotalMrpInr: Math.round(subtotalPaise / 100),
       subtotalInr: Math.round(subtotalPaise / 100),
-      discountInr: Math.round(Math.max(0, subtotalMrpPaise - netSubtotalPaise) / 100),
-      bulkDiscountPercent,
-      bulkDiscountInr: Math.round(bulkDiscountPaise / 100),
+      discountInr: 0,
+      bulkDiscountPercent: 0,
+      bulkDiscountInr: 0,
       deliveryFeeInr: Math.round(deliveryFeePaise / 100),
       totalInr: Math.round(totalPaise / 100),
       freeDeliveryRemainingInr: Math.round(

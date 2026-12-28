@@ -11,7 +11,6 @@ import {
 import { AppError } from '../middleware/errorHandler.js';
 import { enforceRateLimit } from '../middleware/rateLimit.js';
 import {
-  calculateBulkDiscount,
   calculateRewardPointsEarned,
   validateAndComputeCoupon,
 } from '../services/commerceFeatures.js';
@@ -334,8 +333,7 @@ export async function registerOrderRoutes(
         sellingPaise += unitPaise * line.quantity;
         itemCount += line.quantity;
       }
-      const { bulkDiscountPaise } = calculateBulkDiscount(sellingPaise, itemCount);
-      subtotalPaise = Math.max(0, sellingPaise - bulkDiscountPaise);
+      subtotalPaise = sellingPaise;
     } else if ((auth?.userId || guestToken) && typeof prisma.cart?.findUnique === 'function') {
       const cart = await prisma.cart.findUnique({
         where: auth?.userId ? { userId: auth.userId } : { guestToken: guestToken! },
@@ -350,7 +348,6 @@ export async function registerOrderRoutes(
         },
       });
       if (cart && cart.items.length > 0) {
-        let itemCount = 0;
         let sellingPaise = 0;
         for (const ci of cart.items) {
           if (ci.product.deletedAt || ci.product.publishStatus !== 'PUBLISHED') continue;
@@ -362,10 +359,8 @@ export async function registerOrderRoutes(
               ? Math.max(baseSellingPaise, calculateWeightBasedPricePaise(ci.customWeightGrams))
               : baseSellingPaise;
           sellingPaise += unitPaise * ci.quantity;
-          itemCount += ci.quantity;
         }
-        const { bulkDiscountPaise } = calculateBulkDiscount(sellingPaise, itemCount);
-        subtotalPaise = Math.max(0, sellingPaise - bulkDiscountPaise);
+        subtotalPaise = sellingPaise;
       } else if (typeof body.subtotalInr === 'number') {
         subtotalPaise = Math.round(body.subtotalInr * 100);
       }
@@ -705,9 +700,7 @@ export async function registerOrderRoutes(
       });
     }
 
-    const totalItemQty = requestedLines.reduce((acc, l) => acc + l.quantity, 0);
-    const { bulkDiscountPaise } = calculateBulkDiscount(subtotalSellingPaise, totalItemQty);
-    const afterBulkPaise = Math.max(0, subtotalSellingPaise - bulkDiscountPaise);
+    const afterBulkPaise = subtotalSellingPaise;
 
     let appliedCouponCode: string | null = null;
     let couponDiscountPaise = 0;
@@ -730,7 +723,7 @@ export async function registerOrderRoutes(
         ? 0
         : STANDARD_DELIVERY_FEE_PAISE;
     const totalAmountPaise = netMerchandisePaise + deliveryFeePaise;
-    const discountPaise = Math.max(0, subtotalMrpPaise - netMerchandisePaise);
+    const discountPaise = couponDiscountPaise;
 
     const orderCreateOp = prisma.order.create({
       data: {
