@@ -570,7 +570,9 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
     try {
       let cursor = startCursor;
       let page = 0;
-      const maxPages = importAllPages ? 6 : 1;
+      const maxPages = importAllPages ? 50 : 1;
+      const seenCursors = new Set<string>();
+      if (cursor) seenCursors.add(cursor);
       let aggTitle: string | undefined;
       let aggFetched = 0;
       let aggCreated = 0;
@@ -583,7 +585,7 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
         page += 1;
         const res = await adminService.syncCollection({
           collection: trimmed,
-          limit: 15,
+          limit: 30,
           cursor,
           fetchDetails: false,
         });
@@ -608,7 +610,8 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
           providerNotes: [...new Set(aggNotes)].slice(0, 4),
         });
 
-        if (!cursor || !importAllPages) break;
+        if (!cursor || !importAllPages || seenCursors.has(cursor) || s.modelsFetched === 0) break;
+        seenCursors.add(cursor);
       }
 
       if (typeof window !== 'undefined') {
@@ -2557,7 +2560,7 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
                       Import from Your MakerWorld Collection URL
                     </h2>
                     <p className="text-[11px] text-zinc-500 mt-0.5">
-                      Set your Bambu Lab collection to Public, paste its URL (e.g. https://makerworld.com/en/collections/123456), and click Import Full Collection (auto-syncs all pages at 1 FetchLayer credit per 15 models, and pins them first on the front page).
+                      Set your Bambu Lab collection to Public, paste its URL (e.g. https://makerworld.com/en/collections/123456), and click Import Full Collection (auto-syncs all pages up to 30 models/credit, and pins them first in Trending &amp; on the front page).
                     </p>
                   </div>
                 </div>
