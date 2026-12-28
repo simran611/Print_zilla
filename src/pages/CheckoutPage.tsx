@@ -69,6 +69,7 @@ export const CheckoutPage: React.FC = () => {
     appliedCoupon,
     applyCouponCode,
     clearCouponCode,
+    refreshCheckoutPricing,
   } = useStore();
   const navigate = useNavigate();
 
@@ -102,6 +103,7 @@ export const CheckoutPage: React.FC = () => {
   const [razorpayEnabled, setRazorpayEnabled] = useState(false);
 
   useEffect(() => {
+    void refreshCheckoutPricing();
     apiGet<{ razorpay?: { enabled: boolean; mode: 'live' | 'test' | 'sandbox' } }>(
       '/api/v1/payments/gateway-config'
     )
@@ -112,7 +114,7 @@ export const CheckoutPage: React.FC = () => {
         }
       })
       .catch(() => {});
-  }, []);
+  }, [refreshCheckoutPricing]);
 
   useEffect(() => {
     if (addresses.length > 0 && !selectedAddressId) {

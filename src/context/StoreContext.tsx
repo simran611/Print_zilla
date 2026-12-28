@@ -130,6 +130,7 @@ interface StoreContextValue {
   appliedCoupon: { code: string; title: string; discountInr: number } | null;
   applyCouponCode: (code: string) => Promise<{ code: string; title: string; discountInr: number }>;
   clearCouponCode: () => void;
+  refreshCheckoutPricing: () => Promise<void>;
 
   addresses: Address[];
   addAddress: (addr: Omit<Address, 'id'>) => Promise<Address>;
@@ -572,8 +573,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const seenNotificationIdsRef = useRef<Set<string>>(new Set());
   const pendingOnlineOrderRef = useRef<{
     id: string;
-    grandTotal: number;
-    paymentMethod: PaymentMethodType;
+    signature: string;
   } | null>(null);
   const paymentMethods = useMemo<SavedPaymentMethod[]>(() => {
     const seen = new Set<PaymentMethodType>();
@@ -646,6 +646,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   };
 
   const applyCartPayload = useCallback((res: BackendCartResponse) => {
+    pendingOnlineOrderRef.current = null;
     const nextConfig: StoreDeliveryConfig = {
       freeDeliveryThreshold:
         res.summary.freeDeliveryThresholdInr ?? deliveryConfigRef.current.freeDeliveryThreshold,
@@ -738,46 +739,59 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     []
   );
 
-  useEffect(() => {
-    let active = true;
-    void apiGet<{
-      freeShippingThresholdInr?: number;
-      standardDeliveryFeeInr?: number;
-    }>('/api/v1/settings/public')
-      .then((res) => {
-        if (!active) return;
-        const nextConfig: StoreDeliveryConfig = {
-          freeDeliveryThreshold:
-            typeof res.freeShippingThresholdInr === 'number'
-              ? Math.max(0, res.freeShippingThresholdInr)
-              : deliveryConfigRef.current.freeDeliveryThreshold,
-          standardDeliveryFee:
-            typeof res.standardDeliveryFeeInr === 'number'
-              ? Math.max(0, res.standardDeliveryFeeInr)
-              : deliveryConfigRef.current.standardDeliveryFee,
+  const refreshDeliveryConfig = useCallback(async () => {
+    try {
+      const res = await apiGet<{
+        freeShippingThresholdInr?: number;
+        standardDeliveryFeeInr?: number;
+      }>('/api/v1/settings/public');
+      const nextConfig: StoreDeliveryConfig = {
+        freeDeliveryThreshold:
+          typeof res.freeShippingThresholdInr === 'number'
+            ? Math.max(0, res.freeShippingThresholdInr)
+            : deliveryConfigRef.current.freeDeliveryThreshold,
+        standardDeliveryFee:
+          typeof res.standardDeliveryFeeInr === 'number'
+            ? Math.max(0, res.standardDeliveryFeeInr)
+            : deliveryConfigRef.current.standardDeliveryFee,
+      };
+      deliveryConfigRef.current = nextConfig;
+      setDeliveryConfig(nextConfig);
+      pendingOnlineOrderRef.current = null;
+      setCartSummary((prev) => {
+        const deliveryFee = calculateFrontendDeliveryFee(
+          prev.subtotalDiscounted,
+          prev.itemCount,
+          nextConfig
+        );
+        return {
+          ...prev,
+          deliveryFee,
+          standardDeliveryFee: nextConfig.standardDeliveryFee,
+          freeDeliveryThreshold: nextConfig.freeDeliveryThreshold,
+          grandTotal: prev.subtotalDiscounted + deliveryFee,
         };
-        deliveryConfigRef.current = nextConfig;
-        setDeliveryConfig(nextConfig);
-        setCartSummary((prev) => {
-          const deliveryFee = calculateFrontendDeliveryFee(
-            prev.subtotalDiscounted,
-            prev.itemCount,
-            nextConfig
-          );
-          return {
-            ...prev,
-            deliveryFee,
-            standardDeliveryFee: nextConfig.standardDeliveryFee,
-            freeDeliveryThreshold: nextConfig.freeDeliveryThreshold,
-            grandTotal: prev.subtotalDiscounted + deliveryFee,
-          };
-        });
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
+      });
+    } catch {
+      // keep active delivery configuration on network glitch
+    }
   }, []);
+
+  const refreshCheckoutPricing = useCallback(async () => {
+    await refreshDeliveryConfig();
+    if (getAuthToken()) {
+      try {
+        const cartRes = await apiGet<BackendCartResponse>('/api/v1/cart');
+        applyCartPayload(cartRes);
+      } catch {
+        // keep current cart summary if transient error occurs
+      }
+    }
+  }, [applyCartPayload, refreshDeliveryConfig]);
+
+  useEffect(() => {
+    void refreshDeliveryConfig();
+  }, [refreshDeliveryConfig]);
 
   const hydrateGuestCart = useCallback(async () => {
     const localFallback = loadLocalGuestCart();
@@ -1452,6 +1466,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       }),
     });
     const next = { code: res.code, title: res.title, discountInr: res.discountInr };
+    pendingOnlineOrderRef.current = null;
     setAppliedCoupon(next);
     pushToast({
       title: `Coupon ${res.code} applied`,
@@ -1462,6 +1477,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   };
 
   const clearCouponCode = () => {
+    pendingOnlineOrderRef.current = null;
     setAppliedCoupon(null);
   };
 
@@ -1488,11 +1504,24 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
     const effectiveCouponCode = (couponCode ?? appliedCoupon?.code)?.trim() || undefined;
     const isOnlinePayment = paymentMethod !== 'COD';
+    const orderSignature = [
+      cartSummary.subtotalDiscounted,
+      cartSummary.deliveryFee,
+      cartSummary.standardDeliveryFee ?? '',
+      cartSummary.freeDeliveryThreshold,
+      effectiveCouponCode ?? '',
+      appliedCoupon?.discountInr ?? 0,
+      paymentMethod,
+      isGift ? '1' : '0',
+      giftMessage?.trim() ?? '',
+      gstin?.trim().toUpperCase() ?? '',
+      address.id,
+      address.pinCode,
+    ].join(':');
     const existingPending =
       isOnlinePayment &&
       pendingOnlineOrderRef.current &&
-      pendingOnlineOrderRef.current.grandTotal === cartSummary.grandTotal &&
-      pendingOnlineOrderRef.current.paymentMethod === paymentMethod
+      pendingOnlineOrderRef.current.signature === orderSignature
         ? pendingOnlineOrderRef.current
         : null;
 
@@ -1528,8 +1557,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       if (isOnlinePayment) {
         pendingOnlineOrderRef.current = {
           id: targetOrderId,
-          grandTotal: cartSummary.grandTotal,
-          paymentMethod,
+          signature: orderSignature,
         };
       }
     }
@@ -1711,6 +1739,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         appliedCoupon,
         applyCouponCode,
         clearCouponCode,
+        refreshCheckoutPricing,
         addresses,
         addAddress,
         removeAddress,

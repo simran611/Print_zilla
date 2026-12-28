@@ -1,7 +1,7 @@
 import type { PrismaClient } from '@prisma/client';
 
 export const DEFAULT_FREE_DELIVERY_THRESHOLD_PAISE = 99_900; // ₹999
-export const DEFAULT_STANDARD_DELIVERY_FEE_PAISE = 9_900; // ₹99
+export const DEFAULT_STANDARD_DELIVERY_FEE_PAISE = 7_900; // ₹79
 
 export interface StoreDeliveryConfig {
   freeShippingThresholdPaise: number;

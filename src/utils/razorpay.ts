@@ -79,6 +79,16 @@ export function loadRazorpayCheckoutScript(): Promise<void> {
   return scriptPromise;
 }
 
+const PRINTORA_LOGO_PATH = '/images/printora-logo.jpg';
+const PUBLIC_STORE_ORIGIN = 'https://printoraofficial.vercel.app';
+
+function resolveRazorpayLogo(): string {
+  if (typeof window !== 'undefined' && window.location.protocol === 'https:') {
+    return `${window.location.origin}${PRINTORA_LOGO_PATH}`;
+  }
+  return `${PUBLIC_STORE_ORIGIN}${PRINTORA_LOGO_PATH}`;
+}
+
 export async function openRazorpayCheckout(params: {
   keyId: string;
   razorpayOrderId: string;
@@ -91,6 +101,7 @@ export async function openRazorpayCheckout(params: {
   };
 }): Promise<RazorpaySuccessResponse> {
   await loadRazorpayCheckoutScript();
+  const logoImage = resolveRazorpayLogo();
   const RazorpayCtor = window.Razorpay;
   if (!RazorpayCtor) {
     throw new Error('Razorpay SDK is unavailable in this browser.');
@@ -105,6 +116,7 @@ export async function openRazorpayCheckout(params: {
       currency: 'INR',
       name: 'Printora Atelier',
       description: `Order ${params.orderNumber} • 3D Printing`,
+      image: logoImage,
       order_id: params.razorpayOrderId,
       prefill: params.prefill ?? {},
       theme: {
