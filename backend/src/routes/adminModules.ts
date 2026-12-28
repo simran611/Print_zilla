@@ -2112,7 +2112,7 @@ export async function registerAdminModuleRoutes(
         dispatchPromiseText: z.string().trim().min(2).max(200).optional(),
         pricePerGramInr: z.coerce.number().min(1).max(200).optional(),
         freeShippingThresholdInr: z.coerce.number().int().min(0).max(100000).optional(),
-        standardDeliveryFeeInr: z.coerce.number().int().min(0).max(5000).optional(),
+        standardDeliveryFeeInr: z.coerce.number().int().min(0).max(20000).optional(),
         customQuoteBaseInr: z.coerce.number().int().min(0).max(50000).optional(),
         codEnabled: z.boolean().optional(),
         upiEnabled: z.boolean().optional(),

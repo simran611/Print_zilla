@@ -6,10 +6,12 @@ import {
   Plus,
   RefreshCw,
   RotateCcw,
+  Save,
   ShieldCheck,
   Sparkles,
   Tag,
   Trash2,
+  Truck,
 } from 'lucide-react';
 import {
   adminService,
@@ -63,20 +65,29 @@ export const MarketplaceOpsPanel: React.FC<Props> = ({
   const [firstOrderOnly, setFirstOrderOnly] = useState(false);
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
 
+  const [standardDeliveryFeeInr, setStandardDeliveryFeeInr] = useState('79');
+  const [freeShippingThresholdInr, setFreeShippingThresholdInr] = useState('999');
+  const [savingDelivery, setSavingDelivery] = useState(false);
+
   const [answerDrafts, setAnswerDrafts] = useState<Record<string, string>>({});
   const [returnNoteDrafts, setReturnNoteDrafts] = useState<Record<string, string>>({});
 
   const loadAll = useCallback(async () => {
     setLoading(true);
     try {
-      const [cList, qList, rList] = await Promise.all([
+      const [cList, qList, rList, settingsRes] = await Promise.all([
         adminService.listCoupons(),
         adminService.listQuestions(),
         adminService.listReturnRequests(),
+        adminService.getSettings().catch(() => null),
       ]);
       setCoupons(cList);
       setQuestions(qList);
       setReturns(rList);
+      if (settingsRes?.settings) {
+        setStandardDeliveryFeeInr(String(settingsRes.settings.standardDeliveryFeeInr));
+        setFreeShippingThresholdInr(String(settingsRes.settings.freeShippingThresholdInr));
+      }
     } catch (err) {
       onToast({
         title: 'Unable to load marketplace ops data',
@@ -138,6 +149,48 @@ export const MarketplaceOpsPanel: React.FC<Props> = ({
       onToast({ title: 'Discount Code', description: couponCode });
     }
   };
+
+  const handleSaveDeliveryCharges = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const parsedFee = Math.max(
+      0,
+      Math.min(20000, Number.parseInt(standardDeliveryFeeInr, 10) || 0)
+    );
+    const parsedThreshold = Math.max(
+      0,
+      Math.min(100000, Number.parseInt(freeShippingThresholdInr, 10) || 0)
+    );
+    setSavingDelivery(true);
+    try {
+      const updated = await adminService.updateSettings({
+        standardDeliveryFeeInr: parsedFee,
+        freeShippingThresholdInr: parsedThreshold,
+      });
+      setStandardDeliveryFeeInr(String(updated.standardDeliveryFeeInr));
+      setFreeShippingThresholdInr(String(updated.freeShippingThresholdInr));
+      onToast({
+        title: 'Checkout delivery charges saved',
+        description:
+          updated.standardDeliveryFeeInr === 0
+            ? 'Delivery is FREE on all checkout orders.'
+            : updated.freeShippingThresholdInr > 0
+              ? `₹${updated.standardDeliveryFeeInr} added at checkout below ₹${updated.freeShippingThresholdInr}.`
+              : `₹${updated.standardDeliveryFeeInr} added on every checkout order.`,
+        variant: 'gold',
+      });
+    } catch (err) {
+      onToast({
+        title: 'Failed to update delivery charges',
+        description: err instanceof Error ? err.message : 'Try again',
+        variant: 'error',
+      });
+    } finally {
+      setSavingDelivery(false);
+    }
+  };
+
+  const previewDeliveryFee = Math.max(0, Number.parseInt(standardDeliveryFeeInr, 10) || 0);
+  const previewFreeThreshold = Math.max(0, Number.parseInt(freeShippingThresholdInr, 10) || 0);
 
   return (
     <div className="max-w-6xl mx-auto space-y-5">
@@ -204,6 +257,71 @@ export const MarketplaceOpsPanel: React.FC<Props> = ({
               <strong>Protected from external attackers:</strong> Discount codes are stored server-side only, never bundled into public website JavaScript or public APIs, and rate-limited (10 guesses / 10 min) with generic error messages during checkout.
             </span>
           </div>
+
+          <form
+            onSubmit={handleSaveDeliveryCharges}
+            className="bg-white rounded-xl border border-[#E6E2D8] p-5 space-y-3 text-xs"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-sm font-bold text-[#111111] flex items-center gap-1.5">
+                  <Truck className="w-4 h-4 text-[#9E7722]" />
+                  Checkout Delivery Charges
+                </h2>
+                <p className="text-[11px] text-zinc-500 mt-0.5">
+                  Edit delivery charges manually — synced live to Cart, Checkout &amp; Razorpay totals.
+                </p>
+              </div>
+              <span className="px-2.5 py-1 rounded-full bg-[#FAF3DE] border border-[#DFC067] text-[#8E6919] font-bold text-[11px]">
+                {previewDeliveryFee === 0
+                  ? 'FREE delivery on all orders'
+                  : previewFreeThreshold === 0
+                    ? `₹${previewDeliveryFee} added on every order`
+                    : `₹${previewDeliveryFee} below ₹${previewFreeThreshold} • FREE above`}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
+              <div>
+                <label className="block font-semibold text-zinc-600 mb-1">
+                  Delivery Charge (₹)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  max={20000}
+                  value={standardDeliveryFeeInr}
+                  onChange={(e) => setStandardDeliveryFeeInr(e.target.value)}
+                  placeholder="e.g. 79"
+                  className="w-full h-9 px-3 rounded-lg border border-[#E6E2D8] font-bold"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-zinc-600 mb-1">
+                  Free Delivery Above (₹) <span className="font-normal text-zinc-400">(0 = always charge)</span>
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  max={100000}
+                  value={freeShippingThresholdInr}
+                  onChange={(e) => setFreeShippingThresholdInr(e.target.value)}
+                  placeholder="0 to always add fee"
+                  className="w-full h-9 px-3 rounded-lg border border-[#E6E2D8]"
+                />
+              </div>
+              <div>
+                <button
+                  type="submit"
+                  disabled={savingDelivery}
+                  className="w-full sm:w-auto px-4 h-9 rounded-lg bg-[#111111] text-[#EAD28B] font-extrabold inline-flex items-center justify-center gap-1.5 hover:bg-zinc-900 disabled:opacity-50 cursor-pointer"
+                >
+                  <Save className="w-3.5 h-3.5" />
+                  {savingDelivery ? 'Saving...' : 'Save Delivery Charges'}
+                </button>
+              </div>
+            </div>
+          </form>
 
           <form
             onSubmit={handleCreateCoupon}

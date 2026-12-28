@@ -224,7 +224,9 @@ export const SettingsPanel: React.FC<Props> = ({ onToast }) => {
             />
           </div>
           <div>
-            <label className="block font-semibold text-zinc-600 mb-1">Free Shipping Above (₹)</label>
+            <label className="block font-semibold text-zinc-600 mb-1">
+              Free Shipping Above (₹) <span className="font-normal text-zinc-400">(0 = always charge)</span>
+            </label>
             <input
               type="number"
               min={0}

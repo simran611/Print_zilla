@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { ArrowRight, ShieldCheck, Sparkles, Tag, X } from 'lucide-react';
 import type { CartSummary } from '../../types';
-import { formatINR } from '../../utils/format';
+import { calculateSummaryDisplayTotals, formatINR } from '../../utils/format';
 
 interface PriceSummaryCardProps {
   summary: CartSummary;
@@ -26,8 +26,8 @@ export const PriceSummaryCard: React.FC<PriceSummaryCardProps> = ({
   const [applying, setApplying] = useState(false);
   const [codeError, setCodeError] = useState<string | null>(null);
 
-  const couponSaving = coupon?.discountInr ?? 0;
-  const finalTotal = Math.max(0, summary.grandTotal - couponSaving);
+  const { couponSaving, deliveryFee: displayDeliveryFee, finalTotal } =
+    calculateSummaryDisplayTotals(summary, coupon?.discountInr ?? 0);
 
   const handleApply = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -65,10 +65,10 @@ export const PriceSummaryCard: React.FC<PriceSummaryCardProps> = ({
 
         <div className="flex items-center justify-between text-zinc-700">
           <span>Insured Delivery</span>
-          {summary.deliveryFee === 0 ? (
+          {displayDeliveryFee === 0 ? (
             <span className="text-emerald-700 font-semibold">FREE</span>
           ) : (
-            <span>{formatINR(summary.deliveryFee)}</span>
+            <span>{formatINR(displayDeliveryFee)}</span>
           )}
         </div>
       </div>

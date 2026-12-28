@@ -19,7 +19,7 @@ import { useStore } from '../context/StoreContext';
 import { trackStoreEvent } from '../services/analyticsTracker';
 import { apiGet } from '../services/apiClient';
 import type { Address, PaymentMethodType } from '../types';
-import { formatINR } from '../utils/format';
+import { calculateSummaryDisplayTotals, formatINR } from '../utils/format';
 
 const INDIAN_STATES = [
   'Andhra Pradesh',
@@ -832,15 +832,22 @@ export const CheckoutPage: React.FC = () => {
                 onClick={() => void handleConfirmOrder()}
                 className="w-full h-12 rounded-xl gold-shimmer-btn font-extrabold text-sm tracking-wide cursor-pointer disabled:opacity-50"
               >
-                {placingOrder
-                  ? paymentMethod === 'COD'
-                    ? 'CONFIRMING YOUR ORDER...'
-                    : razorpayEnabled
-                      ? 'OPENING RAZORPAY CHECKOUT...'
-                      : 'PROCESSING PAYMENT...'
-                  : paymentMethod === 'COD' || !razorpayEnabled
-                    ? `CONFIRM & PLACE ORDER • ${formatINR(Math.max(0, cartSummary.grandTotal - (appliedCoupon?.discountInr ?? 0)))}`
-                    : `PAY NOW VIA RAZORPAY • ${formatINR(Math.max(0, cartSummary.grandTotal - (appliedCoupon?.discountInr ?? 0)))}`}
+                {(() => {
+                  const payableTotal = calculateSummaryDisplayTotals(
+                    cartSummary,
+                    appliedCoupon?.discountInr ?? 0
+                  ).finalTotal;
+                  if (placingOrder) {
+                    return paymentMethod === 'COD'
+                      ? 'CONFIRMING YOUR ORDER...'
+                      : razorpayEnabled
+                        ? 'OPENING RAZORPAY CHECKOUT...'
+                        : 'PROCESSING PAYMENT...';
+                  }
+                  return paymentMethod === 'COD' || !razorpayEnabled
+                    ? `CONFIRM & PLACE ORDER • ${formatINR(payableTotal)}`
+                    : `PAY NOW VIA RAZORPAY • ${formatINR(payableTotal)}`;
+                })()}
               </button>
             </div>
           )}

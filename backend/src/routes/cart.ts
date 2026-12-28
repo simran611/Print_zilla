@@ -3,11 +3,18 @@ import type { PrismaClient } from '@prisma/client';
 import { z } from 'zod';
 import { AppError } from '../middleware/errorHandler.js';
 import { calculateWeightBasedPricePaise } from '../services/pricingEngine.js';
+import {
+  calculateDeliveryFeePaise,
+  calculateFreeDeliveryRemainingPaise,
+  DEFAULT_FREE_DELIVERY_THRESHOLD_PAISE,
+  DEFAULT_STANDARD_DELIVERY_FEE_PAISE,
+  getStoreDeliveryConfig,
+} from '../services/deliveryConfig.js';
 import { rejectTamperedPayloadFields } from '../services/securityGuard.js';
 import { extractBearerToken, requireActiveSession } from '../utils/auth.js';
 
-export const FREE_DELIVERY_THRESHOLD_PAISE = 99_900; // ₹999
-export const STANDARD_DELIVERY_FEE_PAISE = 9_900; // ₹99
+export const FREE_DELIVERY_THRESHOLD_PAISE = DEFAULT_FREE_DELIVERY_THRESHOLD_PAISE;
+export const STANDARD_DELIVERY_FEE_PAISE = DEFAULT_STANDARD_DELIVERY_FEE_PAISE;
 
 type CartActor =
   | { kind: 'user'; userId: string }
@@ -79,6 +86,10 @@ async function getOrCreateActorCart(
 }
 
 async function buildCartResponse(prisma: PrismaClient, cartId: string | null) {
+  const deliveryConfig = await getStoreDeliveryConfig(prisma);
+  const standardDeliveryFeeInr = Math.round(deliveryConfig.standardDeliveryFeePaise / 100);
+  const freeDeliveryThresholdInr = Math.round(deliveryConfig.freeShippingThresholdPaise / 100);
+
   if (!cartId) {
     return {
       items: [],
@@ -91,8 +102,10 @@ async function buildCartResponse(prisma: PrismaClient, cartId: string | null) {
         bulkDiscountPercent: 0,
         bulkDiscountInr: 0,
         deliveryFeeInr: 0,
+        standardDeliveryFeeInr,
+        freeDeliveryThresholdInr,
         totalInr: 0,
-        freeDeliveryRemainingInr: Math.round(FREE_DELIVERY_THRESHOLD_PAISE / 100),
+        freeDeliveryRemainingInr: freeDeliveryThresholdInr,
       },
     };
   }
@@ -170,10 +183,11 @@ async function buildCartResponse(prisma: PrismaClient, cartId: string | null) {
   }
 
   const netSubtotalPaise = subtotalPaise;
-  const deliveryFeePaise =
-    itemCount === 0 || netSubtotalPaise >= FREE_DELIVERY_THRESHOLD_PAISE
-      ? 0
-      : STANDARD_DELIVERY_FEE_PAISE;
+  const deliveryFeePaise = calculateDeliveryFeePaise(
+    netSubtotalPaise,
+    itemCount,
+    deliveryConfig
+  );
   const totalPaise = netSubtotalPaise + deliveryFeePaise;
 
   return {
@@ -187,9 +201,11 @@ async function buildCartResponse(prisma: PrismaClient, cartId: string | null) {
       bulkDiscountPercent: 0,
       bulkDiscountInr: 0,
       deliveryFeeInr: Math.round(deliveryFeePaise / 100),
+      standardDeliveryFeeInr,
+      freeDeliveryThresholdInr,
       totalInr: Math.round(totalPaise / 100),
       freeDeliveryRemainingInr: Math.round(
-        Math.max(0, FREE_DELIVERY_THRESHOLD_PAISE - netSubtotalPaise) / 100
+        calculateFreeDeliveryRemainingPaise(netSubtotalPaise, deliveryConfig) / 100
       ),
     },
   };

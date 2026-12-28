@@ -40,9 +40,9 @@ import {
   requireActiveSession,
 } from '../utils/auth.js';
 import {
-  FREE_DELIVERY_THRESHOLD_PAISE,
-  STANDARD_DELIVERY_FEE_PAISE,
-} from './cart.js';
+  calculateDeliveryFeePaise,
+  getStoreDeliveryConfig,
+} from '../services/deliveryConfig.js';
 
 const shippingAddressSchema = z.object({
   fullName: z.string().trim().min(2).max(160),
@@ -393,10 +393,13 @@ export async function registerOrderRoutes(
 
     const { coupon, couponDiscountPaise } = validatedCoupon;
     const finalSubtotalPaise = Math.max(0, subtotalPaise - couponDiscountPaise);
-    const deliveryFeePaise =
-      finalSubtotalPaise >= FREE_DELIVERY_THRESHOLD_PAISE || finalSubtotalPaise === 0
-        ? 0
-        : STANDARD_DELIVERY_FEE_PAISE;
+    const deliveryConfig = await getStoreDeliveryConfig(prisma);
+    const effectiveItemCount = body.items && body.items.length > 0 ? body.items.length : (finalSubtotalPaise > 0 ? 1 : 0);
+    const deliveryFeePaise = calculateDeliveryFeePaise(
+      finalSubtotalPaise,
+      effectiveItemCount,
+      deliveryConfig
+    );
 
     return {
       valid: true,
@@ -718,10 +721,12 @@ export async function registerOrderRoutes(
     }
 
     const netMerchandisePaise = Math.max(0, afterBulkPaise - couponDiscountPaise);
-    const deliveryFeePaise =
-      netMerchandisePaise >= FREE_DELIVERY_THRESHOLD_PAISE
-        ? 0
-        : STANDARD_DELIVERY_FEE_PAISE;
+    const deliveryConfig = await getStoreDeliveryConfig(prisma);
+    const deliveryFeePaise = calculateDeliveryFeePaise(
+      netMerchandisePaise,
+      orderItemsCreate.length,
+      deliveryConfig
+    );
     const totalAmountPaise = netMerchandisePaise + deliveryFeePaise;
     const discountPaise = couponDiscountPaise;
 

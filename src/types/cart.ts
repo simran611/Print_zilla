@@ -26,6 +26,7 @@ export interface CartSummary {
   bulkDiscountPercent?: number;
   bulkDiscountInr?: number;
   deliveryFee: number;
+  standardDeliveryFee?: number;
   freeDeliveryThreshold: number;
   grandTotal: number;
   itemCount: number;

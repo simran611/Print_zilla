@@ -175,29 +175,55 @@ const StoreContext = createContext<StoreContextValue | undefined>(undefined);
 const LOCAL_PREFS_KEY = 'printora_prefs_v1';
 const LOCAL_GUEST_CART_KEY = 'printora_guest_cart_v1';
 const FREE_DELIVERY_THRESHOLD_INR = 999;
-const STANDARD_DELIVERY_FEE_INR = 99;
+const STANDARD_DELIVERY_FEE_INR = 79;
+
+interface StoreDeliveryConfig {
+  freeDeliveryThreshold: number;
+  standardDeliveryFee: number;
+}
+
+function calculateFrontendDeliveryFee(
+  merchandiseSubtotalInr: number,
+  itemCount: number,
+  config: StoreDeliveryConfig
+): number {
+  if (itemCount <= 0 || merchandiseSubtotalInr <= 0 || config.standardDeliveryFee <= 0) {
+    return 0;
+  }
+  if (
+    config.freeDeliveryThreshold > 0 &&
+    merchandiseSubtotalInr >= config.freeDeliveryThreshold
+  ) {
+    return 0;
+  }
+  return config.standardDeliveryFee;
+}
 
 const EMPTY_CART_SUMMARY: CartSummary = {
   subtotalOriginal: 0,
   subtotalDiscounted: 0,
   totalDiscount: 0,
   deliveryFee: 0,
+  standardDeliveryFee: STANDARD_DELIVERY_FEE_INR,
   freeDeliveryThreshold: FREE_DELIVERY_THRESHOLD_INR,
   grandTotal: 0,
   itemCount: 0,
 };
 
-function computeCartSummary(items: CartItem[]): CartSummary {
+function computeCartSummary(
+  items: CartItem[],
+  config: StoreDeliveryConfig = {
+    freeDeliveryThreshold: FREE_DELIVERY_THRESHOLD_INR,
+    standardDeliveryFee: STANDARD_DELIVERY_FEE_INR,
+  }
+): CartSummary {
   let itemCount = 0;
   let subtotalDiscounted = 0;
   for (const item of items) {
     itemCount += item.quantity;
     subtotalDiscounted += item.product.price * item.quantity;
   }
-  const deliveryFee =
-    itemCount === 0 || subtotalDiscounted >= FREE_DELIVERY_THRESHOLD_INR
-      ? 0
-      : STANDARD_DELIVERY_FEE_INR;
+  const deliveryFee = calculateFrontendDeliveryFee(subtotalDiscounted, itemCount, config);
   return {
     subtotalOriginal: subtotalDiscounted,
     subtotalDiscounted,
@@ -205,7 +231,8 @@ function computeCartSummary(items: CartItem[]): CartSummary {
     bulkDiscountPercent: 0,
     bulkDiscountInr: 0,
     deliveryFee,
-    freeDeliveryThreshold: FREE_DELIVERY_THRESHOLD_INR,
+    standardDeliveryFee: config.standardDeliveryFee,
+    freeDeliveryThreshold: config.freeDeliveryThreshold,
     grandTotal: subtotalDiscounted + deliveryFee,
     itemCount,
   };
@@ -282,6 +309,8 @@ interface BackendCartResponse {
     bulkDiscountPercent?: number;
     bulkDiscountInr?: number;
     deliveryFeeInr: number;
+    standardDeliveryFeeInr?: number;
+    freeDeliveryThresholdInr?: number;
     totalInr: number;
     freeDeliveryRemainingInr: number;
   };
@@ -524,6 +553,14 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [addresses, setAddresses] = useState<Address[]>([]);
   const [cart, setCart] = useState<CartItem[]>([]);
   const [savedForLater, setSavedForLater] = useState<SavedForLaterItem[]>([]);
+  const [deliveryConfig, setDeliveryConfig] = useState<StoreDeliveryConfig>({
+    freeDeliveryThreshold: FREE_DELIVERY_THRESHOLD_INR,
+    standardDeliveryFee: STANDARD_DELIVERY_FEE_INR,
+  });
+  const deliveryConfigRef = useRef<StoreDeliveryConfig>(deliveryConfig);
+  useEffect(() => {
+    deliveryConfigRef.current = deliveryConfig;
+  }, [deliveryConfig]);
   const [cartSummary, setCartSummary] = useState<CartSummary>(EMPTY_CART_SUMMARY);
   const [orders, setOrders] = useState<Order[]>([]);
   const [appliedCoupon, setAppliedCoupon] = useState<{
@@ -609,6 +646,14 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   };
 
   const applyCartPayload = useCallback((res: BackendCartResponse) => {
+    const nextConfig: StoreDeliveryConfig = {
+      freeDeliveryThreshold:
+        res.summary.freeDeliveryThresholdInr ?? deliveryConfigRef.current.freeDeliveryThreshold,
+      standardDeliveryFee:
+        res.summary.standardDeliveryFeeInr ?? deliveryConfigRef.current.standardDeliveryFee,
+    };
+    deliveryConfigRef.current = nextConfig;
+    setDeliveryConfig(nextConfig);
     setCart(res.items.map(mapBackendCartLine));
     setSavedForLater(
       res.savedForLater.map((s) => {
@@ -629,7 +674,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       bulkDiscountPercent: 0,
       bulkDiscountInr: 0,
       deliveryFee: res.summary.deliveryFeeInr,
-      freeDeliveryThreshold: 999,
+      standardDeliveryFee: nextConfig.standardDeliveryFee,
+      freeDeliveryThreshold: nextConfig.freeDeliveryThreshold,
       grandTotal: res.summary.totalInr,
       itemCount: res.summary.itemCount,
     });
@@ -686,11 +732,52 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     (nextItems: CartItem[], nextSaved: SavedForLaterItem[]) => {
       setCart(nextItems);
       setSavedForLater(nextSaved);
-      setCartSummary(computeCartSummary(nextItems));
+      setCartSummary(computeCartSummary(nextItems, deliveryConfigRef.current));
       saveLocalGuestCart(nextItems, nextSaved);
     },
     []
   );
+
+  useEffect(() => {
+    let active = true;
+    void apiGet<{
+      freeShippingThresholdInr?: number;
+      standardDeliveryFeeInr?: number;
+    }>('/api/v1/settings/public')
+      .then((res) => {
+        if (!active) return;
+        const nextConfig: StoreDeliveryConfig = {
+          freeDeliveryThreshold:
+            typeof res.freeShippingThresholdInr === 'number'
+              ? Math.max(0, res.freeShippingThresholdInr)
+              : deliveryConfigRef.current.freeDeliveryThreshold,
+          standardDeliveryFee:
+            typeof res.standardDeliveryFeeInr === 'number'
+              ? Math.max(0, res.standardDeliveryFeeInr)
+              : deliveryConfigRef.current.standardDeliveryFee,
+        };
+        deliveryConfigRef.current = nextConfig;
+        setDeliveryConfig(nextConfig);
+        setCartSummary((prev) => {
+          const deliveryFee = calculateFrontendDeliveryFee(
+            prev.subtotalDiscounted,
+            prev.itemCount,
+            nextConfig
+          );
+          return {
+            ...prev,
+            deliveryFee,
+            standardDeliveryFee: nextConfig.standardDeliveryFee,
+            freeDeliveryThreshold: nextConfig.freeDeliveryThreshold,
+            grandTotal: prev.subtotalDiscounted + deliveryFee,
+          };
+        });
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const hydrateGuestCart = useCallback(async () => {
     const localFallback = loadLocalGuestCart();
@@ -1506,7 +1593,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       bulkDiscountPercent: 0,
       bulkDiscountInr: 0,
       deliveryFee: 0,
-      freeDeliveryThreshold: 999,
+      standardDeliveryFee: deliveryConfigRef.current.standardDeliveryFee,
+      freeDeliveryThreshold: deliveryConfigRef.current.freeDeliveryThreshold,
       grandTotal: 0,
       itemCount: 0,
     });

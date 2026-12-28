@@ -4,6 +4,10 @@ import type { Redis } from 'ioredis';
 import { buildApp } from '../src/app.js';
 import { parseEnv } from '../src/config/env.js';
 import {
+  calculateDeliveryFeePaise,
+  getStoreDeliveryConfig,
+} from '../src/services/deliveryConfig.js';
+import {
   calculateBulkDiscount,
   calculateRewardPointsEarned,
   estimateDeliveryForPinCode,
@@ -132,6 +136,65 @@ describe('Amazon/Flipkart Commerce Suite Helpers & Endpoints', () => {
       finalSubtotalInr: 1100,
       deliveryFeeInr: 0,
       totalInr: 1100,
+    });
+    await app.close();
+  });
+
+  it('applies admin-configured manual delivery charge and threshold=0 override in checkout & cart', async () => {
+    const customConfig = {
+      freeShippingThresholdPaise: 0,
+      standardDeliveryFeePaise: 14900,
+    };
+    expect(calculateDeliveryFeePaise(150_000, 1, customConfig)).toBe(14900);
+    expect(calculateDeliveryFeePaise(150_000, 1, {
+      freeShippingThresholdPaise: 99_900,
+      standardDeliveryFeePaise: 14900,
+    })).toBe(0);
+
+    const mockPrisma = {
+      storeSetting: {
+        findUnique: vi.fn().mockResolvedValue(customConfig),
+      },
+      coupon: {
+        findUnique: vi.fn().mockResolvedValue({
+          id: 'c-3',
+          code: 'VIP50',
+          title: 'Flat 50 Off',
+          discountType: 'FLAT',
+          discountValue: 50,
+          minOrderPaise: 0,
+          maxDiscountPaise: null,
+          maxUses: null,
+          usedCount: 0,
+          firstOrderOnly: false,
+          isActive: true,
+          expiresAt: null,
+        }),
+      },
+    } as unknown as PrismaClient;
+
+    const loaded = await getStoreDeliveryConfig(mockPrisma);
+    expect(loaded).toEqual(customConfig);
+
+    const env = parseEnv({
+      NODE_ENV: 'test',
+      DATABASE_URL: 'postgresql://postgres:postgres@localhost:5432/print_zilla',
+    });
+    const mockRedis = { status: 'ready', disconnect: vi.fn() } as unknown as Redis;
+    const { app } = await buildApp({ env, prisma: mockPrisma, redis: mockRedis, logger: false });
+
+    const couponRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/coupons/validate',
+      payload: { code: 'VIP50', subtotalInr: 1200 },
+    });
+    expect(couponRes.statusCode).toBe(200);
+    expect(couponRes.json()).toMatchObject({
+      valid: true,
+      discountInr: 50,
+      finalSubtotalInr: 1150,
+      deliveryFeeInr: 149,
+      totalInr: 1299,
     });
     await app.close();
   });
