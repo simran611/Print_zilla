@@ -27,10 +27,7 @@ import {
   notifyStudioAdmins,
 } from '../services/notificationService.js';
 import { isSafeExternalHttpUrl } from '../services/pipelineGuard.js';
-import {
-  resolveCatalogPolicyPricing,
-  triggerCatalogSizePricingBackfill,
-} from '../services/sizePricingPolicy.js';
+import { resolveCatalogPolicyPricing } from '../services/sizePricingPolicy.js';
 import {
   buildSimilarityKeywordWhere,
   extractSimilarityProfile,
@@ -1095,7 +1092,6 @@ export async function registerCatalogRoutes(
   if (!isTestEnv) {
     catalogCache.attachRedis(options?.redis);
     registerCatalogCache(catalogCache);
-    triggerCatalogSizePricingBackfill(prisma, () => invalidateAllCatalogCaches());
   }
 
   const cachedCompute = async <T>(
