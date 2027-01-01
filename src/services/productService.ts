@@ -3,6 +3,17 @@ import type { Category, PaginatedResult, Product, ProductFilterState, ProductQue
 import { apiGet, apiPost, resolveMediaUrl } from './apiClient';
 
 const LAMP_TITLE_REGEX = /\b(lamp|lamps|lantern|lanterns|l[aá]mpara|l[aá]mparas|lightbox|light\s*box)\b/i;
+const HELMET_PRIMARY_REGEX =
+  /\b(helmet|helmets|wearable\s+(?:mask|helmet)|cosplay\s+(?:mask|helmet)|(?:full[\s-]*head|life[\s-]*size)\s+(?:mask|helmet)|gladiator\s+mask|combat\s+mask|dr\.?\s*doom\s+mask|sakura\s+mask)\b/i;
+const HELMET_CONTEXT_MASK_REGEX =
+  /\bmask\b(?=.*\b(wearable|cosplay|oni|doom|cyberpunk|tactical|samurai|iron\s*man|spider[\s-]*man|batman)\b)|\b(wearable|cosplay|oni|doom|cyberpunk|tactical|samurai|iron\s*man|spider[\s-]*man|batman)\b(?=.*\bmask\b)/i;
+const HELMET_NON_WEARABLE_REGEX =
+  /\b(stand|holder|controller\s*holder|controllerholder|wall[\s-]*mount|hook|mount|keychain|keyring|display\s*base|plaque)\b/i;
+
+function isHelmetTitle(name: string): boolean {
+  if (!name || HELMET_NON_WEARABLE_REGEX.test(name)) return false;
+  return HELMET_PRIMARY_REGEX.test(name) || HELMET_CONTEXT_MASK_REGEX.test(name);
+}
 const EXCLUDED_DUMMY_REGEX =
   /\b(dummy[\s-]*13|bambu[\s-]*13|lucky[\s-]*13|mini[\s-]*13|blank[\s-]*man|kit[\s-]*card)\b/i;
 
@@ -31,6 +42,16 @@ function normalizeProduct(product: Product): Product {
         originalPrice: 1999,
         discountPercent: 20,
         sizes: ['Standard'],
+        variantOptions: [],
+      };
+    }
+    if (isHelmetTitle(base.name)) {
+      return {
+        ...base,
+        price: 1200,
+        originalPrice: 1500,
+        discountPercent: 20,
+        sizes: ['Full Human Head Size'],
         variantOptions: [],
       };
     }
@@ -72,8 +93,8 @@ export interface ProductDetailResponse {
 }
 
 const CLIENT_CACHE_TTL_MS = 180_000;
-const SWR_STORAGE_PREFIX = 'printora_swr_v3:';
-const SESSION_CACHE_PREFIX = 'printora_nav_v3:';
+const SWR_STORAGE_PREFIX = 'printora_swr_v4:';
+const SESSION_CACHE_PREFIX = 'printora_nav_v4:';
 const SWR_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const clientCache = new Map<string, { value: unknown; expiresAt: number }>();
 const clientInFlight = new Map<string, Promise<unknown>>();

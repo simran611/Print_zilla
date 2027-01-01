@@ -308,7 +308,7 @@ export async function registerCartRoutes(
         : null;
 
     const matchedVariant =
-      !manualOverride && policyKind === 'lamp'
+      !manualOverride && (policyKind === 'lamp' || policyKind === 'helmet')
         ? null
         : (body.variantSku
             ? activeVariants.find((v) => v.sku === body.variantSku)

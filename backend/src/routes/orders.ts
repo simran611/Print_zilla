@@ -684,7 +684,7 @@ export async function registerOrderRoutes(
           : null;
 
       const variant =
-        !manualOverride && policyKind === 'lamp'
+        !manualOverride && (policyKind === 'lamp' || policyKind === 'helmet')
           ? null
           : (line.variantSku
               ? product.variants.find((v) => v.sku === line.variantSku)
@@ -702,7 +702,11 @@ export async function registerOrderRoutes(
 
       if (
         (variant && !variant.inStock) ||
-        (!variant && policyKind !== 'lamp' && product.variants.length > 0 && product.variants.every((v) => !v.inStock))
+        (!variant &&
+          policyKind !== 'lamp' &&
+          policyKind !== 'helmet' &&
+          product.variants.length > 0 &&
+          product.variants.every((v) => !v.inStock))
       ) {
         throw new AppError(
           `"${product.name}" is currently not available in stock`,

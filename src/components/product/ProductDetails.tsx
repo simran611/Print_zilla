@@ -149,7 +149,14 @@ export const ProductDetails: React.FC<ProductDetailsProps> = ({ product }) => {
           discountPercent={product.discountPercent}
           size="lg"
         />
-        <p className="text-xs text-zinc-500 mt-1">Inclusive of all taxes</p>
+        <div className="mt-1.5 flex flex-wrap items-center gap-2">
+          <p className="text-xs text-zinc-500">Inclusive of all taxes</p>
+          {product.sizes.length === 1 && product.sizes[0] === 'Full Human Head Size' && (
+            <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-[#111111] text-[#EAD28B] text-[11px] font-bold">
+              Full Human Head Size (1:1 Wearable Fit)
+            </span>
+          )}
+        </div>
       </div>
 
       {/* Size Variants */}

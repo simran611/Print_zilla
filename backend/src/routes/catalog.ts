@@ -1290,7 +1290,7 @@ export async function registerCatalogRoutes(
 
   app.get('/api/v1/home', async (_request, reply) => {
     reply.header('Cache-Control', 'public, max-age=60, stale-while-revalidate=300');
-    return cachedCompute('home:v8', 300_000, async () => {
+    return cachedCompute('home:v9', 300_000, async () => {
       const categories = await prisma.category.findMany({
         where: { isActive: true, deletedAt: null },
         orderBy: { displayOrder: 'asc' },
@@ -1417,7 +1417,7 @@ export async function registerCatalogRoutes(
     const query = queryProductsSchema.parse(request.query);
     reply.header('Cache-Control', 'public, max-age=45, stale-while-revalidate=180');
 
-    const cacheKey = `products:v3:${JSON.stringify(query)}`;
+    const cacheKey = `products:v4:${JSON.stringify(query)}`;
     return cachedCompute(
       cacheKey,
       120_000,
@@ -1746,7 +1746,7 @@ export async function registerCatalogRoutes(
     const { slugOrId } = z.object({ slugOrId: z.string().min(1) }).parse(request.params);
     reply.header('Cache-Control', 'public, max-age=60, stale-while-revalidate=180');
 
-    return cachedCompute(`product:v3:${slugOrId}`, 60_000, async () => {
+    return cachedCompute(`product:v4:${slugOrId}`, 60_000, async () => {
       const isUuid =
         /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
           slugOrId

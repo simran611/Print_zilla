@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+  HELMET_FLAT_PRICE_PAISE,
+  HELMET_SIZE_LABEL,
   LAMP_FLAT_PRICE_PAISE,
   resolveAuthoritativeLinePricing,
   resolveCatalogPolicyPricing,
@@ -109,6 +111,70 @@ describe('Size Variant & Lamp Pricing Policy', () => {
     });
     expect(manualOverride.isManualOverride).toBe(true);
     expect(manualOverride.sellingPricePaise).toBe(250_000);
+  });
+
+  it('assigns Full Human Head Size and flat ₹1200 with no variants to helmets and wearable masks only', () => {
+    const helmet = resolveCatalogPolicyPricing({
+      productId: 'prod-helmet-1',
+      slug: 'iron-man-helmet',
+      name: 'Iron Man Helmet MK3/MK4/MK7/MK2',
+      categorySlug: 'anime-figures',
+      baseMaterial: 'PLA+',
+      sellingPricePaise: 89_900,
+      mrpPaise: 112_900,
+      discountPercent: 20,
+      isAutoPriced: true,
+      priceOverridePaise: null,
+      isAvailable: true,
+      variants: [
+        {
+          sku: 'OLD-8CM',
+          sizeLabel: '8 cm',
+          colorName: 'Obsidian Black',
+          colorHex: '#18181B',
+          material: 'PLA+',
+          sellingPricePaise: 89_900,
+          priceDeltaPaise: 0,
+          estimatedFilamentG: 180,
+          estimatedPrintTimeMin: 120,
+          inStock: true,
+        },
+      ],
+    });
+    expect(helmet.kind).toBe('helmet');
+    expect(helmet.sellingPricePaise).toBe(HELMET_FLAT_PRICE_PAISE);
+    expect(helmet.sizes).toEqual([HELMET_SIZE_LABEL]);
+    expect(helmet.variantOptions).toEqual([]);
+
+    const helmetLine = resolveAuthoritativeLinePricing({
+      product: {
+        name: 'Wearable DR DOOM Mask – Cosplay |Avengers',
+        sellingPricePaise: 89_900,
+        mrpPaise: 112_900,
+        isAutoPriced: true,
+        priceOverridePaise: null,
+        category: { slug: 'anime-figures' },
+      },
+      requestedSizeLabel: '15 cm',
+    });
+    expect(helmetLine.unitSellingPaise).toBe(120_000);
+    expect(helmetLine.resolvedSizeLabel).toBe('Full Human Head Size');
+
+    const stand = resolveCatalogPolicyPricing({
+      productId: 'prod-stand-1',
+      slug: 'venom-helmet-stand',
+      name: 'Venom - Helmet Stand | Display Base',
+      categorySlug: 'anime-figures',
+      baseMaterial: 'PLA+',
+      sellingPricePaise: 89_900,
+      mrpPaise: 112_900,
+      discountPercent: 20,
+      isAutoPriced: true,
+      priceOverridePaise: null,
+      isAvailable: true,
+      variants: [],
+    });
+    expect(stand.kind).toBe('size_tiers');
   });
 
   it('computes authoritative cart/order line pricing for 8 cm, 10 cm, 15 cm, and lamps', () => {

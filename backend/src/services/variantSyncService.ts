@@ -79,7 +79,7 @@ export async function syncProductVariants(params: {
   } = params;
 
   const policyKind = resolvePricingPolicyKind(categorySlug, productName);
-  if (policyKind === 'lamp') {
+  if (policyKind === 'lamp' || policyKind === 'helmet') {
     await prisma.productVariant.deleteMany({
       where: {
         productId,

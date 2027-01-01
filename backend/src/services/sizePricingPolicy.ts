@@ -2,6 +2,9 @@ import type { Prisma, PrismaClient } from '@prisma/client';
 
 export const LAMP_FLAT_PRICE_PAISE = 159_900; // ₹1,599
 export const LAMP_MRP_PAISE = 199_900; // ₹1,999
+export const HELMET_FLAT_PRICE_PAISE = 120_000; // ₹1,200
+export const HELMET_MRP_PAISE = 150_000; // ₹1,500
+export const HELMET_SIZE_LABEL = 'Full Human Head Size';
 
 export interface SizeVariantTierSpec {
   sizeLabel: '8 cm' | '10 cm' | '15 cm';
@@ -45,9 +48,23 @@ export const SIZE_VARIANT_TIERS: readonly SizeVariantTierSpec[] = [
 
 export const DEFAULT_SIZE_TIER = SIZE_VARIANT_TIERS[0];
 
-export type PricingPolicyKind = 'lamp' | 'keychain' | 'size_tiers';
+export type PricingPolicyKind = 'lamp' | 'helmet' | 'keychain' | 'size_tiers';
 
 const LAMP_TITLE_REGEX = /\b(lamp|lamps|lantern|lanterns|l[aá]mpara|l[aá]mparas|lightbox|light\s*box)\b/i;
+const HELMET_PRIMARY_REGEX =
+  /\b(helmet|helmets|wearable\s+(?:mask|helmet)|cosplay\s+(?:mask|helmet)|(?:full[\s-]*head|life[\s-]*size)\s+(?:mask|helmet)|gladiator\s+mask|combat\s+mask|dr\.?\s*doom\s+mask|sakura\s+mask)\b/i;
+const HELMET_CONTEXT_MASK_REGEX =
+  /\bmask\b(?=.*\b(wearable|cosplay|oni|doom|cyberpunk|tactical|samurai|iron\s*man|spider[\s-]*man|batman)\b)|\b(wearable|cosplay|oni|doom|cyberpunk|tactical|samurai|iron\s*man|spider[\s-]*man|batman)\b(?=.*\bmask\b)/i;
+const HELMET_NON_WEARABLE_REGEX =
+  /\b(stand|holder|controller\s*holder|controllerholder|wall[\s-]*mount|hook|mount|keychain|keyring|display\s*base|plaque)\b/i;
+
+export function isHelmetProduct(productName?: string | null): boolean {
+  const name = productName ?? '';
+  if (!name || HELMET_NON_WEARABLE_REGEX.test(name)) {
+    return false;
+  }
+  return HELMET_PRIMARY_REGEX.test(name) || HELMET_CONTEXT_MASK_REGEX.test(name);
+}
 
 export function isLampProduct(
   categorySlug?: string | null,
@@ -68,6 +85,9 @@ export function resolvePricingPolicyKind(
   }
   if ((categorySlug ?? '').toLowerCase() === 'keychains') {
     return 'keychain';
+  }
+  if (isHelmetProduct(productName)) {
+    return 'helmet';
   }
   return 'size_tiers';
 }
@@ -214,6 +234,18 @@ export function resolveCatalogPolicyPricing(params: {
     };
   }
 
+  if (kind === 'helmet') {
+    return {
+      kind,
+      isManualOverride: false,
+      sellingPricePaise: HELMET_FLAT_PRICE_PAISE,
+      mrpPaise: HELMET_MRP_PAISE,
+      discountPercent: computeDiscountPercent(HELMET_MRP_PAISE, HELMET_FLAT_PRICE_PAISE),
+      sizes: [HELMET_SIZE_LABEL],
+      variantOptions: [],
+    };
+  }
+
   // Standard 3-size cm variant pricing: 8 cm (₹899), 10 cm (₹1,099), 15 cm (₹1,600)
   const existingBySize = new Map<string, PolicyVariantInput>();
   for (const v of params.variants) {
@@ -301,6 +333,14 @@ export function resolveAuthoritativeLinePricing(params: {
       unitSellingPaise: LAMP_FLAT_PRICE_PAISE,
       unitMrpPaise: Math.max(LAMP_FLAT_PRICE_PAISE, LAMP_MRP_PAISE),
       resolvedSizeLabel: 'Standard',
+    };
+  }
+
+  if (kind === 'helmet') {
+    return {
+      unitSellingPaise: HELMET_FLAT_PRICE_PAISE,
+      unitMrpPaise: Math.max(HELMET_FLAT_PRICE_PAISE, HELMET_MRP_PAISE),
+      resolvedSizeLabel: HELMET_SIZE_LABEL,
     };
   }
 
@@ -420,9 +460,25 @@ export function triggerCatalogSizePricingBackfill(
             isAutoPriced: true,
             priceOverridePaise: null,
             category: { slug: { not: 'keychains' } },
-            sellingPricePaise: {
-              notIn: [DEFAULT_SIZE_TIER.pricePaise, LAMP_FLAT_PRICE_PAISE],
-            },
+            OR: [
+              {
+                sellingPricePaise: {
+                  notIn: [
+                    DEFAULT_SIZE_TIER.pricePaise,
+                    LAMP_FLAT_PRICE_PAISE,
+                    HELMET_FLAT_PRICE_PAISE,
+                  ],
+                },
+              },
+              {
+                name: { contains: 'helmet', mode: 'insensitive' },
+                sellingPricePaise: { not: HELMET_FLAT_PRICE_PAISE },
+              },
+              {
+                name: { contains: 'mask', mode: 'insensitive' },
+                sellingPricePaise: { not: HELMET_FLAT_PRICE_PAISE },
+              },
+            ],
           },
         });
         if (pendingCount === 0) {
@@ -457,8 +513,9 @@ export function triggerCatalogSizePricingBackfill(
       });
 
       const lampIdsToUpdate: string[] = [];
+      const helmetIdsToUpdate: string[] = [];
       const sizeTierIdsToUpdate: string[] = [];
-      const lampVariantProductIds: string[] = [];
+      const flatVariantProductIds: string[] = [];
       const variantsToCreate: Prisma.ProductVariantCreateManyInput[] = [];
       const legacyVariantProductIds: string[] = [];
 
@@ -469,7 +526,14 @@ export function triggerCatalogSizePricingBackfill(
             lampIdsToUpdate.push(p.id);
           }
           if (p.variants.length > 0) {
-            lampVariantProductIds.push(p.id);
+            flatVariantProductIds.push(p.id);
+          }
+        } else if (kind === 'helmet') {
+          if (p.sellingPricePaise !== HELMET_FLAT_PRICE_PAISE || p.mrpPaise !== HELMET_MRP_PAISE) {
+            helmetIdsToUpdate.push(p.id);
+          }
+          if (p.variants.length > 0) {
+            flatVariantProductIds.push(p.id);
           }
         } else if (kind === 'size_tiers') {
           if (
@@ -515,10 +579,21 @@ export function triggerCatalogSizePricingBackfill(
         });
       }
 
-      if (lampVariantProductIds.length > 0 && typeof prisma.productVariant?.deleteMany === 'function') {
+      if (helmetIdsToUpdate.length > 0) {
+        await prisma.product.updateMany({
+          where: { id: { in: helmetIdsToUpdate } },
+          data: {
+            sellingPricePaise: HELMET_FLAT_PRICE_PAISE,
+            mrpPaise: HELMET_MRP_PAISE,
+            discountPercent: computeDiscountPercent(HELMET_MRP_PAISE, HELMET_FLAT_PRICE_PAISE),
+          },
+        });
+      }
+
+      if (flatVariantProductIds.length > 0 && typeof prisma.productVariant?.deleteMany === 'function') {
         await prisma.productVariant.deleteMany({
           where: {
-            productId: { in: lampVariantProductIds },
+            productId: { in: flatVariantProductIds },
             cartItems: { none: {} },
             orderItems: { none: {} },
           },
@@ -559,6 +634,7 @@ export function triggerCatalogSizePricingBackfill(
 
       if (
         lampIdsToUpdate.length > 0 ||
+        helmetIdsToUpdate.length > 0 ||
         sizeTierIdsToUpdate.length > 0 ||
         variantsToCreate.length > 0
       ) {

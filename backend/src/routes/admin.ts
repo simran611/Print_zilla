@@ -33,6 +33,8 @@ import {
   buildSizeVariantSku,
   computeDiscountPercent,
   DEFAULT_SIZE_TIER,
+  HELMET_FLAT_PRICE_PAISE,
+  HELMET_MRP_PAISE,
   LAMP_FLAT_PRICE_PAISE,
   LAMP_MRP_PAISE,
   resolveCatalogPolicyPricing,
@@ -812,6 +814,10 @@ export async function registerAdminRoutes(
       if (policyKind === 'lamp') {
         nextSellingPaise = LAMP_FLAT_PRICE_PAISE;
         nextMrpPaise = LAMP_MRP_PAISE;
+        nextDiscount = computeDiscountPercent(nextMrpPaise, nextSellingPaise);
+      } else if (policyKind === 'helmet') {
+        nextSellingPaise = HELMET_FLAT_PRICE_PAISE;
+        nextMrpPaise = HELMET_MRP_PAISE;
         nextDiscount = computeDiscountPercent(nextMrpPaise, nextSellingPaise);
       } else if (policyKind === 'size_tiers') {
         nextSellingPaise = DEFAULT_SIZE_TIER.pricePaise;
