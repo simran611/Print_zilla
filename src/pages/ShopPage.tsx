@@ -39,7 +39,7 @@ export const ShopPage: React.FC = () => {
   const initialQueryFilters = useMemo<ProductFilterState>(
     () => ({
       page: 1,
-      limit: 24,
+      limit: 40,
       search: searchParams.get('q') ?? undefined,
       category: searchParams.get('category') ?? 'all',
       section: searchParams.get('section') ?? undefined,
@@ -85,7 +85,7 @@ export const ShopPage: React.FC = () => {
     Omit<ProductFilterState, 'search' | 'category' | 'section' | 'sort'>
   >({
     page: 1,
-    limit: 24,
+    limit: 40,
   });
 
   const filters: ProductFilterState = useMemo(
@@ -131,7 +131,7 @@ export const ShopPage: React.FC = () => {
     setLocalFilters((prev) => (prev.page === 1 ? prev : { ...prev, page: 1 }));
     const cached = productService.getCachedProducts({
       page: 1,
-      limit: localFilters.limit ?? 24,
+      limit: localFilters.limit ?? 40,
       search: searchParams.get('q') ?? undefined,
       category: searchParams.get('category') ?? 'all',
       section: searchParams.get('section') ?? undefined,
@@ -156,8 +156,13 @@ export const ShopPage: React.FC = () => {
       const cachedHit = productService.getCachedProducts(filters);
       const defaultView = isDefaultCatalogFilters(filters);
       const hasSeedItems = Boolean(cachedHit?.items.length) || (defaultView && initialDefaultPage.items.length > 0);
-      if (cachedHit && cachedHit.items.length > 0 && (filters.page ?? 1) === 1) {
-        setItems(cachedHit.items);
+      if (cachedHit && cachedHit.items.length > 0) {
+        const currentPage = filters.page ?? 1;
+        setItems((prev) => {
+          if (currentPage <= 1) return cachedHit.items;
+          const seen = new Set(prev.map((p) => p.id));
+          return [...prev, ...cachedHit.items.filter((p) => !seen.has(p.id))];
+        });
         setPagination({
           total: cachedHit.total,
           page: cachedHit.page,
@@ -165,6 +170,12 @@ export const ShopPage: React.FC = () => {
           hasMore: cachedHit.hasMore,
         });
         setLoading(false);
+        if (cachedHit.hasMore) {
+          void productService.queryProducts({ ...filters, page: cachedHit.page + 1 }).catch(() => {});
+        }
+        if (currentPage > 1) {
+          return;
+        }
       } else if (!hasSeedItems) {
         setLoading(true);
         if ((filters.page ?? 1) === 1) {
@@ -175,9 +186,11 @@ export const ShopPage: React.FC = () => {
       try {
         const res = await productService.queryProducts(filters, signal);
         if (!signal?.aborted) {
-          setItems((prev) =>
-            (filters.page ?? 1) > 1 ? [...prev, ...res.items] : res.items
-          );
+          setItems((prev) => {
+            if ((filters.page ?? 1) <= 1) return res.items;
+            const seen = new Set(prev.map((p) => p.id));
+            return [...prev, ...res.items.filter((p) => !seen.has(p.id))];
+          });
           setPagination({
             total: res.total,
             page: res.page,
@@ -185,6 +198,9 @@ export const ShopPage: React.FC = () => {
             hasMore: res.hasMore,
           });
           setLoading(false);
+          if (res.hasMore) {
+            void productService.queryProducts({ ...filters, page: res.page + 1 }).catch(() => {});
+          }
         }
       } catch (err) {
         if (!signal?.aborted) {
@@ -214,7 +230,7 @@ export const ShopPage: React.FC = () => {
       customizableOnly: next.customizableOnly,
       inStockOnly: next.inStockOnly,
       page: 1,
-      limit: next.limit ?? 24,
+      limit: next.limit ?? 40,
     });
 
     const params = new URLSearchParams();
@@ -226,7 +242,7 @@ export const ShopPage: React.FC = () => {
   };
 
   const resetFilters = () => {
-    setLocalFilters({ page: 1, limit: 24 });
+    setLocalFilters({ page: 1, limit: 40 });
     setSearchParams({}, { replace: true });
   };
 

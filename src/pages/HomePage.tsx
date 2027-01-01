@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowRight,
   ArrowUpRight,
@@ -20,6 +20,15 @@ import { ProductGrid } from '../components/product/ProductGrid';
 import { productService, type HomeCatalogResponse } from '../services/productService';
 import type { Product } from '../types';
 
+const HOME_LOAD_MORE_COUNT = 40;
+
+interface PrefetchedBatch {
+  items: Product[];
+  nextApiPage: number;
+  total: number;
+  exhausted: boolean;
+}
+
 export const HomePage: React.FC = () => {
   const initialHome = React.useMemo(() => productService.getInitialHomeData(), []);
   const [homeData, setHomeData] = useState<HomeCatalogResponse>(initialHome);
@@ -29,61 +38,162 @@ export const HomePage: React.FC = () => {
   const [totalProducts, setTotalProducts] = useState<number>(
     () => initialHome.explore?.total ?? initialHome.explore?.items.length ?? 0
   );
-  const [page, setPage] = useState(1);
   const [loadingMore, setLoadingMore] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [activeSlide, setActiveSlide] = useState<HeroSlide | null>(null);
+  const nextApiPageRef = useRef<number>(1);
+  const prefetchedBatchRef = useRef<PrefetchedBatch | null>(null);
+  const prefetchPromiseRef = useRef<Promise<PrefetchedBatch> | null>(null);
 
-  const loadHome = useCallback(async (signal?: AbortSignal, showLoader = false) => {
-    if (showLoader) {
-      setLoading(true);
-    }
-    setError(null);
-    try {
-      const data = await productService.getHomeData(signal);
-      if (signal?.aborted) return;
+  const fetchNextBatch = useCallback(
+    async (currentItems: Product[], explicitStartPage?: number): Promise<PrefetchedBatch> => {
+      const seen = new Set(currentItems.map((p) => p.id));
+      const collected: Product[] = [];
+      let cursorPage =
+        explicitStartPage ??
+        Math.max(2, Math.floor(currentItems.length / HOME_LOAD_MORE_COUNT) + 1);
+      let latestTotal = currentItems.length;
+      let exhausted = false;
 
-      const prodPage =
-        data.explore ??
-        (await productService.queryProducts({ limit: 24, page: 1, sort: 'popular' }, signal));
-
-      if (!signal?.aborted) {
-        setHomeData(data);
-        setExploreProducts(prodPage.items);
-        setTotalProducts(prodPage.total);
-        setPage(1);
-        setLoading(false);
-      }
-    } catch (err) {
-      if (!signal?.aborted) {
-        if (showLoader) {
-          setError(
-            err instanceof Error
-              ? err.message
-              : 'Unable to connect to Printora catalog service.'
-          );
+      for (let hop = 0; hop < 4 && collected.length < HOME_LOAD_MORE_COUNT; hop++) {
+        const res = await productService.queryProducts({
+          limit: HOME_LOAD_MORE_COUNT,
+          page: cursorPage,
+          sort: 'popular',
+        });
+        latestTotal = res.total;
+        for (const item of res.items) {
+          if (seen.has(item.id)) continue;
+          seen.add(item.id);
+          collected.push(item);
+          if (collected.length >= HOME_LOAD_MORE_COUNT) break;
         }
-        setLoading(false);
+        cursorPage += 1;
+        if (!res.hasMore || res.items.length === 0) {
+          exhausted = true;
+          break;
+        }
       }
-    }
-  }, []);
+
+      return {
+        items: collected,
+        nextApiPage: cursorPage,
+        total: latestTotal,
+        exhausted,
+      };
+    },
+    []
+  );
+
+  const schedulePrefetch = useCallback(
+    (currentItems: Product[], totalKnown: number, startPage?: number) => {
+      if (currentItems.length >= totalKnown && totalKnown > 0) {
+        prefetchedBatchRef.current = null;
+        return;
+      }
+      if (prefetchedBatchRef.current || prefetchPromiseRef.current) return;
+      const job = fetchNextBatch(currentItems, startPage)
+        .then((batch) => {
+          prefetchedBatchRef.current = batch;
+          return batch;
+        })
+        .catch(() => ({
+          items: [] as Product[],
+          nextApiPage: startPage ?? 2,
+          total: totalKnown,
+          exhausted: false,
+        }))
+        .finally(() => {
+          prefetchPromiseRef.current = null;
+        });
+      prefetchPromiseRef.current = job;
+    },
+    [fetchNextBatch]
+  );
+
+  const loadHome = useCallback(
+    async (signal?: AbortSignal, showLoader = false) => {
+      if (showLoader) {
+        setLoading(true);
+      }
+      setError(null);
+      try {
+        const data = await productService.getHomeData(signal);
+        if (signal?.aborted) return;
+
+        const prodPage =
+          data.explore ??
+          (await productService.queryProducts(
+            { limit: HOME_LOAD_MORE_COUNT, page: 1, sort: 'popular' },
+            signal
+          ));
+
+        if (!signal?.aborted) {
+          setHomeData(data);
+          setExploreProducts(prodPage.items);
+          setTotalProducts(prodPage.total);
+          const startPage = Math.max(
+            2,
+            Math.floor(prodPage.items.length / HOME_LOAD_MORE_COUNT) + 1
+          );
+          nextApiPageRef.current = startPage;
+          prefetchedBatchRef.current = null;
+          prefetchPromiseRef.current = null;
+          setLoading(false);
+          schedulePrefetch(prodPage.items, prodPage.total, startPage);
+        }
+      } catch (err) {
+        if (!signal?.aborted) {
+          if (showLoader) {
+            setError(
+              err instanceof Error
+                ? err.message
+                : 'Unable to connect to Printora catalog service.'
+            );
+          }
+          setLoading(false);
+        }
+      }
+    },
+    [schedulePrefetch]
+  );
 
   const handleLoadMore = async () => {
-    const nextPage = page + 1;
+    const readyBatch = prefetchedBatchRef.current;
+    if (readyBatch && readyBatch.items.length > 0) {
+      prefetchedBatchRef.current = null;
+      const seen = new Set(exploreProducts.map((p) => p.id));
+      const nextList = [
+        ...exploreProducts,
+        ...readyBatch.items.filter((p) => !seen.has(p.id)),
+      ];
+      nextApiPageRef.current = readyBatch.nextApiPage;
+      setExploreProducts(nextList);
+      setTotalProducts(readyBatch.total);
+      if (!readyBatch.exhausted) {
+        schedulePrefetch(nextList, readyBatch.total, readyBatch.nextApiPage);
+      }
+      return;
+    }
+
     setLoadingMore(true);
     try {
-      const next = await productService.queryProducts({
-        limit: 24,
-        page: nextPage,
-        sort: 'popular',
-      });
-      setExploreProducts((prev) => {
-        const seen = new Set(prev.map((p) => p.id));
-        return [...prev, ...next.items.filter((p) => !seen.has(p.id))];
-      });
-      setTotalProducts(next.total);
-      setPage(nextPage);
+      const batch = prefetchPromiseRef.current
+        ? await prefetchPromiseRef.current
+        : await fetchNextBatch(exploreProducts, nextApiPageRef.current);
+      prefetchedBatchRef.current = null;
+      const seen = new Set(exploreProducts.map((p) => p.id));
+      const nextList = [
+        ...exploreProducts,
+        ...batch.items.filter((p) => !seen.has(p.id)),
+      ];
+      nextApiPageRef.current = batch.nextApiPage;
+      setExploreProducts(nextList);
+      setTotalProducts(batch.total);
+      if (!batch.exhausted) {
+        schedulePrefetch(nextList, batch.total, batch.nextApiPage);
+      }
     } finally {
       setLoadingMore(false);
     }
