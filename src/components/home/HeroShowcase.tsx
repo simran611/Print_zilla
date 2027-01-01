@@ -18,6 +18,13 @@ interface HeroShowcaseProps {
   onSlideChange?: (slide: HeroSlide, index: number) => void;
 }
 
+const FEATHER_MASK_STYLE: React.CSSProperties = {
+  maskImage:
+    'radial-gradient(ellipse 78% 76% at 50% 48%, #000 44%, rgba(0,0,0,0.82) 64%, rgba(0,0,0,0.28) 82%, transparent 98%)',
+  WebkitMaskImage:
+    'radial-gradient(ellipse 78% 76% at 50% 48%, #000 44%, rgba(0,0,0,0.82) 64%, rgba(0,0,0,0.28) 82%, transparent 98%)',
+};
+
 export const HeroShowcase: React.FC<HeroShowcaseProps> = ({
   slides,
   autoPlayMs = 5000,
@@ -45,20 +52,21 @@ export const HeroShowcase: React.FC<HeroShowcaseProps> = ({
 
   if (total === 0) {
     return (
-      <div className="relative mx-auto max-w-[500px]">
+      <div className="relative mx-auto w-full max-w-[580px] select-none">
         <Link
           to="/shop"
-          className="block relative rounded-[28px] overflow-hidden bg-white/70 border border-white/90 shadow-[0_32px_70px_-24px_rgba(17,17,17,0.32)] aspect-[4/3]"
+          className="block relative w-full aspect-[4/3]"
+          style={FEATHER_MASK_STYLE}
         >
           <img
             src="/images/hero-showcase.jpg"
             alt="Printora 3D printed studio showcase"
-            className="w-full h-full object-cover"
+            className="w-full h-full object-cover mix-blend-multiply brightness-[1.03] contrast-[1.03]"
           />
         </Link>
         <div
           aria-hidden="true"
-          className="mx-auto mt-3 h-4 w-3/4 rounded-full bg-[#111111]/18 blur-xl pointer-events-none"
+          className="mx-auto -mt-4 h-6 w-[62%] rounded-full bg-[#111111]/16 blur-2xl pointer-events-none"
         />
       </div>
     );
@@ -77,33 +85,36 @@ export const HeroShowcase: React.FC<HeroShowcaseProps> = ({
   };
 
   return (
-    <div className="relative mx-auto w-full max-w-[520px] select-none">
-      {/* Centered Floating Model Slideshow Stage */}
-      <div className="relative rounded-[28px] overflow-hidden bg-white/80 backdrop-blur-sm border border-white/95 shadow-[0_36px_80px_-26px_rgba(17,17,17,0.36)] group">
-        <Link to={current.to} className="block relative w-full aspect-[4/3] sm:aspect-[16/11]">
+    <div className="relative mx-auto w-full max-w-[600px] select-none">
+      {/* Borderless Feathered Model Stage Seamless Against Hero Studio Canvas */}
+      <div className="relative group">
+        <Link
+          to={current.to}
+          className="block relative w-full aspect-[4/3] sm:aspect-[16/11]"
+          style={FEATHER_MASK_STYLE}
+        >
           {slides.map((slide, idx) => (
             <img
               key={slide.id}
               src={slide.image}
               alt={slide.alt}
-              className={`absolute inset-0 w-full h-full object-cover transition-all duration-500 ease-out ${
+              className={`absolute inset-0 w-full h-full object-cover mix-blend-multiply brightness-[1.03] contrast-[1.04] transition-all duration-700 ease-out ${
                 idx === safeIndex
                   ? 'opacity-100 scale-100 z-10'
                   : 'opacity-0 scale-[1.03] z-0 pointer-events-none'
               }`}
             />
           ))}
-          <div className="absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-black/25 via-transparent to-transparent z-10 pointer-events-none" />
         </Link>
 
-        {/* Subtle Left / Right Slide Controls */}
+        {/* Subtle Hover Navigation Controls */}
         {total > 1 && (
           <>
             <button
               type="button"
               onClick={goPrev}
               aria-label="Previous showcase model"
-              className="absolute left-3 top-1/2 -translate-y-1/2 z-20 w-9 h-9 rounded-full bg-white/90 backdrop-blur-md border border-[#E6E2D8] text-[#111111] flex items-center justify-center shadow-md opacity-90 lg:opacity-0 lg:group-hover:opacity-100 hover:border-[#C69A3B] hover:bg-white transition cursor-pointer"
+              className="absolute left-2 sm:left-4 top-1/2 -translate-y-1/2 z-20 w-9 h-9 rounded-full bg-white/75 backdrop-blur-md border border-[#111111]/10 text-[#111111] flex items-center justify-center shadow-sm opacity-75 lg:opacity-0 lg:group-hover:opacity-100 hover:border-[#C69A3B] hover:bg-white transition cursor-pointer"
             >
               <ChevronLeft className="w-4 h-4" />
             </button>
@@ -111,7 +122,7 @@ export const HeroShowcase: React.FC<HeroShowcaseProps> = ({
               type="button"
               onClick={goNext}
               aria-label="Next showcase model"
-              className="absolute right-3 top-1/2 -translate-y-1/2 z-20 w-9 h-9 rounded-full bg-white/90 backdrop-blur-md border border-[#E6E2D8] text-[#111111] flex items-center justify-center shadow-md opacity-90 lg:opacity-0 lg:group-hover:opacity-100 hover:border-[#C69A3B] hover:bg-white transition cursor-pointer"
+              className="absolute right-2 sm:right-4 top-1/2 -translate-y-1/2 z-20 w-9 h-9 rounded-full bg-white/75 backdrop-blur-md border border-[#111111]/10 text-[#111111] flex items-center justify-center shadow-sm opacity-75 lg:opacity-0 lg:group-hover:opacity-100 hover:border-[#C69A3B] hover:bg-white transition cursor-pointer"
             >
               <ChevronRight className="w-4 h-4" />
             </button>
@@ -119,13 +130,13 @@ export const HeroShowcase: React.FC<HeroShowcaseProps> = ({
         )}
       </div>
 
-      {/* Studio Pedestal Contact Shadow */}
+      {/* Soft Studio Contact Shadow Beneath Model */}
       <div
         aria-hidden="true"
-        className="mx-auto mt-2.5 h-3.5 w-[72%] rounded-full bg-[#111111]/20 blur-lg pointer-events-none"
+        className="mx-auto -mt-3 h-5 w-[58%] rounded-full bg-[#111111]/16 blur-xl pointer-events-none"
       />
 
-      {/* Minimal Bottom-Center Pagination Dots (Editorial Reference Style) */}
+      {/* Minimal Bottom-Center Pagination Dots */}
       {total > 1 && (
         <div className="mt-3 flex items-center justify-center gap-2">
           {slides.map((slide, idx) => {
@@ -139,7 +150,7 @@ export const HeroShowcase: React.FC<HeroShowcaseProps> = ({
                 className={`h-2 rounded-full transition-all duration-300 cursor-pointer ${
                   active
                     ? 'w-6 bg-[#111111]'
-                    : 'w-2 bg-zinc-400/70 hover:bg-[#9E7722]'
+                    : 'w-2 bg-[#111111]/25 hover:bg-[#9E7722]'
                 }`}
               />
             );

@@ -137,29 +137,29 @@ export const HomePage: React.FC = () => {
   return (
     <div className="bg-white">
       {/* 1. EDITORIAL CENTER-STAGE HERO SECTION */}
-      <section className="relative overflow-hidden bg-[radial-gradient(ellipse_at_center,_#FFFFFF_0%,_#F5F2EA_58%,_#EAE5DA_100%)] border-b border-[#E6E2D8]">
-        {/* Oversized Subtle Editorial Watermark Behind Center Model */}
+      <section className="relative overflow-hidden bg-[radial-gradient(ellipse_at_50%_46%,_#FFFFFF_0%,_#F5F2EA_58%,_#ECE7DC_100%)] border-b border-[#E6E2D8]">
+        {/* Oversized Subtle Editorial Watermark Centered Behind Model */}
         <div
           aria-hidden="true"
-          className="pointer-events-none select-none absolute inset-x-0 top-1/2 -translate-y-1/2 flex items-center justify-center overflow-hidden"
+          className="pointer-events-none select-none absolute inset-x-0 top-[44%] -translate-y-1/2 flex items-center justify-center overflow-hidden"
         >
-          <span className="text-[18vw] sm:text-[14vw] lg:text-[155px] font-black tracking-[0.06em] uppercase text-[#111111]/[0.045] whitespace-nowrap leading-none">
+          <span className="text-[15vw] sm:text-[12vw] lg:text-[130px] font-black tracking-[0.08em] uppercase text-[#111111]/[0.038] whitespace-nowrap leading-none">
             PRINTORA
           </span>
         </div>
 
-        <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 py-8 sm:py-12 lg:py-16">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-6 items-end min-h-[430px]">
+        <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 py-8 sm:py-12 lg:py-14">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-4 items-end min-h-[430px]">
             {/* Left Editorial Title + Pill CTA (Bottom-Left Anchor) */}
-            <div className="lg:col-span-4 order-2 lg:order-1 space-y-5 lg:pb-2">
-              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/85 backdrop-blur-sm border border-[#DFC067] shadow-2xs">
+            <div className="lg:col-span-4 order-2 lg:order-1 space-y-4 lg:pb-3">
+              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/80 backdrop-blur-sm border border-[#DFC067] shadow-2xs">
                 <span className="w-1.5 h-1.5 rounded-full gold-metallic-bg" />
                 <span className="text-[10px] font-bold uppercase tracking-[0.18em] text-[#8E6919]">
                   The Printora Atelier
                 </span>
               </div>
 
-              <h1 className="text-4xl sm:text-5xl xl:text-[54px] font-black text-[#111111] tracking-tight leading-[1.03] uppercase">
+              <h1 className="text-4xl sm:text-5xl xl:text-[52px] font-black text-[#111111] tracking-tight leading-[1.03] uppercase">
                 The Art of{' '}
                 <span className="block font-editorial italic font-semibold normal-case gold-metallic-text mt-0.5">
                   Form
@@ -180,7 +180,7 @@ export const HomePage: React.FC = () => {
                 </Link>
                 <Link
                   to="/custom-printing"
-                  className="h-11 px-5 rounded-full bg-white/90 hover:bg-white border border-[#111111]/20 hover:border-[#C69A3B] text-[#111111] font-bold text-xs tracking-wider uppercase inline-flex items-center justify-center gap-1.5 transition"
+                  className="h-11 px-5 rounded-full bg-white/85 hover:bg-white border border-[#111111]/15 hover:border-[#C69A3B] text-[#111111] font-bold text-xs tracking-wider uppercase inline-flex items-center justify-center gap-1.5 transition"
                 >
                   <Sparkles className="w-3.5 h-3.5 text-[#9E7722]" />
                   Custom 3D
@@ -196,12 +196,12 @@ export const HomePage: React.FC = () => {
               />
             </div>
 
-            {/* Right Studio Options: Active Model Card + Social Icons (Bottom-Right Anchor) */}
-            <div className="lg:col-span-3 order-3 flex flex-col justify-between gap-6 lg:items-end lg:text-right lg:pb-2">
+            {/* Right Studio Options: Active Model Spotlight + Social Icons */}
+            <div className="lg:col-span-3 order-3 flex flex-col justify-between gap-6 lg:items-end lg:text-right lg:pb-3">
               {currentHeroSlide && (
                 <Link
                   to={currentHeroSlide.to}
-                  className="group w-full lg:max-w-[240px] rounded-2xl bg-white/85 backdrop-blur-md border border-[#E6E2D8] hover:border-[#C69A3B] p-3.5 shadow-sm transition text-left"
+                  className="group w-full lg:max-w-[235px] rounded-2xl bg-white/65 hover:bg-white/90 backdrop-blur-md border border-[#111111]/10 hover:border-[#C69A3B] p-3.5 shadow-2xs transition text-left"
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-[10px] font-bold uppercase tracking-widest text-[#9E7722] truncate">
