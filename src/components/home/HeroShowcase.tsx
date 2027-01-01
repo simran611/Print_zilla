@@ -20,9 +20,11 @@ interface HeroShowcaseProps {
 
 const FEATHER_MASK_STYLE: React.CSSProperties = {
   maskImage:
-    'radial-gradient(closest-side at 50% 50%, #000 44%, rgba(0,0,0,0.72) 70%, rgba(0,0,0,0.22) 87%, transparent 100%)',
+    'linear-gradient(to right, transparent 0%, #000 8%, #000 92%, transparent 100%), linear-gradient(to bottom, transparent 0%, #000 8%, #000 92%, transparent 100%)',
   WebkitMaskImage:
-    'radial-gradient(closest-side at 50% 50%, #000 44%, rgba(0,0,0,0.72) 70%, rgba(0,0,0,0.22) 87%, transparent 100%)',
+    'linear-gradient(to right, transparent 0%, #000 8%, #000 92%, transparent 100%), linear-gradient(to bottom, transparent 0%, #000 8%, #000 92%, transparent 100%)',
+  maskComposite: 'intersect',
+  WebkitMaskComposite: 'source-in',
 };
 
 export const HeroShowcase: React.FC<HeroShowcaseProps> = ({
@@ -52,21 +54,21 @@ export const HeroShowcase: React.FC<HeroShowcaseProps> = ({
 
   if (total === 0) {
     return (
-      <div className="relative mx-auto w-full max-w-[580px] select-none">
+      <div className="relative mx-auto w-full max-w-[540px] select-none">
         <Link
           to="/shop"
-          className="block relative w-full aspect-[4/3]"
+          className="block relative w-full aspect-[4/3] rounded-[32px] overflow-hidden"
           style={FEATHER_MASK_STYLE}
         >
           <img
             src="/images/hero-showcase.jpg"
             alt="Printora 3D printed studio showcase"
-            className="w-full h-full object-cover mix-blend-multiply brightness-[1.03] contrast-[1.03]"
+            className="w-full h-full object-cover"
           />
         </Link>
         <div
           aria-hidden="true"
-          className="mx-auto -mt-4 h-6 w-[62%] rounded-full bg-[#111111]/16 blur-2xl pointer-events-none"
+          className="mx-auto -mt-2 h-5 w-[72%] rounded-full bg-[#111111]/16 blur-xl pointer-events-none"
         />
       </div>
     );
@@ -85,12 +87,12 @@ export const HeroShowcase: React.FC<HeroShowcaseProps> = ({
   };
 
   return (
-    <div className="relative mx-auto w-full max-w-[600px] select-none">
-      {/* Borderless Feathered Model Stage Seamless Against Hero Studio Canvas */}
+    <div className="relative mx-auto w-full max-w-[540px] select-none">
+      {/* Crisp Full-Visibility Model Stage with Soft Outer-Rim Blend */}
       <div className="relative group">
         <Link
           to={current.to}
-          className="block relative w-full aspect-[4/3] sm:aspect-[16/11]"
+          className="block relative w-full aspect-[4/3] rounded-[32px] overflow-hidden"
           style={FEATHER_MASK_STYLE}
         >
           {slides.map((slide, idx) => (
@@ -98,10 +100,10 @@ export const HeroShowcase: React.FC<HeroShowcaseProps> = ({
               key={slide.id}
               src={slide.image}
               alt={slide.alt}
-              className={`absolute inset-0 w-full h-full object-cover mix-blend-multiply brightness-[1.03] contrast-[1.04] transition-all duration-700 ease-out ${
+              className={`absolute inset-0 w-full h-full object-cover transition-all duration-700 ease-out ${
                 idx === safeIndex
                   ? 'opacity-100 scale-100 z-10'
-                  : 'opacity-0 scale-[1.03] z-0 pointer-events-none'
+                  : 'opacity-0 scale-[1.02] z-0 pointer-events-none'
               }`}
             />
           ))}
@@ -114,7 +116,7 @@ export const HeroShowcase: React.FC<HeroShowcaseProps> = ({
               type="button"
               onClick={goPrev}
               aria-label="Previous showcase model"
-              className="absolute left-2 sm:left-4 top-1/2 -translate-y-1/2 z-20 w-9 h-9 rounded-full bg-white/75 backdrop-blur-md border border-[#111111]/10 text-[#111111] flex items-center justify-center shadow-sm opacity-75 lg:opacity-0 lg:group-hover:opacity-100 hover:border-[#C69A3B] hover:bg-white transition cursor-pointer"
+              className="absolute left-2 sm:left-3 top-1/2 -translate-y-1/2 z-20 w-9 h-9 rounded-full bg-white/85 backdrop-blur-md border border-[#111111]/10 text-[#111111] flex items-center justify-center shadow-sm opacity-80 lg:opacity-0 lg:group-hover:opacity-100 hover:border-[#C69A3B] hover:bg-white transition cursor-pointer"
             >
               <ChevronLeft className="w-4 h-4" />
             </button>
@@ -122,7 +124,7 @@ export const HeroShowcase: React.FC<HeroShowcaseProps> = ({
               type="button"
               onClick={goNext}
               aria-label="Next showcase model"
-              className="absolute right-2 sm:right-4 top-1/2 -translate-y-1/2 z-20 w-9 h-9 rounded-full bg-white/75 backdrop-blur-md border border-[#111111]/10 text-[#111111] flex items-center justify-center shadow-sm opacity-75 lg:opacity-0 lg:group-hover:opacity-100 hover:border-[#C69A3B] hover:bg-white transition cursor-pointer"
+              className="absolute right-2 sm:right-3 top-1/2 -translate-y-1/2 z-20 w-9 h-9 rounded-full bg-white/85 backdrop-blur-md border border-[#111111]/10 text-[#111111] flex items-center justify-center shadow-sm opacity-80 lg:opacity-0 lg:group-hover:opacity-100 hover:border-[#C69A3B] hover:bg-white transition cursor-pointer"
             >
               <ChevronRight className="w-4 h-4" />
             </button>
@@ -133,7 +135,7 @@ export const HeroShowcase: React.FC<HeroShowcaseProps> = ({
       {/* Soft Studio Contact Shadow Beneath Model */}
       <div
         aria-hidden="true"
-        className="mx-auto -mt-3 h-5 w-[58%] rounded-full bg-[#111111]/16 blur-xl pointer-events-none"
+        className="mx-auto -mt-2 h-4 w-[68%] rounded-full bg-[#111111]/16 blur-xl pointer-events-none"
       />
 
       {/* Minimal Bottom-Center Pagination Dots */}
