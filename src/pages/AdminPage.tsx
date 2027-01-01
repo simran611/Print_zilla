@@ -2682,6 +2682,44 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
                       ? 'Syncing Anime...'
                       : 'Sync Anime Statues (6 credits)'}
                   </button>
+                  <button
+                    type="button"
+                    disabled={busyKey === 'sync-trending-collection'}
+                    onClick={() => {
+                      setBusyKey('sync-trending-collection');
+                      void adminService
+                        .syncActionFiguresBatch({
+                          pack: 'trending_collection',
+                          limitPerQuery: Math.min(30, Math.max(1, syncLimit)),
+                        })
+                        .then((res) => {
+                          pushToast({
+                            title: 'Trending Collection Models Synced',
+                            description: `Fetched ${res.totals.fetched} • Created ${res.totals.created} • Published ${res.totals.published}`,
+                            variant: 'gold',
+                          });
+                          return loadAll();
+                        })
+                        .catch((err) => {
+                          pushToast({
+                            title: 'Trending Collection Sync Error',
+                            description: err instanceof Error ? err.message : 'Sync failed',
+                            variant: 'error',
+                          });
+                        })
+                        .finally(() => setBusyKey(null));
+                    }}
+                    className="px-3.5 h-9 rounded-lg bg-[#111111] text-[#EAD28B] text-xs font-extrabold hover:bg-zinc-800 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shrink-0"
+                  >
+                    <RefreshCw
+                      className={`w-3.5 h-3.5 ${
+                        busyKey === 'sync-trending-collection' ? 'animate-spin' : ''
+                      }`}
+                    />
+                    {busyKey === 'sync-trending-collection'
+                      ? 'Syncing Trending...'
+                      : 'Sync Trending Collection'}
+                  </button>
                 </div>
               </div>
 

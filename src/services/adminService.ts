@@ -442,7 +442,7 @@ export const adminService = {
 
   async syncActionFiguresBatch(payload: {
     providers?: Array<'fetchlayer' | 'printables' | 'sketchfab' | 'thingiverse'>;
-    pack?: 'all' | 'marvel_realistic' | 'anime_realistic';
+    pack?: 'all' | 'marvel_realistic' | 'anime_realistic' | 'trending_collection';
     queries?: string[];
     limitPerQuery?: number;
   } = {}): Promise<{

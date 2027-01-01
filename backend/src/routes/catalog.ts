@@ -941,11 +941,81 @@ const PASTED_ACTION_FIGURE_HIGHLIGHTS = [
   'megatron',
 ];
 
+export const PASTED_TRENDING_COLLECTION_HIGHLIGHTS = [
+  'luffy gear 5',
+  'fantasy figure action',
+  'goblin - norman osborn',
+  'norman osborn',
+  'sandman - spiderman',
+  'deadpool & wolverine explosive',
+  'spiderman skull bust',
+  'mysterio - 150mm',
+  'venom bust',
+  'doctor doom bust',
+  'symbiote suit spider-man',
+  'toji fushiguro',
+  'ryomen sukuna',
+  'spider-man - crouching pose',
+  'skinning knife',
+  'bone queen',
+  'spiderman spell box',
+  'detailed arc reactor',
+  'pikachu’s spark',
+  "pikachu's spark",
+  'das ding (the thing)',
+  'ben grimm',
+  'yujiro sigma aura',
+  'noir vigilante: the gargoyle perch',
+  'otto octavius',
+  'captain america bust',
+  'yujiro hanma',
+  'mew & mewtwo',
+  'the genetic paradox',
+  'woverine - fan art',
+  'the susanoo awakening',
+  'deadpool bust - ams multicolor',
+  'voldemort dark lord',
+  'two faces of genius',
+  'frost axe one-handed',
+  'naruto uzumaki – six paths',
+  'cyclops x sentinel',
+  'sleeping 1989 batmobile',
+  'train stop subway diorama',
+  'thor – avengers – figurine',
+  'rayquaza ornamental statue',
+  'luffy laughing',
+  'omni-man: the viltrumite',
+  'black panther action figurine',
+  'moon knight - fan art',
+  'venom charizard',
+  'venomized blastoise',
+  'doctor doom – fantastic 4',
+  'war machine – avengers',
+  'doctor doom sentinel throne',
+  'hanging upside down street lamp',
+  'thor with stormbreaker',
+  'moon knight bust',
+  'moon knight lamp',
+  'iron man vs doctor doom',
+  'marvel superhero head keychains',
+  'master of magnetism',
+  'doctor doom unveiled',
+  'iron man mark 85',
+  'the thing fan art bust',
+  'davy jones pirate lord',
+  'jason & lucia edge sitters',
+  'amalgamation of screaming souls',
+  'doctor octopus – spider-man – figurine',
+];
+
 function isHighlightedActionFigure(nameLower: string, tagsLower: string[]): boolean {
   if (tagsLower.includes('action-figure-featured')) {
     return true;
   }
-  return PASTED_ACTION_FIGURE_HIGHLIGHTS.some((kw) => nameLower.includes(kw));
+  return (
+    PASTED_ACTION_FIGURE_HIGHLIGHTS.some((kw) => nameLower.includes(kw)) ||
+    PASTED_TRENDING_COLLECTION_HIGHLIGHTS.some((kw) => nameLower.includes(kw))
+  );
 }
 
 const FLAT_ACCESSORY_KEYWORDS = [
@@ -995,6 +1065,10 @@ function scoreCollectorFigureQuality(
     isHighlightedActionFigure(nameLower, tagsLower)
   ) {
     score += 3000;
+  }
+
+  if (!searchedTermLower && PASTED_TRENDING_COLLECTION_HIGHLIGHTS.some((kw) => nameLower.includes(kw))) {
+    score += 2500;
   }
 
   if (!searchedTermLower && tagsLower.includes('owner-collection')) {
@@ -1365,7 +1439,7 @@ export async function registerCatalogRoutes(
         prisma.product.count({ where: baseWhere }),
         prisma.product.findMany({
           where: { AND: [baseWhere, { tags: { has: 'owner-collection' } }] },
-          orderBy: [{ updatedAt: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
+          orderBy: [{ updatedAt: 'desc' }, { createdAt: 'desc' }, { id: 'asc' }],
           take: 100,
           include: PRODUCT_SERIALIZE_INCLUDE,
         }),
@@ -1381,9 +1455,36 @@ export async function registerCatalogRoutes(
       const sortedRest = [...exploreGeneral]
         .filter((p) => !ownerSeen.has(p.id))
         .sort((a, b) => scoreCollectorFigureQuality(b) - scoreCollectorFigureQuality(a));
+      const isPastedTrending = (p: ProductWithRelations) => {
+        const lower = p.name.toLowerCase();
+        return PASTED_TRENDING_COLLECTION_HIGHLIGHTS.some((kw) => lower.includes(kw));
+      };
       const firstPageExploreLimit = Math.min(100, Math.max(24, ownerCollectionExplore.length));
-      const exploreTop = [...ownerCollectionExplore, ...sortedRest].slice(0, firstPageExploreLimit);
-      const trendingTop = [...ownerCollectionExplore.slice(0, 8), ...trending.filter((p) => !ownerSeen.has(p.id))].slice(0, 8);
+      const pastedInOwner = ownerCollectionExplore.filter(isPastedTrending);
+      const otherOwner = ownerCollectionExplore.filter((p) => !isPastedTrending(p));
+      const pastedTrendingMatches = sortedRest.filter(isPastedTrending);
+      const restWithoutPasted = sortedRest.filter((p) => !isPastedTrending(p));
+      const exploreTop = [
+        ...pastedInOwner,
+        ...pastedTrendingMatches,
+        ...otherOwner,
+        ...restWithoutPasted,
+      ].slice(0, firstPageExploreLimit);
+      const trendingLimit = Math.min(36, Math.max(24, ownerCollectionExplore.length));
+      const trendingCandidates = [
+        ...pastedInOwner,
+        ...pastedTrendingMatches,
+        ...otherOwner,
+        ...trending,
+      ];
+      const trendingSeen = new Set<string>();
+      const trendingTop = trendingCandidates
+        .filter((p) => {
+          if (trendingSeen.has(p.id)) return false;
+          trendingSeen.add(p.id);
+          return true;
+        })
+        .slice(0, trendingLimit);
 
       return {
         categories: categories.map((c) => ({
@@ -1611,7 +1712,7 @@ export async function registerCatalogRoutes(
             }),
             prisma.product.findMany({
               where: { AND: [where, { tags: { has: 'owner-collection' } }] },
-              orderBy: [{ updatedAt: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
+              orderBy: [{ updatedAt: 'desc' }, { createdAt: 'desc' }, { id: 'asc' }],
               take: Math.min(100, Math.max(60, poolTake)),
               include: PRODUCT_SERIALIZE_INCLUDE,
             }),

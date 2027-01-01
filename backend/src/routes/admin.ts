@@ -12,6 +12,7 @@ import {
   runMakerWorldSync,
   syncMakerWorldCollection,
 } from '../services/catalogSyncService.js';
+import { PASTED_TRENDING_COLLECTION_HIGHLIGHTS } from './catalog.js';
 import {
   listFirestoreProductReviews,
   softDeleteFirestoreProductReview,
@@ -1437,7 +1438,7 @@ export async function registerAdminRoutes(
         providers: z
           .array(z.enum(['fetchlayer', 'printables', 'sketchfab', 'thingiverse']))
           .optional(),
-        pack: z.enum(['all', 'marvel_realistic', 'anime_realistic']).optional(),
+        pack: z.enum(['all', 'marvel_realistic', 'anime_realistic', 'trending_collection']).optional(),
         queries: z.array(z.string().trim().min(0).max(120)).max(80).optional(),
         categoryIds: z.array(z.string().trim().min(1).max(32)).max(10).optional(),
         limitPerQuery: z.coerce.number().int().min(1).max(2000).default(2000),
@@ -1567,6 +1568,17 @@ export async function registerAdminRoutes(
       recategorizedMisplaced += promoted.count;
     }
 
+    // Ensure any existing models matching the curated trending collection titles are pinned as trending.
+    await prisma.product.updateMany({
+      where: {
+        deletedAt: null,
+        OR: PASTED_TRENDING_COLLECTION_HIGHLIGHTS.map((kw) => ({
+          name: { contains: kw, mode: 'insensitive' as const },
+        })),
+      },
+      data: { isFeaturedTrending: true },
+    });
+
     const MARVEL_REALISTIC_QUERIES = [
       'iron man statue figure',
       'thor captain america figure',
@@ -1583,6 +1595,24 @@ export async function registerAdminRoutes(
       'demon slayer akaza tanjiro figure',
       'anime realistic display statue',
     ];
+    const TRENDING_COLLECTION_QUERIES = [
+      'Luffy Gear 5 Giant Fist Statue',
+      'Goblin Norman Osborn Spiderman',
+      'Deadpool Wolverine Explosive Alliance',
+      'Spiderman Skull Bust Mysterio',
+      'Doctor Doom Bust Symbiote Spider-Man',
+      'Toji Fushiguro Ryomen Sukuna',
+      'Bone Queen Skinning knife',
+      'Iron Man Arc Reactor Pikachu Spark',
+      'Yujiro Hanma Mew Mewtwo',
+      'Sasuke Susanoo Voldemort Diorama',
+      'Naruto Six Paths Cyclops Sentinel',
+      'Sleeping 1989 Batmobile Rayquaza',
+      'Omni-Man Black Panther Moon Knight',
+      'Venom Charizard Venomized Blastoise',
+      'War Machine Doctor Doom Sentinel Throne',
+      'Magneto Davy Jones Jason Lucia GTA6',
+    ];
 
     const targetProviders = body.providers ?? ['fetchlayer'];
     const queries =
@@ -1591,7 +1621,9 @@ export async function registerAdminRoutes(
         ? MARVEL_REALISTIC_QUERIES
         : body.pack === 'anime_realistic'
           ? ANIME_REALISTIC_QUERIES
-          : [...MARVEL_REALISTIC_QUERIES, ...ANIME_REALISTIC_QUERIES]);
+          : body.pack === 'trending_collection'
+            ? TRENDING_COLLECTION_QUERIES
+            : [...MARVEL_REALISTIC_QUERIES, ...ANIME_REALISTIC_QUERIES]);
 
     const results: Array<{
       provider: string;
@@ -1640,8 +1672,9 @@ export async function registerAdminRoutes(
               allowOwnerApprovedMedia: true,
               autoPublishAllImported: true,
               overflowToFirestore: overflowCheck.active,
-              forceCategorySlug: 'anime-figures',
-              markActionFigureFeatured: true,
+              ...(body.pack === 'trending_collection'
+                ? { markCollectionFeatured: true }
+                : { forceCategorySlug: 'anime-figures', markActionFigureFeatured: true }),
             },
           });
           results.push({
