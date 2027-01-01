@@ -173,6 +173,15 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
   const [syncLimit, setSyncLimit] = useState<number>(20);
   const [collectionUrl, setCollectionUrl] = useState('');
   const [collectionStopWhenKnown, setCollectionStopWhenKnown] = useState(true);
+  const [collectionFetchDetails, setCollectionFetchDetails] = useState(false);
+  const [galleryEnrichStatus, setGalleryEnrichStatus] = useState<{
+    mode: 'free_cache' | 'fetchlayer';
+    processed: number;
+    enrichedProducts: number;
+    addedImages: number;
+    creditsUsed: number;
+    remainingSingleImageCount: number;
+  } | null>(null);
   const [collectionSyncResult, setCollectionSyncResult] = useState<{
     collectionTitle?: string;
     modelsFetched: number;
@@ -623,7 +632,7 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
           collection: trimmed,
           limit: 30,
           cursor,
-          fetchDetails: false,
+          fetchDetails: collectionFetchDetails,
           onlyNew,
         });
         const s = res.summary;
@@ -692,6 +701,35 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
       pushToast({
         title: 'Collection Import Failed',
         description: err instanceof Error ? err.message : 'Check that the MakerWorld collection is Public.',
+        variant: 'error',
+      });
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const handleEnrichProductGalleries = async (
+    mode: 'free_cache' | 'fetchlayer',
+    batchLimit: number
+  ) => {
+    setBusyKey(`enrich-${mode}`);
+    try {
+      const res = await adminService.enrichProductGalleries({ mode, batchLimit });
+      setGalleryEnrichStatus(res);
+      clearStorefrontSwrCache();
+      pushToast({
+        title:
+          mode === 'free_cache'
+            ? 'Free Gallery Scan Complete'
+            : 'Multi-Image Gallery Batch Complete',
+        description: `Checked ${res.processed} • Updated ${res.enrichedProducts} models (+${res.addedImages} images) • Credits ${res.creditsUsed}`,
+        variant: res.enrichedProducts > 0 ? 'gold' : 'default',
+      });
+      await loadAll();
+    } catch (err) {
+      pushToast({
+        title: 'Gallery Enrich Failed',
+        description: err instanceof Error ? err.message : 'Unable to enrich product galleries.',
         variant: 'error',
       });
     } finally {
@@ -2833,17 +2871,30 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
                     </button>
                   )}
                 </div>
-                <label className="inline-flex items-center gap-2 text-[11px] text-zinc-600 cursor-pointer select-none">
-                  <input
-                    type="checkbox"
-                    checked={collectionStopWhenKnown}
-                    onChange={(e) => setCollectionStopWhenKnown(e.target.checked)}
-                    className="rounded border-[#DFC067] text-[#9E7722] focus:ring-[#C69A3B]"
-                  />
-                  <span>
-                    Save credits: stop checking next pages once a page has only already-synced models (uncheck if you added new models at the end of your collection)
-                  </span>
-                </label>
+                <div className="flex flex-col gap-1.5">
+                  <label className="inline-flex items-center gap-2 text-[11px] text-zinc-600 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={collectionStopWhenKnown}
+                      onChange={(e) => setCollectionStopWhenKnown(e.target.checked)}
+                      className="rounded border-[#DFC067] text-[#9E7722] focus:ring-[#C69A3B]"
+                    />
+                    <span>
+                      Save credits: stop checking next pages once a page has only already-synced models (uncheck if you added new models at the end of your collection)
+                    </span>
+                  </label>
+                  <label className="inline-flex items-center gap-2 text-[11px] text-zinc-600 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={collectionFetchDetails}
+                      onChange={(e) => setCollectionFetchDetails(e.target.checked)}
+                      className="rounded border-[#DFC067] text-[#9E7722] focus:ring-[#C69A3B]"
+                    />
+                    <span>
+                      Fetch all Bambu Lab gallery photos for newly imported models (uses 1 extra FetchLayer credit per new model)
+                    </span>
+                  </label>
+                </div>
                 {collectionSyncResult && (
                   <div className="space-y-1">
                     <p
@@ -2873,6 +2924,57 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
                         </p>
                       )}
                   </div>
+                )}
+              </div>
+
+              {/* Multi-Image Gallery Enricher */}
+              <div className="bg-white rounded-xl border border-[#E6E2D8] p-5 space-y-3 shadow-2xs">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div>
+                    <h2 className="text-sm font-bold text-[#111111]">
+                      Multi-Image Gallery Sync for Existing Models
+                    </h2>
+                    <p className="text-[11px] text-zinc-500 mt-0.5">
+                      Models synced with fast mode only store 1 cover image. Extract saved/public galleries for 0 credits, or fetch full MakerWorld photo galleries in controlled batches of 20 (1 FetchLayer credit per model, starting with your pinned &amp; top models first).
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      disabled={busyKey === 'enrich-free_cache' || busyKey === 'enrich-fetchlayer'}
+                      onClick={() => void handleEnrichProductGalleries('free_cache', 35)}
+                      className="px-3.5 h-9 rounded-lg border border-[#E6E2D8] bg-[#FAF9F6] text-[#111111] text-xs font-bold hover:border-[#C69A3B] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                    >
+                      <RefreshCw
+                        className={`w-3.5 h-3.5 ${
+                          busyKey === 'enrich-free_cache' ? 'animate-spin' : ''
+                        }`}
+                      />
+                      {busyKey === 'enrich-free_cache'
+                        ? 'Scanning Free...'
+                        : 'Extract Free Galleries (0 credits)'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busyKey === 'enrich-free_cache' || busyKey === 'enrich-fetchlayer'}
+                      onClick={() => void handleEnrichProductGalleries('fetchlayer', 20)}
+                      className="px-3.5 h-9 rounded-lg bg-[#111111] text-[#EAD28B] text-xs font-extrabold hover:bg-zinc-800 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                    >
+                      <RefreshCw
+                        className={`w-3.5 h-3.5 ${
+                          busyKey === 'enrich-fetchlayer' ? 'animate-spin' : ''
+                        }`}
+                      />
+                      {busyKey === 'enrich-fetchlayer'
+                        ? 'Fetching Galleries...'
+                        : 'Fetch Top 20 Galleries (≤20 credits)'}
+                    </button>
+                  </div>
+                </div>
+                {galleryEnrichStatus && (
+                  <p className="text-[11px] font-medium text-emerald-700">
+                    Checked {galleryEnrichStatus.processed} single-image models • Enriched {galleryEnrichStatus.enrichedProducts} products (+{galleryEnrichStatus.addedImages} gallery images) • Credits used {galleryEnrichStatus.creditsUsed} • Remaining 1-photo products: {galleryEnrichStatus.remainingSingleImageCount}
+                  </p>
                 )}
               </div>
 

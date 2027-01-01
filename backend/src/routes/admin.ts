@@ -22,6 +22,11 @@ import {
   isOffloadedStub,
   resolveMakerWorldRawPayload,
 } from '../services/storageOverflowService.js';
+import { cacheProductImages } from '../services/imageCacheService.js';
+import {
+  extractGalleryUrlsFromRawPayload,
+  fetchPublicMakerWorldGallery,
+} from '../services/galleryExtractor.js';
 import { sendTransactionalEmail } from '../services/notificationGateway.js';
 import {
   buildNotificationGatewayFromEnv,
@@ -1766,6 +1771,156 @@ export async function registerAdminRoutes(
       archivedProductsCount: archivedProducts,
       archivedUpstreamModelsCount: archivedModels,
       remainingPublishedCount,
+    };
+  });
+
+  app.post('/api/v1/admin/sync/enrich-images', async (request) => {
+    ensureAdminAccess(request);
+    const body = z
+      .object({
+        mode: z.enum(['free_cache', 'fetchlayer']).default('free_cache'),
+        batchLimit: z.coerce.number().int().min(1).max(35).default(20),
+      })
+      .parse(request.body ?? {});
+
+    if (body.mode === 'fetchlayer' && !env.FETCHLAYER_API_KEY?.trim()) {
+      throw new AppError(
+        'FETCHLAYER_API_KEY is required on the server for FetchLayer gallery enrichment.',
+        400,
+        'FETCHLAYER_KEY_MISSING'
+      );
+    }
+
+    const provider = createProviderByType(env, 'fetchlayer');
+    const candidatesRaw = await prisma.product.findMany({
+      where: {
+        publishStatus: 'PUBLISHED',
+        deletedAt: null,
+        makerworldRefId: { not: null },
+      },
+      orderBy: [{ isFeaturedTrending: 'desc' }, { externalPrintsCount: 'desc' }],
+      take: 300,
+      select: {
+        id: true,
+        tags: true,
+        isFeaturedTrending: true,
+        externalPrintsCount: true,
+        images: {
+          where: { deletedAt: null },
+          select: { id: true, sourceUrl: true },
+        },
+        makerworldRef: {
+          select: {
+            id: true,
+            makerworldModelId: true,
+            makerworldUrl: true,
+            rawPayload: true,
+          },
+        },
+      },
+    });
+
+    const priorityScore = (p: (typeof candidatesRaw)[number]) => {
+      let s = 0;
+      if (p.tags.includes('owner-collection')) s += 3000;
+      if (p.tags.includes('action-figure-featured')) s += 2000;
+      if (p.isFeaturedTrending) s += 500;
+      return s + Math.min(200, Math.log10((p.externalPrintsCount ?? 0) + 1) * 30);
+    };
+
+    const singleImageTargets = candidatesRaw
+      .filter((p) => p.images.length <= 1 && Boolean(p.makerworldRef?.makerworldModelId))
+      .sort((a, b) => priorityScore(b) - priorityScore(a));
+
+    const batch = singleImageTargets.slice(0, body.batchLimit);
+    let processed = 0;
+    let enrichedProducts = 0;
+    let addedImages = 0;
+    let creditsUsed = 0;
+    let stopBatch = false;
+
+    const workerCount = body.mode === 'fetchlayer' ? 3 : 5;
+    let cursorIdx = 0;
+
+    await Promise.all(
+      Array.from({ length: Math.min(workerCount, batch.length) }, async () => {
+        while (cursorIdx < batch.length && !stopBatch) {
+          const item = batch[cursorIdx++];
+          if (!item?.makerworldRef) continue;
+          processed++;
+          const existingSources = item.images.map((img) => img.sourceUrl);
+
+          try {
+            let discoveredUrls: string[] = [];
+            if (body.mode === 'free_cache') {
+              const resolvedRaw = isOffloadedStub(item.makerworldRef.rawPayload)
+                ? await resolveMakerWorldRawPayload(item.makerworldRef.rawPayload).catch(() => null)
+                : item.makerworldRef.rawPayload;
+              discoveredUrls = extractGalleryUrlsFromRawPayload(resolvedRaw, existingSources, 8);
+              if (discoveredUrls.length <= 1 && item.makerworldRef.makerworldUrl) {
+                const publicUrls = await fetchPublicMakerWorldGallery(
+                  item.makerworldRef.makerworldUrl,
+                  2_500
+                );
+                discoveredUrls = extractGalleryUrlsFromRawPayload(
+                  { images: publicUrls },
+                  discoveredUrls,
+                  8
+                );
+              }
+            } else {
+              const detailRes = await provider.getModelById(item.makerworldRef.makerworldModelId);
+              creditsUsed += detailRes.creditsOrRequestsUsed ?? 1;
+              if (detailRes.model) {
+                discoveredUrls = extractGalleryUrlsFromRawPayload(
+                  {
+                    images: detailRes.model.imageUrls,
+                    rawPayload: detailRes.model.rawPayload,
+                  },
+                  existingSources,
+                  8
+                );
+              }
+            }
+
+            if (discoveredUrls.length > existingSources.length) {
+              const imgSummary = await cacheProductImages({
+                prisma,
+                productId: item.id,
+                imageUrls: discoveredUrls,
+                provider,
+                rightsStatus: 'OWNER_APPROVED',
+                sourceType: 'MAKERWORLD',
+              });
+              if (imgSummary.recorded > existingSources.length) {
+                enrichedProducts++;
+                addedImages += imgSummary.recorded - existingSources.length;
+              }
+            }
+          } catch (err) {
+            if (
+              body.mode === 'fetchlayer' &&
+              err instanceof AppError &&
+              (err.statusCode === 401 || err.statusCode === 402 || err.statusCode === 429)
+            ) {
+              stopBatch = true;
+            }
+          }
+        }
+      })
+    );
+
+    if (enrichedProducts > 0) {
+      invalidateAllCatalogCaches();
+    }
+
+    return {
+      mode: body.mode,
+      processed,
+      enrichedProducts,
+      addedImages,
+      creditsUsed,
+      remainingSingleImageCount: Math.max(0, singleImageTargets.length - enrichedProducts),
     };
   });
 }

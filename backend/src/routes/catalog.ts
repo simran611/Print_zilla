@@ -26,6 +26,7 @@ import {
   buildNotificationGatewayFromEnv,
   notifyStudioAdmins,
 } from '../services/notificationService.js';
+import { extractGalleryUrlsFromRawPayload } from '../services/galleryExtractor.js';
 import { isSafeExternalHttpUrl } from '../services/pipelineGuard.js';
 import { resolveCatalogPolicyPricing } from '../services/sizePricingPolicy.js';
 import {
@@ -194,7 +195,8 @@ function serializeProduct(
   p: ProductWithRelations,
   compact = false,
   reviews: SerializedReviewRow[] = [],
-  questions: SerializedQuestionRow[] = []
+  questions: SerializedQuestionRow[] = [],
+  extraDetailImageUrls: string[] = []
 ) {
   const approvedImages = p.images.filter(
     (img) =>
@@ -204,7 +206,25 @@ function serializeProduct(
   );
   const sortedImages = [...approvedImages].sort((a, b) => a.sortOrder - b.sortOrder);
   const imageWidth = compact ? 480 : 960;
-  const imageUrls = sortedImages.map((img) => resolvePublicImageUrl(img, imageWidth));
+  const resolvedPrimaryUrls = sortedImages.map((img) => resolvePublicImageUrl(img, imageWidth));
+  let imageUrls = resolvedPrimaryUrls;
+  if (!compact && extraDetailImageUrls.length > 0) {
+    const merged = [...resolvedPrimaryUrls];
+    const seenStems = new Set(
+      resolvedPrimaryUrls.map((u, idx) => {
+        const src = sortedImages[idx]?.sourceUrl || u;
+        return src.split('?')[0].toLowerCase();
+      })
+    );
+    for (const rawExtra of extraDetailImageUrls) {
+      const stem = rawExtra.split('?')[0].toLowerCase();
+      if (seenStems.has(stem)) continue;
+      seenStems.add(stem);
+      merged.push(optimizeMakerWorldImageUrl(rawExtra, imageWidth));
+      if (merged.length >= 8) break;
+    }
+    imageUrls = merged;
+  }
   const primaryImage = sortedImages[0];
   const fallbackImageUrl = primaryImage
     ? primaryImage.cdnUrl ?? primaryImage.sourceUrl
@@ -386,8 +406,9 @@ const serializeCompactProduct = (p: ProductWithRelations) => serializeProduct(p,
 const serializeFullProduct = (
   p: ProductWithRelations,
   reviews: SerializedReviewRow[] = [],
-  questions: SerializedQuestionRow[] = []
-) => serializeProduct(p, false, reviews, questions);
+  questions: SerializedQuestionRow[] = [],
+  extraDetailImageUrls: string[] = []
+) => serializeProduct(p, false, reviews, questions, extraDetailImageUrls);
 
 function makerworldOnlyRefClause(): Prisma.MakerWorldModelWhereInput {
   return {
@@ -1847,7 +1868,7 @@ export async function registerCatalogRoutes(
     const { slugOrId } = z.object({ slugOrId: z.string().min(1) }).parse(request.params);
     reply.header('Cache-Control', 'public, max-age=60, stale-while-revalidate=180');
 
-    return cachedCompute(`product:v4:${slugOrId}`, 60_000, async () => {
+    return cachedCompute(`product:v5:${slugOrId}`, 60_000, async () => {
       const isUuid =
         /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
           slugOrId
@@ -1961,8 +1982,29 @@ export async function registerCatalogRoutes(
         })
         .slice(0, 8);
 
+      let extraDetailImages: string[] = [];
+      if (
+        product.makerworldRefId &&
+        product.images.length <= 1 &&
+        typeof prisma.makerWorldModel?.findUnique === 'function'
+      ) {
+        const mwRow = await prisma.makerWorldModel
+          .findUnique({
+            where: { id: product.makerworldRefId },
+            select: { rawPayload: true },
+          })
+          .catch(() => null);
+        if (mwRow?.rawPayload) {
+          extraDetailImages = extractGalleryUrlsFromRawPayload(
+            mwRow.rawPayload,
+            product.images.map((i) => i.sourceUrl),
+            8
+          );
+        }
+      }
+
       return {
-        product: serializeFullProduct(product, reviews, questions),
+        product: serializeFullProduct(product, reviews, questions, extraDetailImages),
         related: related.map(serializeCompactProduct),
         alsoBought: alsoBought.map(serializeCompactProduct),
       };

@@ -458,6 +458,20 @@ export const adminService = {
     return apiPost('/api/v1/admin/sync/action-figures', payload);
   },
 
+  async enrichProductGalleries(payload: {
+    mode: 'free_cache' | 'fetchlayer';
+    batchLimit?: number;
+  }): Promise<{
+    mode: 'free_cache' | 'fetchlayer';
+    processed: number;
+    enrichedProducts: number;
+    addedImages: number;
+    creditsUsed: number;
+    remainingSingleImageCount: number;
+  }> {
+    return apiPost('/api/v1/admin/sync/enrich-images', payload);
+  },
+
   async getSystemHealth(signal?: AbortSignal, refresh = false): Promise<AdminSystemHealth> {
     return apiGet(
       refresh ? '/api/v1/admin/system-health?refresh=1' : '/api/v1/admin/system-health',

@@ -154,7 +154,7 @@ export async function cacheProductImages(params: {
     await fs.mkdir(STORAGE_DIR, { recursive: true });
   }
 
-  const uniqueUrls = [...new Set(imageUrls)].slice(0, 2);
+  const uniqueUrls = [...new Set(imageUrls)].slice(0, 8);
   let recorded = 0;
   let cachedCount = 0;
 

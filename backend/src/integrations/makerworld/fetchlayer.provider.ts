@@ -347,8 +347,20 @@ export class FetchLayerMakerWorldProvider implements IMakerWorldProvider {
   ): { imageUrls: string[]; imageCandidates: MakerWorldImageCandidate[] } {
     const candidates: MakerWorldImageCandidate[] = [];
     const seen = new Set<string>();
+    const designExt = asRecord(obj.designExtension);
 
-    for (const entry of asArray(obj.images ?? obj.gallery ?? obj.pictures)) {
+    const galleryEntries = [
+      ...asArray(obj.images),
+      ...asArray(obj.gallery),
+      ...asArray(obj.pictures),
+      ...asArray(obj.designPictures),
+      ...asArray(obj.design_pictures),
+      ...asArray(obj.thumbnails),
+      ...asArray(designExt.design_pictures),
+      ...asArray(designExt.pictures),
+    ];
+
+    for (const entry of galleryEntries) {
       if (typeof entry === 'string' && entry.trim()) {
         const url = entry.trim();
         if (!seen.has(url)) {
@@ -362,7 +374,7 @@ export class FetchLayerMakerWorldProvider implements IMakerWorldProvider {
         continue;
       }
       const rec = asRecord(entry);
-      const url = readString(rec, 'url', 'imageUrl', 'src');
+      const url = readString(rec, 'url', 'imageUrl', 'src', 'picUrl', 'thumbnailUrl');
       if (!url || seen.has(url)) continue;
       seen.add(url);
       candidates.push({
