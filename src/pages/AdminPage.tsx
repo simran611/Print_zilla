@@ -2515,38 +2515,79 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
                   </label>
                   <button
                     type="button"
-                    disabled={busyKey === 'sync-action-figures'}
+                    disabled={busyKey === 'sync-marvel-realistic'}
                     onClick={() => {
-                      setBusyKey('sync-action-figures');
+                      setBusyKey('sync-marvel-realistic');
                       void adminService
-                        .syncActionFiguresBatch({ limitPerQuery: Math.min(50, Math.max(1, syncLimit)) })
-                      .then((res) => {
-                        pushToast({
-                          title: 'Action Figures Batch Synced',
-                          description: `Fetched ${res.totals.fetched} • Created ${res.totals.created} • Published ${res.totals.published}`,
-                          variant: 'gold',
-                        });
-                        return loadAll();
-                      })
-                      .catch((err) => {
-                        pushToast({
-                          title: 'Action Figures Sync Error',
-                          description: err instanceof Error ? err.message : 'Sync failed',
-                          variant: 'error',
-                        });
-                      })
-                      .finally(() => setBusyKey(null));
-                  }}
-                  className="px-4 h-9 rounded-lg gold-shimmer-btn text-xs font-extrabold hover:opacity-90 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shrink-0"
-                >
-                  <RefreshCw
-                    className={`w-3.5 h-3.5 ${
-                      busyKey === 'sync-action-figures' ? 'animate-spin' : ''
-                    }`}
-                  />
-                  {busyKey === 'sync-action-figures'
-                    ? 'Syncing Action Figures...'
-                    : 'Sync Action Figures Batch'}
+                        .syncActionFiguresBatch({
+                          pack: 'marvel_realistic',
+                          limitPerQuery: Math.min(30, Math.max(1, syncLimit)),
+                        })
+                        .then((res) => {
+                          pushToast({
+                            title: 'Realistic Marvel Statues Synced',
+                            description: `Fetched ${res.totals.fetched} • Created ${res.totals.created} • Published ${res.totals.published}`,
+                            variant: 'gold',
+                          });
+                          return loadAll();
+                        })
+                        .catch((err) => {
+                          pushToast({
+                            title: 'Marvel Sync Error',
+                            description: err instanceof Error ? err.message : 'Sync failed',
+                            variant: 'error',
+                          });
+                        })
+                        .finally(() => setBusyKey(null));
+                    }}
+                    className="px-3.5 h-9 rounded-lg bg-[#111111] text-[#EAD28B] text-xs font-extrabold hover:bg-zinc-900 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shrink-0"
+                  >
+                    <RefreshCw
+                      className={`w-3.5 h-3.5 ${
+                        busyKey === 'sync-marvel-realistic' ? 'animate-spin' : ''
+                      }`}
+                    />
+                    {busyKey === 'sync-marvel-realistic'
+                      ? 'Syncing Marvel...'
+                      : 'Sync Marvel Statues (6 credits)'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busyKey === 'sync-anime-realistic'}
+                    onClick={() => {
+                      setBusyKey('sync-anime-realistic');
+                      void adminService
+                        .syncActionFiguresBatch({
+                          pack: 'anime_realistic',
+                          limitPerQuery: Math.min(30, Math.max(1, syncLimit)),
+                        })
+                        .then((res) => {
+                          pushToast({
+                            title: 'Realistic Anime Statues Synced',
+                            description: `Fetched ${res.totals.fetched} • Created ${res.totals.created} • Published ${res.totals.published}`,
+                            variant: 'gold',
+                          });
+                          return loadAll();
+                        })
+                        .catch((err) => {
+                          pushToast({
+                            title: 'Anime Sync Error',
+                            description: err instanceof Error ? err.message : 'Sync failed',
+                            variant: 'error',
+                          });
+                        })
+                        .finally(() => setBusyKey(null));
+                    }}
+                    className="px-3.5 h-9 rounded-lg gold-shimmer-btn text-xs font-extrabold hover:opacity-90 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shrink-0"
+                  >
+                    <RefreshCw
+                      className={`w-3.5 h-3.5 ${
+                        busyKey === 'sync-anime-realistic' ? 'animate-spin' : ''
+                      }`}
+                    />
+                    {busyKey === 'sync-anime-realistic'
+                      ? 'Syncing Anime...'
+                      : 'Sync Anime Statues (6 credits)'}
                   </button>
                 </div>
               </div>

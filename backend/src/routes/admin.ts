@@ -1427,6 +1427,7 @@ export async function registerAdminRoutes(
         providers: z
           .array(z.enum(['fetchlayer', 'printables', 'sketchfab', 'thingiverse']))
           .optional(),
+        pack: z.enum(['all', 'marvel_realistic', 'anime_realistic']).optional(),
         queries: z.array(z.string().trim().min(0).max(120)).max(80).optional(),
         categoryIds: z.array(z.string().trim().min(1).max(32)).max(10).optional(),
         limitPerQuery: z.coerce.number().int().min(1).max(2000).default(2000),
@@ -1434,10 +1435,13 @@ export async function registerAdminRoutes(
       })
       .parse(request.body ?? {});
 
-    // Move any misclassified single-piece mechanical prints or scenes out of anime-figures
-    const [animeCategory, toysCategory] = await Promise.all([
+    // Move any misclassified single-piece mechanical prints out of anime-figures,
+    // and ensure Marvel/superhero statues in figurines/architectural are routed to anime-figures.
+    const [animeCategory, toysCategory, figurinesCategory, architecturalCategory] = await Promise.all([
       prisma.category.findUnique({ where: { slug: 'anime-figures' } }),
       prisma.category.findFirst({ where: { slug: { in: ['toys', 'architectural'] } } }),
+      prisma.category.findUnique({ where: { slug: 'figurines' } }),
+      prisma.category.findUnique({ where: { slug: 'architectural' } }),
     ]);
 
     let recategorizedMisplaced = 0;
@@ -1459,37 +1463,62 @@ export async function registerAdminRoutes(
       recategorizedMisplaced = moved.count;
     }
 
-    const targetProviders = body.providers ?? ['fetchlayer'];
-    const queries = body.queries ?? [
-      'dummy 13',
-      'anime figure',
-      'action figure',
-      'tanjiro figure',
-      'tanjiro bust',
-      'demon slayer sword',
-      'demon slayer figure',
-      'luffy figure',
-      'one piece figure',
-      'zoro figure',
-      'naruto figure',
-      'kakashi figure',
-      'goku figure',
-      'vegeta bust',
-      'dragon ball figure',
-      'gojo figure',
-      'sukuna figure',
-      'jujutsu kaisen figure',
-      'attack on titan figure',
-      'eren yeager',
-      'levi ackerman',
-      'chainsaw man figure',
-      'solo leveling figure',
-      'black clover',
-      'death note ryuk',
-      'bleach ichigo',
-      'my hero academia figure',
-      'frieren',
+    const secondaryIds = [figurinesCategory?.id, architecturalCategory?.id].filter(
+      (id): id is string => Boolean(id)
+    );
+    if (animeCategory && secondaryIds.length > 0) {
+      await prisma.product.updateMany({
+        where: {
+          categoryId: { in: secondaryIds },
+          NOT: [
+            { name: { contains: 'lamp', mode: 'insensitive' } },
+            { name: { contains: 'keychain', mode: 'insensitive' } },
+          ],
+          OR: [
+            { name: { contains: 'iron man', mode: 'insensitive' } },
+            { name: { contains: 'ironman', mode: 'insensitive' } },
+            { name: { contains: 'captain america', mode: 'insensitive' } },
+            { name: { contains: 'black panther', mode: 'insensitive' } },
+            { name: { contains: 'doctor doom', mode: 'insensitive' } },
+            { name: { contains: 'dr doom', mode: 'insensitive' } },
+            { name: { contains: 'doctor octopus', mode: 'insensitive' } },
+            { name: { contains: 'doc ock', mode: 'insensitive' } },
+            { name: { contains: 'spider-man', mode: 'insensitive' } },
+            { name: { contains: 'spiderman', mode: 'insensitive' } },
+            { name: { contains: 'deadpool', mode: 'insensitive' } },
+            { name: { contains: 'wolverine', mode: 'insensitive' } },
+            { name: { contains: 'marvel', mode: 'insensitive' } },
+          ],
+        },
+        data: { categoryId: animeCategory.id },
+      });
+    }
+
+    const MARVEL_REALISTIC_QUERIES = [
+      'iron man statue figure',
+      'thor captain america figure',
+      'spiderman doctor octopus figure',
+      'doctor doom half ironman',
+      'black panther superhero figure',
+      'marvel realistic bust statue',
     ];
+    const ANIME_REALISTIC_QUERIES = [
+      'one piece zoro luffy statue',
+      'dragon ball goku vegeta statue',
+      'naruto sasuke itachi statue',
+      'jujutsu kaisen gojo statue',
+      'demon slayer akaza tanjiro figure',
+      'anime realistic display statue',
+    ];
+
+    const targetProviders = body.providers ?? ['fetchlayer'];
+    const queries =
+      body.queries ??
+      (body.pack === 'marvel_realistic'
+        ? MARVEL_REALISTIC_QUERIES
+        : body.pack === 'anime_realistic'
+          ? ANIME_REALISTIC_QUERIES
+          : [...MARVEL_REALISTIC_QUERIES, ...ANIME_REALISTIC_QUERIES]);
 
     const results: Array<{
       provider: string;

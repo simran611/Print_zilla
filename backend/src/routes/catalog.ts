@@ -813,6 +813,35 @@ const COLLECTOR_FIGURE_KEYWORDS = [
   'collector',
   'funko',
   'lamp',
+  'marvel',
+  'avengers',
+  'iron man',
+  'ironman',
+  'spider-man',
+  'spiderman',
+  'thor',
+  'doctor doom',
+  'dr doom',
+  'doctor octopus',
+  'doc ock',
+  'captain america',
+  'black panther',
+  'deadpool',
+  'venom',
+  'wolverine',
+  'thanos',
+  'moon knight',
+  'realistic',
+  'sculpt',
+  'superhero',
+  'mark 85',
+  'mark lxxxv',
+  'zoro',
+  'luffy',
+  'goku',
+  'vegeta',
+  'gojo',
+  'baron harkonnen',
 ];
 
 const FLAT_ACCESSORY_KEYWORDS = [
@@ -897,6 +926,12 @@ function scoreCollectorFigureQuality(
       if (FLAT_ACCESSORY_KEYWORDS.some((kw) => combined.includes(kw))) {
         score -= 260;
       }
+    }
+    if (
+      !searchedTermLower &&
+      (nameLower.includes('kit card') || nameLower.includes('fidget') || nameLower.includes('dummy 13'))
+    ) {
+      score -= 140;
     }
   }
 

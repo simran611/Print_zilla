@@ -439,6 +439,8 @@ export const adminService = {
 
   async syncActionFiguresBatch(payload: {
     providers?: Array<'fetchlayer' | 'printables' | 'sketchfab' | 'thingiverse'>;
+    pack?: 'all' | 'marvel_realistic' | 'anime_realistic';
+    queries?: string[];
     limitPerQuery?: number;
   } = {}): Promise<{
     totals: {
