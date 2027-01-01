@@ -169,23 +169,6 @@ export const HomePage: React.FC = () => {
                   BESPOKE PRINTING
                 </Link>
               </div>
-
-              <div className="grid grid-cols-3 gap-4 pt-4 border-t border-[#E6E2D8] max-w-md">
-                <div>
-                  <p className="text-lg sm:text-xl font-extrabold text-[#111111]">
-                    {categories.length > 0 ? categories.length : 13}
-                  </p>
-                  <p className="text-[11px] text-zinc-500">Curated Categories</p>
-                </div>
-                <div>
-                  <p className="text-lg sm:text-xl font-extrabold text-[#111111]">50 μm</p>
-                  <p className="text-[11px] text-zinc-500">Studio Precision</p>
-                </div>
-                <div>
-                  <p className="text-lg sm:text-xl font-extrabold text-[#111111]">MakerWorld</p>
-                  <p className="text-[11px] text-zinc-500">Auto-Synced Catalogue</p>
-                </div>
-              </div>
             </div>
 
             <div className="lg:col-span-6">

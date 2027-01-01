@@ -1338,6 +1338,8 @@ export async function registerAdminRoutes(
         feedUrl: z.string().url().optional(),
         siteName: z.string().trim().max(120).optional(),
         fetchDetails: z.boolean().optional(),
+        forceCategorySlug: z.string().trim().max(80).optional(),
+        markActionFigureFeatured: z.boolean().optional(),
       })
       .parse(request.body);
 
@@ -1369,6 +1371,8 @@ export async function registerAdminRoutes(
         allowOwnerApprovedMedia: true,
         autoPublishAllImported: true,
         overflowToFirestore: overflowCheck.active,
+        forceCategorySlug: body.forceCategorySlug,
+        markActionFigureFeatured: body.markActionFigureFeatured,
       },
     });
 
@@ -1436,13 +1440,15 @@ export async function registerAdminRoutes(
       .parse(request.body ?? {});
 
     // Move any misclassified single-piece mechanical prints out of anime-figures,
-    // and ensure Marvel/superhero statues in figurines/architectural are routed to anime-figures.
-    const [animeCategory, toysCategory, figurinesCategory, architecturalCategory] = await Promise.all([
-      prisma.category.findUnique({ where: { slug: 'anime-figures' } }),
-      prisma.category.findFirst({ where: { slug: { in: ['toys', 'architectural'] } } }),
-      prisma.category.findUnique({ where: { slug: 'figurines' } }),
-      prisma.category.findUnique({ where: { slug: 'architectural' } }),
-    ]);
+    // and ensure Marvel/superhero/action-figure statues in other categories are routed to anime-figures.
+    const [animeCategory, toysCategory, figurinesCategory, architecturalCategory, gamingCategory] =
+      await Promise.all([
+        prisma.category.findUnique({ where: { slug: 'anime-figures' } }),
+        prisma.category.findFirst({ where: { slug: { in: ['toys', 'architectural'] } } }),
+        prisma.category.findUnique({ where: { slug: 'figurines' } }),
+        prisma.category.findUnique({ where: { slug: 'architectural' } }),
+        prisma.category.findUnique({ where: { slug: 'gaming' } }),
+      ]);
 
     let recategorizedMisplaced = 0;
     if (animeCategory && toysCategory) {
@@ -1463,24 +1469,37 @@ export async function registerAdminRoutes(
       recategorizedMisplaced = moved.count;
     }
 
-    const secondaryIds = [figurinesCategory?.id, architecturalCategory?.id].filter(
-      (id): id is string => Boolean(id)
-    );
+    const secondaryIds = [
+      figurinesCategory?.id,
+      architecturalCategory?.id,
+      toysCategory?.id,
+      gamingCategory?.id,
+    ].filter((id): id is string => Boolean(id) && id !== animeCategory?.id);
     if (animeCategory && secondaryIds.length > 0) {
-      await prisma.product.updateMany({
+      const promoted = await prisma.product.updateMany({
         where: {
           categoryId: { in: secondaryIds },
           NOT: [
             { name: { contains: 'lamp', mode: 'insensitive' } },
+            { name: { contains: 'lantern', mode: 'insensitive' } },
+            { name: { contains: 'lightbox', mode: 'insensitive' } },
             { name: { contains: 'keychain', mode: 'insensitive' } },
+            { name: { contains: 'keyring', mode: 'insensitive' } },
+            { name: { contains: 'in one piece', mode: 'insensitive' } },
+            { name: { contains: 'printed in one', mode: 'insensitive' } },
+            { name: { contains: 'compliant mechanism', mode: 'insensitive' } },
+            { name: { contains: 'controller stand', mode: 'insensitive' } },
+            { name: { contains: 'controller holder', mode: 'insensitive' } },
           ],
           OR: [
+            { name: { contains: 'action figure', mode: 'insensitive' } },
             { name: { contains: 'iron man', mode: 'insensitive' } },
             { name: { contains: 'ironman', mode: 'insensitive' } },
             { name: { contains: 'captain america', mode: 'insensitive' } },
             { name: { contains: 'black panther', mode: 'insensitive' } },
             { name: { contains: 'doctor doom', mode: 'insensitive' } },
             { name: { contains: 'dr doom', mode: 'insensitive' } },
+            { name: { contains: 'dr. doom', mode: 'insensitive' } },
             { name: { contains: 'doctor octopus', mode: 'insensitive' } },
             { name: { contains: 'doc ock', mode: 'insensitive' } },
             { name: { contains: 'spider-man', mode: 'insensitive' } },
@@ -1488,10 +1507,36 @@ export async function registerAdminRoutes(
             { name: { contains: 'deadpool', mode: 'insensitive' } },
             { name: { contains: 'wolverine', mode: 'insensitive' } },
             { name: { contains: 'marvel', mode: 'insensitive' } },
+            { name: { contains: 'batman', mode: 'insensitive' } },
+            { name: { contains: 'superman', mode: 'insensitive' } },
+            { name: { contains: 'moon knight', mode: 'insensitive' } },
+            { name: { contains: 'magneto', mode: 'insensitive' } },
+            { name: { contains: 'thor', mode: 'insensitive' } },
+            { name: { contains: 'silver surfer', mode: 'insensitive' } },
+            { name: { contains: 'ultron', mode: 'insensitive' } },
+            { name: { contains: 'mysterio', mode: 'insensitive' } },
+            { name: { contains: 'daredevil', mode: 'insensitive' } },
+            { name: { contains: 'omni man', mode: 'insensitive' } },
+            { name: { contains: 'tmnt', mode: 'insensitive' } },
+            { name: { contains: 'darth vader', mode: 'insensitive' } },
+            { name: { contains: 'mandalorian', mode: 'insensitive' } },
+            { name: { contains: 'frieren', mode: 'insensitive' } },
+            { name: { contains: 'denji', mode: 'insensitive' } },
+            { name: { contains: 'satoru gojo', mode: 'insensitive' } },
+            { name: { contains: 'roronoa zoro', mode: 'insensitive' } },
+            { name: { contains: 'igris', mode: 'insensitive' } },
+            { name: { contains: 'spawn', mode: 'insensitive' } },
+            { name: { contains: 'master chief', mode: 'insensitive' } },
+            { name: { contains: 'cloud strife', mode: 'insensitive' } },
+            { name: { contains: 'goku', mode: 'insensitive' } },
+            { name: { contains: 'vegeta', mode: 'insensitive' } },
+            { name: { contains: 'hulk', mode: 'insensitive' } },
+            { name: { contains: 'venom', mode: 'insensitive' } },
           ],
         },
         data: { categoryId: animeCategory.id },
       });
+      recategorizedMisplaced += promoted.count;
     }
 
     const MARVEL_REALISTIC_QUERIES = [
@@ -1567,6 +1612,8 @@ export async function registerAdminRoutes(
               allowOwnerApprovedMedia: true,
               autoPublishAllImported: true,
               overflowToFirestore: overflowCheck.active,
+              forceCategorySlug: 'anime-figures',
+              markActionFigureFeatured: true,
             },
           });
           results.push({

@@ -43,6 +43,8 @@ export interface SyncRunOptions {
   autoPublishAllImported?: boolean;
   overflowToFirestore?: boolean;
   markCollectionFeatured?: boolean;
+  markActionFigureFeatured?: boolean;
+  forceCategorySlug?: string;
 }
 
 export interface SyncRunSummary {
@@ -75,6 +77,8 @@ export interface CollectionSyncOptions {
   autoPublishAllImported?: boolean;
   overflowToFirestore?: boolean;
   markCollectionFeatured?: boolean;
+  markActionFigureFeatured?: boolean;
+  forceCategorySlug?: string;
 }
 
 export interface CollectionSyncSummary extends SyncRunSummary {
@@ -183,6 +187,8 @@ async function runPagedImportSync(params: {
     | 'autoPublishAllImported'
     | 'overflowToFirestore'
     | 'markCollectionFeatured'
+    | 'markActionFigureFeatured'
+    | 'forceCategorySlug'
   >;
   fetchPage: (
     cursor: string | undefined
@@ -194,6 +200,8 @@ async function runPagedImportSync(params: {
   const autoImagePolicy = options.autoImagePolicy ?? 'renders_only';
   const autoPublishAllImported = options.autoPublishAllImported ?? false;
   const markCollectionFeatured = options.markCollectionFeatured ?? false;
+  const markActionFigureFeatured = options.markActionFigureFeatured ?? false;
+  const forceCategorySlug = options.forceCategorySlug?.trim() || undefined;
   const allowOwnerApprovedMedia = Boolean(
     options.allowOwnerApprovedMedia || autoPublishAllImported
   );
@@ -304,12 +312,24 @@ async function runPagedImportSync(params: {
             modelsHeldCommercialReview++;
           }
 
-          const targetCategory = resolveStoreCategory(
-            enriched.categories,
-            enriched.tags,
-            enriched.title,
-            storeCategories
-          );
+          const titleLowerForForce = enriched.title.toLowerCase();
+          const skipForcedActionCategory =
+            forceCategorySlug === 'anime-figures' &&
+            /\b(lamp|lantern|lightbox|keychain|keyring|coaster|bookmark|cookie cutter|in one piece|printed in one|compliant mechanism)\b/i.test(
+              titleLowerForForce
+            );
+          const forcedCategory =
+            forceCategorySlug && !skipForcedActionCategory
+              ? storeCategories.find((c) => c.slug === forceCategorySlug)
+              : undefined;
+          const targetCategory =
+            forcedCategory ??
+            resolveStoreCategory(
+              enriched.categories,
+              enriched.tags,
+              enriched.title,
+              storeCategories
+            );
 
           const profileSelection = selectPrimaryAndVariantProfiles(
             enriched.printProfiles,
@@ -520,9 +540,18 @@ async function runPagedImportSync(params: {
 
         const isCollectionFeatured =
           markCollectionFeatured || Boolean(existingMw?.product?.tags?.includes('owner-collection'));
-        const productTags = isCollectionFeatured
-          ? ['owner-collection', ...enriched.tags.filter((t) => t !== 'owner-collection')].slice(0, 15)
-          : enriched.tags.slice(0, 15);
+        const isActionFigureFeatured =
+          markActionFigureFeatured ||
+          Boolean(existingMw?.product?.tags?.includes('action-figure-featured'));
+        const pinnedTags: string[] = [];
+        if (isCollectionFeatured) pinnedTags.push('owner-collection');
+        if (isActionFigureFeatured) pinnedTags.push('action-figure-featured');
+        const productTags = [
+          ...pinnedTags,
+          ...enriched.tags.filter(
+            (t) => t !== 'owner-collection' && t !== 'action-figure-featured'
+          ),
+        ].slice(0, 15);
 
         const product = await prisma.product.upsert({
           where: { makerworldRefId: mwRecord.id },

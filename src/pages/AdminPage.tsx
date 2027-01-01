@@ -182,6 +182,15 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
     nextCursor?: string;
     providerNotes?: string[];
   } | null>(null);
+  const [actionFigureSyncStatus, setActionFigureSyncStatus] = useState<{
+    fetched: number;
+    created: number;
+    updated: number;
+    published: number;
+    credits: number;
+    pages: number;
+    hasMore: boolean;
+  } | null>(null);
   const [newSiteName, setNewSiteName] = useState('');
   const [newSiteUrl, setNewSiteUrl] = useState('');
   const [newSiteQuery, setNewSiteQuery] = useState('3d print');
@@ -563,6 +572,24 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
     }
   };
 
+  const clearStorefrontSwrCache = () => {
+    if (typeof window === 'undefined') return;
+    for (const storage of [window.localStorage, window.sessionStorage]) {
+      for (let i = storage.length - 1; i >= 0; i -= 1) {
+        const k = storage.key(i);
+        if (
+          k &&
+          (k.startsWith('printora_swr_') ||
+            k.startsWith('printora_nav_') ||
+            k.startsWith('print_zilla_swr_') ||
+            k.startsWith('print_zilla_nav_'))
+        ) {
+          storage.removeItem(k);
+        }
+      }
+    }
+  };
+
   const handleImportCollection = async (startCursor?: string, importAllPages = true) => {
     const trimmed = collectionUrl.trim();
     if (!trimmed) return;
@@ -614,22 +641,7 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
         seenCursors.add(cursor);
       }
 
-      if (typeof window !== 'undefined') {
-        for (const storage of [window.localStorage, window.sessionStorage]) {
-          for (let i = storage.length - 1; i >= 0; i -= 1) {
-            const k = storage.key(i);
-            if (
-              k &&
-              (k.startsWith('printora_swr_') ||
-                k.startsWith('printora_nav_') ||
-                k.startsWith('print_zilla_swr_') ||
-                k.startsWith('print_zilla_nav_'))
-            ) {
-              storage.removeItem(k);
-            }
-          }
-        }
-      }
+      clearStorefrontSwrCache();
 
       pushToast({
         title: aggTitle ? `Imported "${aggTitle}"` : 'MakerWorld Collection Imported',
@@ -641,6 +653,72 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
       pushToast({
         title: 'Collection Import Failed',
         description: err instanceof Error ? err.message : 'Check that the MakerWorld collection is Public.',
+        variant: 'error',
+      });
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const handleSyncActionFiguresList = async () => {
+    setBusyKey('sync-action-figures-list');
+    try {
+      await adminService.syncActionFiguresBatch({ queries: [] }).catch(() => null);
+      let cursor: string | undefined;
+      let page = 0;
+      const maxPages = 7;
+      const seenCursors = new Set<string>();
+      let aggFetched = 0;
+      let aggCreated = 0;
+      let aggUpdated = 0;
+      let aggPublished = 0;
+      let aggCredits = 0;
+
+      while (page < maxPages) {
+        page += 1;
+        const res = await adminService.runSync({
+          providerType: 'fetchlayer',
+          query: 'action figure',
+          sortBy: 'relevance',
+          limit: 30,
+          pages: 1,
+          cursor,
+          forceCategorySlug: 'anime-figures',
+          markActionFigureFeatured: true,
+        });
+        const s = res.summary;
+        aggFetched += s.modelsFetched;
+        aggCreated += s.modelsCreated;
+        aggUpdated += s.modelsUpdated;
+        aggPublished += s.modelsPublished;
+        aggCredits += s.creditsOrRequestsUsed ?? 1;
+        cursor = s.nextCursor;
+
+        setActionFigureSyncStatus({
+          fetched: aggFetched,
+          created: aggCreated,
+          updated: aggUpdated,
+          published: aggPublished,
+          credits: aggCredits,
+          pages: page,
+          hasMore: Boolean(cursor),
+        });
+
+        if (!cursor || seenCursors.has(cursor) || s.modelsFetched === 0) break;
+        seenCursors.add(cursor);
+      }
+
+      clearStorefrontSwrCache();
+      pushToast({
+        title: 'Action Figures Pinned & Synced',
+        description: `Fetched ${aggFetched} • Created ${aggCreated} • Updated ${aggUpdated} • Credits ${aggCredits}`,
+        variant: aggCreated + aggUpdated > 0 ? 'gold' : 'error',
+      });
+      await loadAll();
+    } catch (err) {
+      pushToast({
+        title: 'Action Figures Sync Error',
+        description: err instanceof Error ? err.message : 'Sync failed',
         variant: 'error',
       });
     } finally {
@@ -2513,6 +2591,21 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
                       className="w-16 text-xs font-bold text-[#111111] focus:outline-none text-right"
                     />
                   </label>
+                  <button
+                    type="button"
+                    disabled={busyKey === 'sync-action-figures-list'}
+                    onClick={() => void handleSyncActionFiguresList()}
+                    className="px-3.5 h-9 rounded-lg bg-[#9E7722] text-white text-xs font-extrabold hover:bg-[#8A661B] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shrink-0"
+                  >
+                    <RefreshCw
+                      className={`w-3.5 h-3.5 ${
+                        busyKey === 'sync-action-figures-list' ? 'animate-spin' : ''
+                      }`}
+                    />
+                    {busyKey === 'sync-action-figures-list'
+                      ? `Syncing Page ${actionFigureSyncStatus?.pages ?? 1}/7...`
+                      : 'Sync Action Figures List (7 credits)'}
+                  </button>
                   <button
                     type="button"
                     disabled={busyKey === 'sync-marvel-realistic'}

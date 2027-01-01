@@ -405,12 +405,15 @@ export const adminService = {
     sourceId?: string;
     feedUrl?: string;
     siteName?: string;
+    forceCategorySlug?: string;
+    markActionFigureFeatured?: boolean;
   }): Promise<{
     summary: {
       modelsFetched: number;
       modelsCreated: number;
       modelsUpdated: number;
       modelsPublished: number;
+      creditsOrRequestsUsed?: number;
       nextCursor?: string;
     };
   }> {

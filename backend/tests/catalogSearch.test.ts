@@ -261,4 +261,57 @@ describe('Exact Catalog Search & Suggestions', () => {
 
     await app.close();
   });
+
+  it('shows action-figure-featured and pasted action figures at the start of anime-figures category', async () => {
+    const genericOldFigure = makeProduct({
+      id: 'generic-old',
+      name: 'Generic Chibi Keyring Model',
+      tags: ['chibi'],
+      externalPrintsCount: 50_000,
+    });
+    const collectionItem = makeProduct({
+      id: 'collection-dragon',
+      name: 'Custom Studio Ornament',
+      tags: ['owner-collection'],
+      externalPrintsCount: 20,
+    });
+    const pinnedActionFigure = makeProduct({
+      id: 'batman-motorcycle',
+      name: 'Batman riding a motorcycle figurine display!',
+      tags: ['action-figure-featured', 'batman'],
+      externalPrintsCount: 15,
+    });
+
+    const mockPrisma = {
+      product: {
+        count: vi.fn().mockResolvedValue(3),
+        findMany: vi
+          .fn()
+          .mockResolvedValueOnce([genericOldFigure])
+          .mockResolvedValueOnce([genericOldFigure, collectionItem, pinnedActionFigure])
+          .mockResolvedValueOnce([collectionItem])
+          .mockResolvedValueOnce([pinnedActionFigure]),
+      },
+    } as unknown as PrismaClient;
+
+    const { app } = await buildApp({
+      env: testEnv,
+      prisma: mockPrisma,
+      redis: createMockRedis(),
+      logger: false,
+    });
+
+    const res = await app.inject({
+      method: 'GET',
+      url: '/api/v1/products?category=anime-figures&sort=popular',
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.json().items.map((i: { name: string }) => i.name)).toEqual([
+      'Batman riding a motorcycle figurine display!',
+      'Custom Studio Ornament',
+      'Generic Chibi Keyring Model',
+    ]);
+
+    await app.close();
+  });
 });

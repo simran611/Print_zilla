@@ -842,7 +842,104 @@ const COLLECTOR_FIGURE_KEYWORDS = [
   'vegeta',
   'gojo',
   'baron harkonnen',
+  'superman',
+  'flash',
+  'daredevil',
+  'silver surfer',
+  'ultron',
+  'mysterio',
+  'magneto',
+  'omni man',
+  'spawn',
+  'tmnt',
+  'darth vader',
+  'stormtrooper',
+  'mandalorian',
+  'master chief',
+  'cloud strife',
+  'frieren',
+  'kenshiro',
+  'igris',
+  'denji',
+  'todoroki',
+  'deku',
+  'eren yeager',
+  'kokushibo',
+  'tommy shelby',
 ];
+
+const PASTED_ACTION_FIGURE_HIGHLIGHTS = [
+  'batman riding a motorcycle',
+  'iron man mark 85',
+  'emperor doom',
+  'moon knight',
+  'vegeta on the toilet',
+  'black panther action',
+  'black panther - stealth',
+  'magneto',
+  'god of thunder',
+  'omni man',
+  'navy seals action',
+  'denji chainsaw man',
+  'ken masters',
+  'a1 mini mecha',
+  'atlas',
+  'lara craft',
+  'lara croft',
+  'kenshiro',
+  'dr. doom on throne',
+  'sad captain america',
+  'silver surfer',
+  'roronoa zoro',
+  'batman bust',
+  'tmnt action figure',
+  'ultron',
+  'mini darth vader',
+  'cloud strife',
+  'batou',
+  'dummy 13',
+  'stranger things',
+  'spawn action figure',
+  'mysterio',
+  'sad spiderman',
+  'captain america - 150mm',
+  'venom - symbiote',
+  'frieren',
+  'shadow knight igris',
+  'shoto todoroki',
+  'sanemi shinazugawa',
+  'mitsuri kanroji',
+  'giyu tomioka',
+  'tengen uzui',
+  'izuku midoriya',
+  'eren yeager',
+  'kokushibo',
+  'dabi bust',
+  'shinobu kocho',
+  'gyomei himejima',
+  'satoru gojo statue',
+  'goku ultra instinct',
+  'spiderman ps4 action',
+  'kamehameha',
+  'daredevil',
+  'mandalorian',
+  'superman figure',
+  'hulk smash',
+  'master chief',
+  'deadpool figurine',
+  'buzz lightyear',
+  'super mario - action figure',
+  'springbonnie',
+  'optimus prime',
+  'megatron',
+];
+
+function isHighlightedActionFigure(nameLower: string, tagsLower: string[]): boolean {
+  if (tagsLower.includes('action-figure-featured')) {
+    return true;
+  }
+  return PASTED_ACTION_FIGURE_HIGHLIGHTS.some((kw) => nameLower.includes(kw));
+}
 
 const FLAT_ACCESSORY_KEYWORDS = [
   'earring',
@@ -876,13 +973,22 @@ function resolveSourceTier(
 
 function scoreCollectorFigureQuality(
   p: ProductWithRelations,
-  searchedTermLower?: string
+  searchedTermLower?: string,
+  categoryContextSlug?: string
 ): number {
   const nameLower = p.name.toLowerCase();
   const tagsLower = p.tags.map((t) => t.toLowerCase());
   const combined = `${nameLower} ${tagsLower.join(' ')}`;
 
   let score = 0;
+
+  if (
+    !searchedTermLower &&
+    categoryContextSlug === 'anime-figures' &&
+    isHighlightedActionFigure(nameLower, tagsLower)
+  ) {
+    score += 3000;
+  }
 
   if (!searchedTermLower && tagsLower.includes('owner-collection')) {
     score += 2000;
@@ -1464,9 +1570,9 @@ export async function registerCatalogRoutes(
         return [exactTotal, orderedMatches.slice(skip, skip + query.limit)] as const;
       }
 
-      if (usePrioritizedPopular && skip + query.limit <= 240) {
-        const poolTake = Math.min(300, Math.max(60, query.page * query.limit + 24));
-        const makerworldTake = Math.min(48, poolTake);
+      if (usePrioritizedPopular && skip + query.limit <= 360) {
+        const poolTake = Math.min(420, Math.max(120, query.page * query.limit + 40));
+        const makerworldTake = Math.min(60, poolTake);
         const makerworldWhere: Prisma.ProductWhereInput = {
           AND: [
             where,
@@ -1481,35 +1587,51 @@ export async function registerCatalogRoutes(
           ],
         };
 
-        const [count, makerworldPool, generalPool, ownerCollectionPool] = await Promise.all([
-          prisma.product.count({ where }),
-          prisma.product.findMany({
-            where: makerworldWhere,
-            orderBy,
-            take: makerworldTake,
-            include: PRODUCT_SERIALIZE_INCLUDE,
-          }),
-          prisma.product.findMany({
-            where,
-            orderBy,
-            take: poolTake,
-            include: PRODUCT_SERIALIZE_INCLUDE,
-          }),
-          prisma.product.findMany({
-            where: { AND: [where, { tags: { has: 'owner-collection' } }] },
-            orderBy: [{ updatedAt: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
-            take: Math.min(100, Math.max(60, poolTake)),
-            include: PRODUCT_SERIALIZE_INCLUDE,
-          }),
-        ]);
+        const [count, makerworldPool, generalPool, ownerCollectionPool, actionFigureFeaturedPool] =
+          await Promise.all([
+            prisma.product.count({ where }),
+            prisma.product.findMany({
+              where: makerworldWhere,
+              orderBy,
+              take: makerworldTake,
+              include: PRODUCT_SERIALIZE_INCLUDE,
+            }),
+            prisma.product.findMany({
+              where,
+              orderBy,
+              take: poolTake,
+              include: PRODUCT_SERIALIZE_INCLUDE,
+            }),
+            prisma.product.findMany({
+              where: { AND: [where, { tags: { has: 'owner-collection' } }] },
+              orderBy: [{ updatedAt: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
+              take: Math.min(100, Math.max(60, poolTake)),
+              include: PRODUCT_SERIALIZE_INCLUDE,
+            }),
+            query.category === 'anime-figures'
+              ? prisma.product.findMany({
+                  where: { AND: [where, { tags: { has: 'action-figure-featured' } }] },
+                  orderBy: [{ updatedAt: 'desc' }, { externalPrintsCount: 'desc' }, { id: 'asc' }],
+                  take: 200,
+                  include: PRODUCT_SERIALIZE_INCLUDE,
+                })
+              : Promise.resolve([] as ProductWithRelations[]),
+          ]);
 
         const deduped = new Map<string, ProductWithRelations>();
-        for (const item of [...(ownerCollectionPool ?? []), ...makerworldPool, ...generalPool]) {
+        for (const item of [
+          ...(actionFigureFeaturedPool ?? []),
+          ...(ownerCollectionPool ?? []),
+          ...makerworldPool,
+          ...generalPool,
+        ]) {
           deduped.set(item.id, item);
         }
 
         const ranked = [...deduped.values()].sort(
-          (a, b) => scoreCollectorFigureQuality(b) - scoreCollectorFigureQuality(a)
+          (a, b) =>
+            scoreCollectorFigureQuality(b, undefined, query.category) -
+            scoreCollectorFigureQuality(a, undefined, query.category)
         );
         return [count, ranked.slice(skip, skip + query.limit)] as const;
       }
