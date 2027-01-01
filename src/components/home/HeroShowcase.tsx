@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowRight, ChevronLeft, ChevronRight } from 'lucide-react';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { Link } from 'react-router-dom';
 
 export interface HeroSlide {
@@ -9,20 +9,25 @@ export interface HeroSlide {
   spotlightLabel: string;
   spotlightTitle: string;
   to: string;
+  priceInr?: number;
 }
 
 interface HeroShowcaseProps {
   slides: HeroSlide[];
   autoPlayMs?: number;
+  onSlideChange?: (slide: HeroSlide, index: number) => void;
 }
 
 export const HeroShowcase: React.FC<HeroShowcaseProps> = ({
   slides,
-  autoPlayMs = 5500,
+  autoPlayMs = 5000,
+  onSlideChange,
 }) => {
   const [activeIndex, setActiveIndex] = useState(0);
 
   const total = slides.length;
+  const safeIndex = total > 0 ? activeIndex % total : 0;
+  const current = slides[safeIndex];
 
   useEffect(() => {
     if (total <= 1) return;
@@ -32,149 +37,113 @@ export const HeroShowcase: React.FC<HeroShowcaseProps> = ({
     return () => window.clearInterval(timer);
   }, [total, autoPlayMs]);
 
+  useEffect(() => {
+    if (current && onSlideChange) {
+      onSlideChange(current, safeIndex);
+    }
+  }, [current, safeIndex, onSlideChange]);
+
   if (total === 0) {
     return (
-      <div className="relative rounded-2xl overflow-hidden bg-[#FAF9F6] border border-[#E6E2D8] shadow-[0_24px_60px_-24px_rgba(0,0,0,0.14)] aspect-[4/3]">
-        <img
-          src="/images/hero-showcase.jpg"
-          alt="Printora 3D printed studio showcase"
-          className="w-full h-full object-cover"
-        />
+      <div className="relative mx-auto max-w-[500px]">
         <Link
           to="/shop"
-          className="absolute bottom-4 left-4 right-4 sm:right-auto sm:min-w-[270px] sm:max-w-xs z-20 bg-white/95 backdrop-blur-md border border-[#E6E2D8] hover:border-[#C69A3B] rounded-xl p-3 flex items-center justify-between gap-3 shadow-lg transition"
+          className="block relative rounded-[28px] overflow-hidden bg-white/70 border border-white/90 shadow-[0_32px_70px_-24px_rgba(17,17,17,0.32)] aspect-[4/3]"
         >
-          <div className="min-w-0">
-            <p className="text-[10px] font-bold uppercase tracking-wider text-[#9E7722]">
-              Live 3D Print Catalog
-            </p>
-            <p className="text-xs font-bold text-[#111111] truncate">
-              Explore Ready-to-Print Designs
-            </p>
-          </div>
-          <span className="w-8 h-8 rounded-lg bg-[#111111] text-[#EAD28B] flex items-center justify-center shrink-0">
-            <ArrowRight className="w-4 h-4" />
-          </span>
+          <img
+            src="/images/hero-showcase.jpg"
+            alt="Printora 3D printed studio showcase"
+            className="w-full h-full object-cover"
+          />
         </Link>
+        <div
+          aria-hidden="true"
+          className="mx-auto mt-3 h-4 w-3/4 rounded-full bg-[#111111]/18 blur-xl pointer-events-none"
+        />
       </div>
     );
   }
 
-  const current = slides[activeIndex] ?? slides[0];
+  const goPrev = (e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setActiveIndex((prev) => (prev - 1 + total) % total);
+  };
 
-  const goPrev = () => setActiveIndex((prev) => (prev - 1 + total) % total);
-  const goNext = () => setActiveIndex((prev) => (prev + 1) % total);
+  const goNext = (e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setActiveIndex((prev) => (prev + 1) % total);
+  };
 
   return (
-    <div className="space-y-3">
-      <div className="relative rounded-2xl overflow-hidden bg-[#FAF9F6] border border-[#E6E2D8] shadow-[0_24px_60px_-24px_rgba(0,0,0,0.14)] group">
-        {/* Crossfading Slides */}
-        <div className="relative w-full aspect-[4/3]">
+    <div className="relative mx-auto w-full max-w-[520px] select-none">
+      {/* Centered Floating Model Slideshow Stage */}
+      <div className="relative rounded-[28px] overflow-hidden bg-white/80 backdrop-blur-sm border border-white/95 shadow-[0_36px_80px_-26px_rgba(17,17,17,0.36)] group">
+        <Link to={current.to} className="block relative w-full aspect-[4/3] sm:aspect-[16/11]">
           {slides.map((slide, idx) => (
             <img
               key={slide.id}
               src={slide.image}
               alt={slide.alt}
-              className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-300 ease-in-out ${
-                idx === activeIndex ? 'opacity-100 z-10' : 'opacity-0 z-0 pointer-events-none'
+              className={`absolute inset-0 w-full h-full object-cover transition-all duration-500 ease-out ${
+                idx === safeIndex
+                  ? 'opacity-100 scale-100 z-10'
+                  : 'opacity-0 scale-[1.03] z-0 pointer-events-none'
               }`}
             />
           ))}
-        </div>
+          <div className="absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-black/25 via-transparent to-transparent z-10 pointer-events-none" />
+        </Link>
 
-        {/* Top-Right Slide Counter */}
-        {total > 1 && (
-          <div className="absolute top-3.5 right-3.5 z-20 bg-white/95 backdrop-blur-md border border-[#E6E2D8] rounded-full px-3 py-1 shadow-xs">
-            <span className="text-[11px] font-bold text-[#111111]">
-              {activeIndex + 1} / {total}
-            </span>
-          </div>
-        )}
-
-        {/* Left / Right Navigation Arrows */}
+        {/* Subtle Left / Right Slide Controls */}
         {total > 1 && (
           <>
             <button
               type="button"
               onClick={goPrev}
-              aria-label="Previous showcase image"
-              className="absolute left-3 top-1/2 -translate-y-1/2 z-20 w-9 h-9 rounded-full bg-white/90 backdrop-blur-md border border-[#E6E2D8] text-[#111111] flex items-center justify-center shadow-md hover:border-[#C69A3B] hover:bg-white transition cursor-pointer"
+              aria-label="Previous showcase model"
+              className="absolute left-3 top-1/2 -translate-y-1/2 z-20 w-9 h-9 rounded-full bg-white/90 backdrop-blur-md border border-[#E6E2D8] text-[#111111] flex items-center justify-center shadow-md opacity-90 lg:opacity-0 lg:group-hover:opacity-100 hover:border-[#C69A3B] hover:bg-white transition cursor-pointer"
             >
               <ChevronLeft className="w-4 h-4" />
             </button>
             <button
               type="button"
               onClick={goNext}
-              aria-label="Next showcase image"
-              className="absolute right-3 top-1/2 -translate-y-1/2 z-20 w-9 h-9 rounded-full bg-white/90 backdrop-blur-md border border-[#E6E2D8] text-[#111111] flex items-center justify-center shadow-md hover:border-[#C69A3B] hover:bg-white transition cursor-pointer"
+              aria-label="Next showcase model"
+              className="absolute right-3 top-1/2 -translate-y-1/2 z-20 w-9 h-9 rounded-full bg-white/90 backdrop-blur-md border border-[#E6E2D8] text-[#111111] flex items-center justify-center shadow-md opacity-90 lg:opacity-0 lg:group-hover:opacity-100 hover:border-[#C69A3B] hover:bg-white transition cursor-pointer"
             >
               <ChevronRight className="w-4 h-4" />
             </button>
           </>
         )}
-
-        {/* Floating Dynamic Studio Spotlight Callout */}
-        <Link
-          to={current.to}
-          className="absolute bottom-4 left-4 right-4 sm:right-auto sm:min-w-[270px] sm:max-w-xs z-20 bg-white/95 backdrop-blur-md border border-[#E6E2D8] hover:border-[#C69A3B] rounded-xl p-3 flex items-center justify-between gap-3 shadow-lg transition"
-        >
-          <div className="min-w-0">
-            <p className="text-[10px] font-bold uppercase tracking-wider text-[#9E7722]">
-              {current.spotlightLabel}
-            </p>
-            <p className="text-xs font-bold text-[#111111] truncate">
-              {current.spotlightTitle}
-            </p>
-          </div>
-          <span className="w-8 h-8 rounded-lg bg-[#111111] text-[#EAD28B] flex items-center justify-center shrink-0">
-            <ArrowRight className="w-4 h-4" />
-          </span>
-        </Link>
       </div>
 
-      {/* Clickable Thumbnail & Progress Dots Switcher */}
-      {total > 1 && (
-        <div className="flex items-center justify-between gap-3 px-1">
-          <div className="flex items-center gap-2">
-            {slides.map((slide, idx) => {
-              const active = idx === activeIndex;
-              return (
-                <button
-                  key={slide.id}
-                  type="button"
-                  onClick={() => setActiveIndex(idx)}
-                  aria-label={`View slide ${idx + 1}: ${slide.spotlightTitle}`}
-                  className={`relative w-14 h-10 rounded-lg overflow-hidden border-2 transition cursor-pointer ${
-                    active
-                      ? 'border-[#C69A3B] ring-2 ring-[#C69A3B]/20 scale-105'
-                      : 'border-[#E6E2D8] opacity-70 hover:opacity-100 hover:border-zinc-400'
-                  }`}
-                >
-                  <img
-                    src={slide.image}
-                    alt=""
-                    className="w-full h-full object-cover"
-                  />
-                </button>
-              );
-            })}
-          </div>
+      {/* Studio Pedestal Contact Shadow */}
+      <div
+        aria-hidden="true"
+        className="mx-auto mt-2.5 h-3.5 w-[72%] rounded-full bg-[#111111]/20 blur-lg pointer-events-none"
+      />
 
-          <div className="hidden sm:flex items-center gap-1.5">
-            {slides.map((slide, idx) => (
+      {/* Minimal Bottom-Center Pagination Dots (Editorial Reference Style) */}
+      {total > 1 && (
+        <div className="mt-3 flex items-center justify-center gap-2">
+          {slides.map((slide, idx) => {
+            const active = idx === safeIndex;
+            return (
               <button
                 key={slide.id}
                 type="button"
                 onClick={() => setActiveIndex(idx)}
-                aria-label={`Jump to slide ${idx + 1}`}
-                className={`h-1.5 rounded-full transition-all cursor-pointer ${
-                  idx === activeIndex
-                    ? 'w-6 gold-metallic-bg'
-                    : 'w-1.5 bg-zinc-300 hover:bg-zinc-400'
+                aria-label={`View slide ${idx + 1}: ${slide.spotlightTitle}`}
+                className={`h-2 rounded-full transition-all duration-300 cursor-pointer ${
+                  active
+                    ? 'w-6 bg-[#111111]'
+                    : 'w-2 bg-zinc-400/70 hover:bg-[#9E7722]'
                 }`}
               />
-            ))}
-          </div>
+            );
+          })}
         </div>
       )}
     </div>

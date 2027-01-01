@@ -41,8 +41,6 @@ export function resolveStoreCategory(
     'loki',
     'batman',
     'joker',
-    'dummy 13',
-    'lucky 13',
     'mecha',
     'gundam',
     'anime',
@@ -158,7 +156,6 @@ export function resolveStoreCategory(
     'mafex',
     'diorama miniature',
     'diorama miniatures',
-    'blank man',
   ];
   const isSinglePieceHardwareFalsePositive =
     combinedText.includes('in one piece') ||

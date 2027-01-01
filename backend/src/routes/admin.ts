@@ -1439,6 +1439,28 @@ export async function registerAdminRoutes(
       })
       .parse(request.body ?? {});
 
+    // Archive any low-quality dummy/kit-card models so only sculpted high-detail figures remain live.
+    const now = new Date();
+    const archivedDummies = await prisma.product.updateMany({
+      where: {
+        deletedAt: null,
+        OR: [
+          { name: { contains: 'dummy 13', mode: 'insensitive' } },
+          { name: { contains: 'dummy13', mode: 'insensitive' } },
+          { name: { contains: 'bambu 13', mode: 'insensitive' } },
+          { name: { contains: 'lucky 13', mode: 'insensitive' } },
+          { name: { contains: 'mini 13', mode: 'insensitive' } },
+          { name: { contains: 'blank man', mode: 'insensitive' } },
+          { name: { contains: 'kit card', mode: 'insensitive' } },
+          { name: { contains: 'kit-card', mode: 'insensitive' } },
+        ],
+      },
+      data: {
+        publishStatus: 'ARCHIVED',
+        deletedAt: now,
+      },
+    });
+
     // Move any misclassified single-piece mechanical prints out of anime-figures,
     // and ensure Marvel/superhero/action-figure statues in other categories are routed to anime-figures.
     const [animeCategory, toysCategory, figurinesCategory, architecturalCategory, gamingCategory] =
@@ -1450,7 +1472,7 @@ export async function registerAdminRoutes(
         prisma.category.findUnique({ where: { slug: 'gaming' } }),
       ]);
 
-    let recategorizedMisplaced = 0;
+    let recategorizedMisplaced = archivedDummies.count;
     if (animeCategory && toysCategory) {
       const moved = await prisma.product.updateMany({
         where: {

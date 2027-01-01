@@ -3,6 +3,13 @@ import type { Category, PaginatedResult, Product, ProductFilterState, ProductQue
 import { apiGet, apiPost, resolveMediaUrl } from './apiClient';
 
 const LAMP_TITLE_REGEX = /\b(lamp|lamps|lantern|lanterns|l[aá]mpara|l[aá]mparas|lightbox|light\s*box)\b/i;
+const EXCLUDED_DUMMY_REGEX =
+  /\b(dummy[\s-]*13|bambu[\s-]*13|lucky[\s-]*13|mini[\s-]*13|blank[\s-]*man|kit[\s-]*card)\b/i;
+
+function isExcludedDummyProduct(product: Product): boolean {
+  if (EXCLUDED_DUMMY_REGEX.test(product.name)) return true;
+  return (product.tags ?? []).some((t) => EXCLUDED_DUMMY_REGEX.test(t));
+}
 
 function normalizeProduct(product: Product): Product {
   const base: Product = {
@@ -65,8 +72,8 @@ export interface ProductDetailResponse {
 }
 
 const CLIENT_CACHE_TTL_MS = 180_000;
-const SWR_STORAGE_PREFIX = 'printora_swr_v2:';
-const SESSION_CACHE_PREFIX = 'printora_nav_v2:';
+const SWR_STORAGE_PREFIX = 'printora_swr_v3:';
+const SESSION_CACHE_PREFIX = 'printora_nav_v3:';
 const SWR_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const clientCache = new Map<string, { value: unknown; expiresAt: number }>();
 const clientInFlight = new Map<string, Promise<unknown>>();
@@ -124,19 +131,21 @@ function buildProductsQueryString(filters: ProductFilterState = {}): string {
 }
 
 function normalizeHomeResponse(data: HomeCatalogResponse): HomeCatalogResponse {
+  const cleanList = (list: Product[]) =>
+    list.filter((p) => !isExcludedDummyProduct(p)).map(normalizeProduct);
   return {
     categories: data.categories.map(normalizeCategory),
     sections: {
-      trending: data.sections.trending.map(normalizeProduct),
-      bestsellers: data.sections.bestsellers.map(normalizeProduct),
-      newArrivals: data.sections.newArrivals.map(normalizeProduct),
-      personalized: data.sections.personalized.map(normalizeProduct),
-      under500: data.sections.under500.map(normalizeProduct),
+      trending: cleanList(data.sections.trending),
+      bestsellers: cleanList(data.sections.bestsellers),
+      newArrivals: cleanList(data.sections.newArrivals),
+      personalized: cleanList(data.sections.personalized),
+      under500: cleanList(data.sections.under500),
     },
     explore: data.explore
       ? {
           ...data.explore,
-          items: data.explore.items.map(normalizeProduct),
+          items: cleanList(data.explore.items),
         }
       : undefined,
   };
@@ -327,7 +336,7 @@ export const productService = {
     if (sess && Array.isArray(sess.items) && sess.items.length > 0) {
       return {
         ...sess,
-        items: sess.items.map(normalizeProduct),
+        items: sess.items.filter((p) => !isExcludedDummyProduct(p)).map(normalizeProduct),
       };
     }
     return undefined;
@@ -356,7 +365,7 @@ export const productService = {
       );
       const normalized = {
         ...data,
-        items: data.items.map(normalizeProduct),
+        items: data.items.filter((p) => !isExcludedDummyProduct(p)).map(normalizeProduct),
       };
       writeSessionNavCache(cacheKey, data);
       return setClientCached(cacheKey, normalized);

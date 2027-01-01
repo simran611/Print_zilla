@@ -404,6 +404,17 @@ function publishedWhereClause(): Prisma.ProductWhereInput {
   return {
     publishStatus: 'PUBLISHED',
     deletedAt: null,
+    NOT: [
+      { name: { contains: 'dummy 13', mode: 'insensitive' } },
+      { name: { contains: 'dummy13', mode: 'insensitive' } },
+      { name: { contains: 'bambu 13', mode: 'insensitive' } },
+      { name: { contains: 'lucky 13', mode: 'insensitive' } },
+      { name: { contains: 'mini 13', mode: 'insensitive' } },
+      { name: { contains: 'blank man', mode: 'insensitive' } },
+      { name: { contains: 'kit card', mode: 'insensitive' } },
+      { name: { contains: 'kit-card', mode: 'insensitive' } },
+      { tags: { hasSome: ['dummy 13', 'DUMMY 13', 'dummy13', 'lucky 13', 'mini 13'] } },
+    ],
     OR: [
       { makerworldRefId: null },
       {
@@ -795,9 +806,6 @@ const COLLECTOR_FIGURE_KEYWORDS = [
   'statue',
   'bust',
   'chibi',
-  'dummy 13',
-  'lucky 13',
-  'mini 13',
   'mecha',
   'articulated',
   'jointed',
@@ -897,7 +905,6 @@ const PASTED_ACTION_FIGURE_HIGHLIGHTS = [
   'mini darth vader',
   'cloud strife',
   'batou',
-  'dummy 13',
   'stranger things',
   'spawn action figure',
   'mysterio',
@@ -1283,7 +1290,7 @@ export async function registerCatalogRoutes(
 
   app.get('/api/v1/home', async (_request, reply) => {
     reply.header('Cache-Control', 'public, max-age=60, stale-while-revalidate=300');
-    return cachedCompute('home:v7', 300_000, async () => {
+    return cachedCompute('home:v8', 300_000, async () => {
       const categories = await prisma.category.findMany({
         where: { isActive: true, deletedAt: null },
         orderBy: { displayOrder: 'asc' },
@@ -1410,7 +1417,7 @@ export async function registerCatalogRoutes(
     const query = queryProductsSchema.parse(request.query);
     reply.header('Cache-Control', 'public, max-age=45, stale-while-revalidate=180');
 
-    const cacheKey = `products:v2:${JSON.stringify(query)}`;
+    const cacheKey = `products:v3:${JSON.stringify(query)}`;
     return cachedCompute(
       cacheKey,
       120_000,

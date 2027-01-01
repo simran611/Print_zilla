@@ -136,6 +136,9 @@ export type PipelineGuardResult =
  * Normalizes and validates raw MakerWorld metadata so malformed payloads, unsafe URLs,
  * XSS HTML, corrupt print metrics, or unprintable designs cannot harm the sync/pricing/store pipeline.
  */
+const LOW_QUALITY_DUMMY_PATTERN =
+  /\b(dummy[\s-]*13|bambu[\s-]*13|lucky[\s-]*13|mini[\s-]*13|blank[\s-]*man|kit[\s-]*card)\b/i;
+
 export function sanitizeMakerWorldModelForPipeline(
   raw: MakerWorldDesignMetadata
 ): PipelineGuardResult {
@@ -148,6 +151,14 @@ export function sanitizeMakerWorldModelForPipeline(
     return {
       ok: false,
       reason: `Model ${modelId} is marked non-printable by source provider; skipped to protect print fulfillment pipeline.`,
+    };
+  }
+
+  const rawTitleAndTags = `${raw.title ?? ''} ${(raw.tags ?? []).join(' ')}`;
+  if (LOW_QUALITY_DUMMY_PATTERN.test(rawTitleAndTags)) {
+    return {
+      ok: false,
+      reason: `Model ${modelId} excluded (low-detail dummy / kit-card figure blocked from studio catalog).`,
     };
   }
 

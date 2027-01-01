@@ -1,8 +1,10 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   ArrowRight,
+  ArrowUpRight,
   Award,
   Layers,
+  Mail,
   PackageCheck,
   ShieldCheck,
   Sparkles,
@@ -12,6 +14,7 @@ import { Link } from 'react-router-dom';
 import { EmptyState, ErrorState } from '../components/common/EmptyState';
 import { ProductCardSkeleton } from '../components/common/Skeletons';
 import { HeroShowcase, type HeroSlide } from '../components/home/HeroShowcase';
+import { InstagramIcon } from '../components/layout/Footer';
 import { CategoryCard } from '../components/product/CategoryCard';
 import { ProductGrid } from '../components/product/ProductGrid';
 import { productService, type HomeCatalogResponse } from '../services/productService';
@@ -30,6 +33,7 @@ export const HomePage: React.FC = () => {
   const [loadingMore, setLoadingMore] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [activeSlide, setActiveSlide] = useState<HeroSlide | null>(null);
 
   const loadHome = useCallback(async (signal?: AbortSignal, showLoader = false) => {
     if (showLoader) {
@@ -121,58 +125,130 @@ export const HomePage: React.FC = () => {
         spotlightLabel: product.categoryName,
         spotlightTitle: product.name,
         to: `/product/${product.slug}`,
+        priceInr: product.price,
       });
-      if (slides.length >= 4) break;
+      if (slides.length >= 5) break;
     }
     return slides;
   }, [homeData, exploreProducts]);
 
+  const currentHeroSlide = activeSlide ?? heroSlides[0];
+
   return (
     <div className="bg-white">
-      {/* 1. LUXURY ECOMMERCE HERO SECTION */}
-      <section className="relative bg-gradient-to-b from-[#FAF9F6] via-white to-white border-b border-[#E6E2D8]">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-10 sm:py-14 lg:py-16">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center">
-            <div className="lg:col-span-6 space-y-6">
-              <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-white border border-[#DFC067] shadow-2xs">
-                <span className="w-2 h-2 rounded-full gold-metallic-bg" />
-                <span className="text-[11px] font-bold uppercase tracking-[0.18em] text-[#8E6919]">
+      {/* 1. EDITORIAL CENTER-STAGE HERO SECTION */}
+      <section className="relative overflow-hidden bg-[radial-gradient(ellipse_at_center,_#FFFFFF_0%,_#F5F2EA_58%,_#EAE5DA_100%)] border-b border-[#E6E2D8]">
+        {/* Oversized Subtle Editorial Watermark Behind Center Model */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none select-none absolute inset-x-0 top-1/2 -translate-y-1/2 flex items-center justify-center overflow-hidden"
+        >
+          <span className="text-[18vw] sm:text-[14vw] lg:text-[155px] font-black tracking-[0.06em] uppercase text-[#111111]/[0.045] whitespace-nowrap leading-none">
+            PRINTORA
+          </span>
+        </div>
+
+        <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 py-8 sm:py-12 lg:py-16">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-6 items-end min-h-[430px]">
+            {/* Left Editorial Title + Pill CTA (Bottom-Left Anchor) */}
+            <div className="lg:col-span-4 order-2 lg:order-1 space-y-5 lg:pb-2">
+              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/85 backdrop-blur-sm border border-[#DFC067] shadow-2xs">
+                <span className="w-1.5 h-1.5 rounded-full gold-metallic-bg" />
+                <span className="text-[10px] font-bold uppercase tracking-[0.18em] text-[#8E6919]">
                   The Printora Atelier
                 </span>
               </div>
 
-              <h1 className="text-4xl sm:text-5xl lg:text-[56px] font-extrabold text-[#111111] tracking-tight leading-[1.08]">
+              <h1 className="text-4xl sm:text-5xl xl:text-[54px] font-black text-[#111111] tracking-tight leading-[1.03] uppercase">
                 The Art of{' '}
-                <span className="font-editorial italic font-semibold gold-metallic-text">
+                <span className="block font-editorial italic font-semibold normal-case gold-metallic-text mt-0.5">
                   Form
                 </span>
               </h1>
 
-              <p className="text-base sm:text-lg text-zinc-600 leading-relaxed max-w-xl">
-                Discover a curated collection of sculptural objects and bespoke 3D creations,
-                thoughtfully designed with precision and refined finishes.
+              <p className="text-sm sm:text-[15px] text-zinc-600 leading-relaxed max-w-sm">
+                Curated sculptural objects and bespoke 3D collector creations with 50 μm studio precision.
               </p>
 
-              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3.5 pt-1">
+              <div className="flex flex-wrap items-center gap-3 pt-1">
                 <Link
                   to="/shop"
-                  className="h-12 px-7 rounded-xl gold-shimmer-btn font-extrabold text-sm tracking-wide inline-flex items-center justify-center gap-2"
+                  className="h-11 px-6 rounded-full bg-[#111111] text-[#EAD28B] hover:bg-zinc-900 font-bold text-xs tracking-widest uppercase inline-flex items-center justify-center gap-2 shadow-md transition"
                 >
-                  EXPLORE COLLECTION
-                  <ArrowRight className="w-4 h-4" />
+                  Shop Now
+                  <ArrowUpRight className="w-4 h-4" />
                 </Link>
                 <Link
                   to="/custom-printing"
-                  className="h-12 px-7 rounded-xl gold-outline-btn font-bold text-sm tracking-wide inline-flex items-center justify-center gap-2"
+                  className="h-11 px-5 rounded-full bg-white/90 hover:bg-white border border-[#111111]/20 hover:border-[#C69A3B] text-[#111111] font-bold text-xs tracking-wider uppercase inline-flex items-center justify-center gap-1.5 transition"
                 >
-                  <Sparkles className="w-4 h-4 text-[#C69A3B]" />
-                  BESPOKE PRINTING
+                  <Sparkles className="w-3.5 h-3.5 text-[#9E7722]" />
+                  Custom 3D
                 </Link>
               </div>
             </div>
 
-            <div className="lg:col-span-6">
-              <HeroShowcase slides={heroSlides} />
+            {/* Center Featured Model Slideshow Stage */}
+            <div className="lg:col-span-5 order-1 lg:order-2 self-center">
+              <HeroShowcase
+                slides={heroSlides}
+                onSlideChange={(slide) => setActiveSlide(slide)}
+              />
+            </div>
+
+            {/* Right Studio Options: Active Model Card + Social Icons (Bottom-Right Anchor) */}
+            <div className="lg:col-span-3 order-3 flex flex-col justify-between gap-6 lg:items-end lg:text-right lg:pb-2">
+              {currentHeroSlide && (
+                <Link
+                  to={currentHeroSlide.to}
+                  className="group w-full lg:max-w-[240px] rounded-2xl bg-white/85 backdrop-blur-md border border-[#E6E2D8] hover:border-[#C69A3B] p-3.5 shadow-sm transition text-left"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[10px] font-bold uppercase tracking-widest text-[#9E7722] truncate">
+                      {currentHeroSlide.spotlightLabel}
+                    </span>
+                    <ArrowUpRight className="w-3.5 h-3.5 text-[#111111] group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition shrink-0" />
+                  </div>
+                  <p className="mt-1 text-xs font-bold text-[#111111] line-clamp-2 leading-snug">
+                    {currentHeroSlide.spotlightTitle}
+                  </p>
+                  {typeof currentHeroSlide.priceInr === 'number' && currentHeroSlide.priceInr > 0 && (
+                    <p className="mt-1.5 text-[11px] font-extrabold text-[#111111]">
+                      ₹{currentHeroSlide.priceInr.toLocaleString('en-IN')}
+                    </p>
+                  )}
+                </Link>
+              )}
+
+              <div className="flex items-center justify-between lg:justify-end gap-3">
+                <div className="flex lg:hidden items-center gap-2 text-[11px] font-semibold text-zinc-600">
+                  <Link to="/shop?category=anime-figures" className="hover:text-[#111111]">
+                    Action Figures
+                  </Link>
+                  <span>•</span>
+                  <Link to="/shop?category=lamps-lighting" className="hover:text-[#111111]">
+                    Lamps
+                  </Link>
+                </div>
+                <div className="flex items-center gap-2.5">
+                  <a
+                    href="https://www.instagram.com/printora__lim?bqrl=cnM1NGh3ZjM2enMx"
+                    target="_blank"
+                    rel="noreferrer"
+                    aria-label="Printora Instagram"
+                    className="w-9 h-9 rounded-full bg-[#111111] text-white hover:bg-[#9E7722] flex items-center justify-center shadow-xs transition"
+                  >
+                    <InstagramIcon className="w-4 h-4" />
+                  </a>
+                  <a
+                    href="mailto:printora.lim@gmail.com"
+                    aria-label="Email Printora"
+                    className="w-9 h-9 rounded-full bg-[#111111] text-white hover:bg-[#9E7722] flex items-center justify-center shadow-xs transition"
+                  >
+                    <Mail className="w-4 h-4" />
+                  </a>
+                </div>
+              </div>
             </div>
           </div>
         </div>
