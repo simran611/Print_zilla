@@ -199,7 +199,7 @@ export function extractSimilarityProfile(product: {
 export function buildSimilarityKeywordWhere(
   profile: SimilarityProfile
 ): Prisma.ProductWhereInput | null {
-  const searchTerms = [...new Set([...profile.matchedKeywords, ...profile.titleTokens])].slice(0, 10);
+  const searchTerms = [...new Set([...profile.matchedKeywords, ...profile.titleTokens])].slice(0, 4);
   if (searchTerms.length === 0) return null;
 
   return {

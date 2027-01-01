@@ -413,6 +413,23 @@ export function triggerCatalogSizePricingBackfill(
 
   catalogPolicyBackfillPromise = (async () => {
     try {
+      if (typeof prisma.product?.count === 'function') {
+        const pendingCount = await prisma.product.count({
+          where: {
+            deletedAt: null,
+            isAutoPriced: true,
+            priceOverridePaise: null,
+            category: { slug: { not: 'keychains' } },
+            sellingPricePaise: {
+              notIn: [DEFAULT_SIZE_TIER.pricePaise, LAMP_FLAT_PRICE_PAISE],
+            },
+          },
+        });
+        if (pendingCount === 0) {
+          return;
+        }
+      }
+
       const products = await prisma.product.findMany({
         where: {
           deletedAt: null,

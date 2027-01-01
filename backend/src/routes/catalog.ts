@@ -1613,81 +1613,82 @@ export async function registerCatalogRoutes(
       });
       const simKeywordWhere = buildSimilarityKeywordWhere(simProfile);
 
-      const [keywordMatches, sameCategoryMatches, fallbackPopular, reviews, questions] =
-        await Promise.all([
-          simKeywordWhere
-            ? prisma.product.findMany({
-                where: {
-                  AND: [publishedWhereClause(), { id: { not: product.id } }, simKeywordWhere],
-                },
-                orderBy: [{ externalPrintsCount: 'desc' }, { reviewCount: 'desc' }],
-                take: 32,
-                include: PRODUCT_SERIALIZE_INCLUDE,
-              })
-            : Promise.resolve([]),
-          prisma.product.findMany({
-            where: {
-              AND: [
-                publishedWhereClause(),
-                { id: { not: product.id }, categoryId: product.categoryId },
-              ],
-            },
-            orderBy: [{ externalPrintsCount: 'desc' }, { reviewCount: 'desc' }],
-            take: 24,
-            include: PRODUCT_SERIALIZE_INCLUDE,
-          }),
-          prisma.product.findMany({
+      const [similarPool, reviews, questions] = await Promise.all([
+        prisma.product
+          .findMany({
             where: {
               AND: [
                 publishedWhereClause(),
                 { id: { not: product.id } },
+                simKeywordWhere
+                  ? { OR: [simKeywordWhere, { categoryId: product.categoryId }] }
+                  : { categoryId: product.categoryId },
               ],
             },
-            orderBy: [{ isFeaturedTrending: 'desc' }, { externalPrintsCount: 'desc' }],
-            take: 16,
+            orderBy: [{ externalPrintsCount: 'desc' }, { reviewCount: 'desc' }],
+            take: 36,
             include: PRODUCT_SERIALIZE_INCLUDE,
-          }),
-          isFirestoreEnabledForEnv(options?.env)
-            ? listFirestoreProductReviews(product.id, 50)
-                .then((fsRows): SerializedReviewRow[] =>
-                  fsRows.map((r) => ({
-                    id: r.id,
-                    rating: r.rating,
-                    title: r.title,
-                    comment: r.comment,
-                    variantLabel: r.variantLabel,
-                    photoUrls: r.photoUrls ?? [],
-                    helpfulCount: r.helpfulCount ?? 0,
-                    isVerifiedPurchase: r.isVerifiedPurchase,
-                    createdAt: new Date(r.createdAt),
-                    user: { fullName: r.userName },
-                  }))
-                )
-                .catch(() => [] as SerializedReviewRow[])
-            : prisma.productReview.findMany({
+          })
+          .catch(() => [] as ProductWithRelations[]),
+        isFirestoreEnabledForEnv(options?.env)
+          ? listFirestoreProductReviews(product.id, 50)
+              .then((fsRows): SerializedReviewRow[] =>
+                fsRows.map((r) => ({
+                  id: r.id,
+                  rating: r.rating,
+                  title: r.title,
+                  comment: r.comment,
+                  variantLabel: r.variantLabel,
+                  photoUrls: r.photoUrls ?? [],
+                  helpfulCount: r.helpfulCount ?? 0,
+                  isVerifiedPurchase: r.isVerifiedPurchase,
+                  createdAt: new Date(r.createdAt),
+                  user: { fullName: r.userName },
+                }))
+              )
+              .catch(() => [] as SerializedReviewRow[])
+          : prisma.productReview
+              .findMany({
                 where: { productId: product.id, deletedAt: null },
                 orderBy: [{ helpfulCount: 'desc' }, { createdAt: 'desc' }],
                 take: 50,
                 include: {
                   user: { select: { fullName: true } },
                 },
-              }),
-          prisma.productQuestion.findMany({
+              })
+              .catch(() => [] as SerializedReviewRow[]),
+        prisma.productQuestion
+          .findMany({
             where: { productId: product.id, isPublished: true },
             orderBy: [{ helpfulCount: 'desc' }, { createdAt: 'desc' }],
             take: 30,
-          }),
-        ]);
-
-      const rankedSimilar = rankSimilarCandidates(product, [
-        ...keywordMatches,
-        ...sameCategoryMatches,
-        ...fallbackPopular,
+          })
+          .catch(() => []),
       ]);
+
+      let candidatePool = similarPool;
+      if (candidatePool.length < 12) {
+        const extraPopular = await prisma.product
+          .findMany({
+            where: {
+              AND: [publishedWhereClause(), { id: { not: product.id } }],
+            },
+            orderBy: [{ isFeaturedTrending: 'desc' }, { externalPrintsCount: 'desc' }],
+            take: 16,
+            include: PRODUCT_SERIALIZE_INCLUDE,
+          })
+          .catch(() => [] as ProductWithRelations[]);
+        candidatePool = [...candidatePool, ...extraPopular];
+      }
+
+      const rankedSimilar = rankSimilarCandidates(product, candidatePool);
       const related = rankedSimilar.slice(0, 8);
       const relatedIds = new Set(related.map((p) => p.id));
+      const sameCategoryRest = candidatePool.filter(
+        (p) => !relatedIds.has(p.id) && p.categoryId === product.categoryId
+      );
       const alsoBoughtPool = [
-        ...sameCategoryMatches.filter((p) => !relatedIds.has(p.id)),
+        ...sameCategoryRest,
         ...rankedSimilar.filter((p) => !relatedIds.has(p.id)),
       ];
       const alsoBoughtSeen = new Set<string>();
