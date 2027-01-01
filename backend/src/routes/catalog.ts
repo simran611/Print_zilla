@@ -1385,7 +1385,7 @@ export async function registerCatalogRoutes(
 
   app.get('/api/v1/home', async (_request, reply) => {
     reply.header('Cache-Control', 'public, max-age=60, stale-while-revalidate=300');
-    return cachedCompute('home:v9', 300_000, async () => {
+    return cachedCompute('home:v10', 300_000, async () => {
       const categories = await prisma.category.findMany({
         where: { isActive: true, deletedAt: null },
         orderBy: { displayOrder: 'asc' },
@@ -1400,6 +1400,17 @@ export async function registerCatalogRoutes(
 
       const baseWhere = publishedWhereClause();
 
+      const findHeroSlideProduct = (extraWhere: Prisma.ProductWhereInput) =>
+        typeof prisma.product?.findFirst === 'function'
+          ? prisma.product
+              .findFirst({
+                where: { AND: [baseWhere, extraWhere] },
+                orderBy: [{ externalPrintsCount: 'desc' }, { createdAt: 'desc' }],
+                include: PRODUCT_SERIALIZE_INCLUDE,
+              })
+              .catch(() => null)
+          : Promise.resolve(null);
+
       const [
         bestThumbnails,
         trending,
@@ -1410,6 +1421,11 @@ export async function registerCatalogRoutes(
         totalExplore,
         ownerCollectionExplore,
         exploreGeneral,
+        heroOmniMan,
+        heroRetroLamp,
+        heroWaveGyro,
+        heroHeadphoneStand,
+        heroKerambit,
       ] = await Promise.all([
         resolveBestCategoryThumbnails(prisma, categories),
         prisma.product.findMany({
@@ -1470,6 +1486,26 @@ export async function registerCatalogRoutes(
           take: 36,
           include: PRODUCT_SERIALIZE_INCLUDE,
         }),
+        findHeroSlideProduct({
+          OR: [
+            { name: { contains: 'omni-man', mode: 'insensitive' } },
+            { name: { contains: 'omni man', mode: 'insensitive' } },
+          ],
+        }),
+        findHeroSlideProduct({ name: { contains: 'Korbstruktur', mode: 'insensitive' } }),
+        findHeroSlideProduct({ name: { contains: 'Gyro Fidget Spinner', mode: 'insensitive' } }),
+        findHeroSlideProduct({
+          AND: [
+            { name: { contains: 'Headphone Stand', mode: 'insensitive' } },
+            { name: { contains: 'Swing', mode: 'insensitive' } },
+          ],
+        }),
+        findHeroSlideProduct({
+          OR: [
+            { name: { contains: 'Kerambit', mode: 'insensitive' } },
+            { name: { contains: 'Karambit', mode: 'insensitive' } },
+          ],
+        }),
       ]);
 
       const ownerSeen = new Set(ownerCollectionExplore.map((p) => p.id));
@@ -1507,6 +1543,14 @@ export async function registerCatalogRoutes(
         })
         .slice(0, trendingLimit);
 
+      const heroSlideCandidates = [
+        heroOmniMan,
+        heroRetroLamp,
+        heroWaveGyro,
+        heroHeadphoneStand,
+        heroKerambit,
+      ].filter((p): p is ProductWithRelations => Boolean(p));
+
       return {
         categories: categories.map((c) => ({
           id: c.slug,
@@ -1517,6 +1561,7 @@ export async function registerCatalogRoutes(
           itemCount: c._count.products,
           featured: true,
         })),
+        heroSlides: heroSlideCandidates.map(serializeCompactProduct),
         sections: {
           trending: trendingTop.map(serializeCompactProduct),
           bestsellers: bestsellers.map(serializeCompactProduct),
@@ -1539,7 +1584,7 @@ export async function registerCatalogRoutes(
     const query = queryProductsSchema.parse(request.query);
     reply.header('Cache-Control', 'public, max-age=45, stale-while-revalidate=180');
 
-    const cacheKey = `products:v4:${JSON.stringify(query)}`;
+    const cacheKey = `products:v5:${JSON.stringify(query)}`;
     return cachedCompute(
       cacheKey,
       120_000,
@@ -1699,9 +1744,10 @@ export async function registerCatalogRoutes(
         return [exactTotal, orderedMatches.slice(skip, skip + query.limit)] as const;
       }
 
-      if (usePrioritizedPopular && skip + query.limit <= 360) {
-        const poolTake = Math.min(420, Math.max(120, query.page * query.limit + 40));
-        const makerworldTake = Math.min(60, poolTake);
+      if (usePrioritizedPopular && skip + query.limit <= 480) {
+        // Fixed pool size guarantees zero ranking shifts or overlaps across pages 1..12
+        const poolTake = 480;
+        const makerworldTake = 100;
         const makerworldWhere: Prisma.ProductWhereInput = {
           AND: [
             where,
@@ -1734,7 +1780,7 @@ export async function registerCatalogRoutes(
             prisma.product.findMany({
               where: { AND: [where, { tags: { has: 'owner-collection' } }] },
               orderBy: [{ updatedAt: 'desc' }, { createdAt: 'desc' }, { id: 'asc' }],
-              take: Math.min(100, Math.max(60, poolTake)),
+              take: 200,
               include: PRODUCT_SERIALIZE_INCLUDE,
             }),
             query.category === 'anime-figures'

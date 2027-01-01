@@ -76,6 +76,7 @@ function normalizeCategory(cat: Category): Category {
 
 export interface HomeCatalogResponse {
   categories: Category[];
+  heroSlides?: Product[];
   sections: {
     trending: Product[];
     bestsellers: Product[];
@@ -93,8 +94,8 @@ export interface ProductDetailResponse {
 }
 
 const CLIENT_CACHE_TTL_MS = 180_000;
-const SWR_STORAGE_PREFIX = 'printora_swr_v4:';
-const SESSION_CACHE_PREFIX = 'printora_nav_v4:';
+const SWR_STORAGE_PREFIX = 'printora_swr_v5:';
+const SESSION_CACHE_PREFIX = 'printora_nav_v5:';
 const SWR_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const clientCache = new Map<string, { value: unknown; expiresAt: number }>();
 const clientInFlight = new Map<string, Promise<unknown>>();
@@ -156,6 +157,7 @@ function normalizeHomeResponse(data: HomeCatalogResponse): HomeCatalogResponse {
     list.filter((p) => !isExcludedDummyProduct(p)).map(normalizeProduct);
   return {
     categories: data.categories.map(normalizeCategory),
+    heroSlides: Array.isArray(data.heroSlides) ? cleanList(data.heroSlides) : undefined,
     sections: {
       trending: cleanList(data.sections.trending),
       bestsellers: cleanList(data.sections.bestsellers),

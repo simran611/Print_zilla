@@ -42,7 +42,11 @@ export const HomePage: React.FC = () => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [activeSlide, setActiveSlide] = useState<HeroSlide | null>(null);
-  const nextApiPageRef = useRef<number>(1);
+  const initialCount = initialHome.explore?.items.length ?? 0;
+  const nextApiPageRef = useRef<number>(
+    Math.max(2, Math.floor(initialCount / HOME_LOAD_MORE_COUNT) + 1)
+  );
+  const userPaginatedRef = useRef(false);
   const prefetchedBatchRef = useRef<PrefetchedBatch | null>(null);
   const prefetchPromiseRef = useRef<Promise<PrefetchedBatch> | null>(null);
 
@@ -56,7 +60,7 @@ export const HomePage: React.FC = () => {
       let latestTotal = currentItems.length;
       let exhausted = false;
 
-      for (let hop = 0; hop < 4 && collected.length < HOME_LOAD_MORE_COUNT; hop++) {
+      for (let hop = 0; hop < 8 && collected.length < HOME_LOAD_MORE_COUNT; hop++) {
         const res = await productService.queryProducts({
           limit: HOME_LOAD_MORE_COUNT,
           page: cursorPage,
@@ -131,17 +135,19 @@ export const HomePage: React.FC = () => {
 
         if (!signal?.aborted) {
           setHomeData(data);
-          setExploreProducts(prodPage.items);
           setTotalProducts(prodPage.total);
-          const startPage = Math.max(
-            2,
-            Math.floor(prodPage.items.length / HOME_LOAD_MORE_COUNT) + 1
-          );
-          nextApiPageRef.current = startPage;
-          prefetchedBatchRef.current = null;
-          prefetchPromiseRef.current = null;
+          if (!userPaginatedRef.current) {
+            setExploreProducts(prodPage.items);
+            const startPage = Math.max(
+              2,
+              Math.floor(prodPage.items.length / HOME_LOAD_MORE_COUNT) + 1
+            );
+            nextApiPageRef.current = startPage;
+            prefetchedBatchRef.current = null;
+            prefetchPromiseRef.current = null;
+            schedulePrefetch(prodPage.items, prodPage.total, startPage);
+          }
           setLoading(false);
-          schedulePrefetch(prodPage.items, prodPage.total, startPage);
         }
       } catch (err) {
         if (!signal?.aborted) {
@@ -160,6 +166,8 @@ export const HomePage: React.FC = () => {
   );
 
   const handleLoadMore = async () => {
+    if (loadingMore) return;
+    userPaginatedRef.current = true;
     const readyBatch = prefetchedBatchRef.current;
     if (readyBatch && readyBatch.items.length > 0) {
       prefetchedBatchRef.current = null;
@@ -183,16 +191,29 @@ export const HomePage: React.FC = () => {
         ? await prefetchPromiseRef.current
         : await fetchNextBatch(exploreProducts, nextApiPageRef.current);
       prefetchedBatchRef.current = null;
+      let combinedItems = batch.items;
+      let nextPage = batch.nextApiPage;
+      let batchTotal = batch.total;
+      let batchExhausted = batch.exhausted;
+
+      if (combinedItems.length === 0 && !batchExhausted) {
+        const fresh = await fetchNextBatch(exploreProducts, nextApiPageRef.current);
+        combinedItems = fresh.items;
+        nextPage = fresh.nextApiPage;
+        batchTotal = fresh.total;
+        batchExhausted = fresh.exhausted;
+      }
+
       const seen = new Set(exploreProducts.map((p) => p.id));
       const nextList = [
         ...exploreProducts,
-        ...batch.items.filter((p) => !seen.has(p.id)),
+        ...combinedItems.filter((p) => !seen.has(p.id)),
       ];
-      nextApiPageRef.current = batch.nextApiPage;
+      nextApiPageRef.current = nextPage;
       setExploreProducts(nextList);
-      setTotalProducts(batch.total);
-      if (!batch.exhausted) {
-        schedulePrefetch(nextList, batch.total, batch.nextApiPage);
+      setTotalProducts(batchTotal);
+      if (!batchExhausted) {
+        schedulePrefetch(nextList, batchTotal, nextPage);
       }
     } finally {
       setLoadingMore(false);
@@ -201,30 +222,27 @@ export const HomePage: React.FC = () => {
 
   useEffect(() => {
     const controller = new AbortController();
+    if (exploreProducts.length > 0 && totalProducts > exploreProducts.length) {
+      schedulePrefetch(exploreProducts, totalProducts, nextApiPageRef.current);
+    }
     void loadHome(controller.signal);
     return () => controller.abort();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loadHome]);
 
   const categories = homeData?.categories ?? [];
   const totalCatalogCount = totalProducts || exploreProducts.length;
   const heroSlides: HeroSlide[] = React.useMemo(() => {
+    const pinnedSlides = homeData?.heroSlides ?? [];
     const candidates = [
+      ...pinnedSlides,
       ...(homeData?.sections.trending ?? []),
       ...exploreProducts,
       ...(homeData?.sections.bestsellers ?? []),
       ...(homeData?.sections.newArrivals ?? []),
     ];
     const seen = new Set<string>();
-    const slides: HeroSlide[] = [
-      {
-        id: 'studio-hero',
-        image: '/images/hero-showcase.jpg',
-        alt: 'Printora 3D printed studio showcase',
-        spotlightLabel: 'Live 3D Print Catalog',
-        spotlightTitle: 'Explore Ready-to-Print Designs',
-        to: '/shop',
-      },
-    ];
+    const slides: HeroSlide[] = [];
     for (const product of candidates) {
       if (seen.has(product.id) || !product.images[0]) continue;
       seen.add(product.id);
@@ -238,6 +256,16 @@ export const HomePage: React.FC = () => {
         priceInr: product.price,
       });
       if (slides.length >= 5) break;
+    }
+    if (slides.length === 0) {
+      slides.push({
+        id: 'studio-hero',
+        image: '/images/hero-showcase.jpg',
+        alt: 'Printora 3D printed studio showcase',
+        spotlightLabel: 'Live 3D Print Catalog',
+        spotlightTitle: 'Explore Ready-to-Print Designs',
+        to: '/shop',
+      });
     }
     return slides;
   }, [homeData, exploreProducts]);
@@ -487,7 +515,7 @@ export const HomePage: React.FC = () => {
                         type="button"
                         disabled={loadingMore}
                         onClick={() => void handleLoadMore()}
-                        className="h-11 px-7 rounded-xl gold-outline-btn font-bold text-sm tracking-wide disabled:opacity-50"
+                        className="h-11 px-7 rounded-xl gold-outline-btn font-bold text-sm tracking-wide cursor-pointer active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed"
                       >
                         {loadingMore
                           ? 'Loading more designs...'
