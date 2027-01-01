@@ -156,6 +156,15 @@ export function resolveStoreCategory(
     'mafex',
     'diorama miniature',
     'diorama miniatures',
+    'wonder woman',
+    'cyborg',
+    'nightwing',
+    'capitan america',
+    'dc -',
+    'joker dc',
+    'charizard',
+    'kenpachi',
+    'zaraki',
   ];
   const isSinglePieceHardwareFalsePositive =
     combinedText.includes('in one piece') ||

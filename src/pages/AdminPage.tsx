@@ -172,15 +172,18 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
   const [syncQueryBySource, setSyncQueryBySource] = useState<Record<string, string>>({});
   const [syncLimit, setSyncLimit] = useState<number>(20);
   const [collectionUrl, setCollectionUrl] = useState('');
+  const [collectionStopWhenKnown, setCollectionStopWhenKnown] = useState(true);
   const [collectionSyncResult, setCollectionSyncResult] = useState<{
     collectionTitle?: string;
     modelsFetched: number;
     modelsCreated: number;
     modelsUpdated: number;
     modelsPublished: number;
+    modelsSkippedExisting?: number;
     creditsOrRequestsUsed: number;
     nextCursor?: string;
     providerNotes?: string[];
+    stoppedEarly?: boolean;
   } | null>(null);
   const [actionFigureSyncStatus, setActionFigureSyncStatus] = useState<{
     fetched: number;
@@ -590,10 +593,14 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
     }
   };
 
-  const handleImportCollection = async (startCursor?: string, importAllPages = true) => {
+  const handleImportCollection = async (
+    startCursor?: string,
+    importAllPages = true,
+    onlyNew = false
+  ) => {
     const trimmed = collectionUrl.trim();
     if (!trimmed) return;
-    setBusyKey('sync-collection');
+    setBusyKey(onlyNew ? 'sync-collection-new' : 'sync-collection');
     try {
       let cursor = startCursor;
       let page = 0;
@@ -605,7 +612,9 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
       let aggCreated = 0;
       let aggUpdated = 0;
       let aggPublished = 0;
+      let aggSkippedExisting = 0;
       let aggCredits = 0;
+      let stoppedEarly = false;
       const aggNotes: string[] = [];
 
       while (page < maxPages) {
@@ -615,6 +624,7 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
           limit: 30,
           cursor,
           fetchDetails: false,
+          onlyNew,
         });
         const s = res.summary;
         if (!aggTitle && s.collectionTitle) aggTitle = s.collectionTitle;
@@ -622,31 +632,60 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
         aggCreated += s.modelsCreated;
         aggUpdated += s.modelsUpdated;
         aggPublished += s.modelsPublished;
+        aggSkippedExisting += s.modelsSkippedExisting ?? 0;
         aggCredits += s.creditsOrRequestsUsed ?? 1;
         if (s.providerNotes?.length) aggNotes.push(...s.providerNotes);
 
         cursor = s.nextCursor;
+        const pageAllExisting =
+          onlyNew &&
+          collectionStopWhenKnown &&
+          s.modelsFetched > 0 &&
+          (s.modelsSkippedExisting ?? 0) >= s.modelsFetched &&
+          s.modelsCreated === 0;
+        if (pageAllExisting) {
+          stoppedEarly = true;
+        }
+
         setCollectionSyncResult({
           collectionTitle: aggTitle,
           modelsFetched: aggFetched,
           modelsCreated: aggCreated,
           modelsUpdated: aggUpdated,
           modelsPublished: aggPublished,
+          modelsSkippedExisting: aggSkippedExisting,
           creditsOrRequestsUsed: aggCredits,
           nextCursor: cursor,
+          stoppedEarly,
           providerNotes: [...new Set(aggNotes)].slice(0, 4),
         });
 
-        if (!cursor || !importAllPages || seenCursors.has(cursor) || s.modelsFetched === 0) break;
+        if (
+          pageAllExisting ||
+          !cursor ||
+          !importAllPages ||
+          seenCursors.has(cursor) ||
+          s.modelsFetched === 0
+        ) {
+          break;
+        }
         seenCursors.add(cursor);
       }
 
       clearStorefrontSwrCache();
 
       pushToast({
-        title: aggTitle ? `Imported "${aggTitle}"` : 'MakerWorld Collection Imported',
-        description: `Fetched ${aggFetched} • Created ${aggCreated} • Updated ${aggUpdated} • Published ${aggPublished}`,
-        variant: aggCreated + aggUpdated > 0 ? 'gold' : 'error',
+        title: aggTitle
+          ? onlyNew
+            ? `Synced New Models from "${aggTitle}"`
+            : `Imported "${aggTitle}"`
+          : onlyNew
+          ? 'New Collection Models Synced'
+          : 'MakerWorld Collection Imported',
+        description: onlyNew
+          ? `New Created ${aggCreated} • Skipped Already-Synced ${aggSkippedExisting} • Credits ${aggCredits}`
+          : `Fetched ${aggFetched} • Created ${aggCreated} • Updated ${aggUpdated} • Published ${aggPublished}`,
+        variant: aggCreated + aggUpdated > 0 ? 'gold' : 'default',
       });
       await loadAll();
     } catch (err) {
@@ -2732,7 +2771,7 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
                       Import from Your MakerWorld Collection URL
                     </h2>
                     <p className="text-[11px] text-zinc-500 mt-0.5">
-                      Set your Bambu Lab collection to Public, paste its URL (e.g. https://makerworld.com/en/collections/123456), and click Import Full Collection (auto-syncs all pages up to 30 models/credit, and pins them first in Trending &amp; on the front page).
+                      Set your Bambu Lab collection to Public, paste its URL (e.g. https://makerworld.com/en/collections/123456), and click <strong className="text-[#111111]">Sync Only New Models</strong> to skip everything already on your website (or <strong className="text-[#111111]">Re-sync Full Collection</strong> to update all pages).
                     </p>
                   </div>
                 </div>
@@ -2749,28 +2788,62 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
                   />
                   <button
                     type="button"
-                    disabled={busyKey === 'sync-collection' || !collectionUrl.trim()}
-                    onClick={() => void handleImportCollection(undefined, true)}
+                    disabled={
+                      busyKey === 'sync-collection' ||
+                      busyKey === 'sync-collection-new' ||
+                      !collectionUrl.trim()
+                    }
+                    onClick={() => void handleImportCollection(undefined, true, true)}
                     className="px-4 h-9 rounded-lg gold-shimmer-btn text-xs font-extrabold hover:opacity-90 inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 shrink-0"
+                  >
+                    <RefreshCw
+                      className={`w-3.5 h-3.5 ${
+                        busyKey === 'sync-collection-new' ? 'animate-spin' : ''
+                      }`}
+                    />
+                    {busyKey === 'sync-collection-new' ? 'Syncing New Only...' : 'Sync Only New Models'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={
+                      busyKey === 'sync-collection' ||
+                      busyKey === 'sync-collection-new' ||
+                      !collectionUrl.trim()
+                    }
+                    onClick={() => void handleImportCollection(undefined, true, false)}
+                    className="px-3.5 h-9 rounded-lg bg-[#111111] text-[#EAD28B] text-xs font-bold hover:bg-zinc-800 inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 shrink-0"
                   >
                     <RefreshCw
                       className={`w-3.5 h-3.5 ${
                         busyKey === 'sync-collection' ? 'animate-spin' : ''
                       }`}
                     />
-                    {busyKey === 'sync-collection' ? 'Importing Full Collection...' : 'Import Full Collection'}
+                    {busyKey === 'sync-collection' ? 'Importing All...' : 'Re-sync Full Collection'}
                   </button>
                   {collectionSyncResult?.nextCursor && (
                     <button
                       type="button"
-                      disabled={busyKey === 'sync-collection'}
-                      onClick={() => void handleImportCollection(collectionSyncResult.nextCursor, true)}
-                      className="px-3.5 h-9 rounded-lg bg-[#111111] text-[#EAD28B] text-xs font-bold hover:bg-zinc-800 inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 shrink-0"
+                      disabled={busyKey === 'sync-collection' || busyKey === 'sync-collection-new'}
+                      onClick={() =>
+                        void handleImportCollection(collectionSyncResult.nextCursor, true, true)
+                      }
+                      className="px-3.5 h-9 rounded-lg border border-[#E6E2D8] bg-white text-[#111111] text-xs font-bold hover:border-[#C69A3B] inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 shrink-0"
                     >
-                      Import Next Pages
+                      Continue Remaining Pages
                     </button>
                   )}
                 </div>
+                <label className="inline-flex items-center gap-2 text-[11px] text-zinc-600 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={collectionStopWhenKnown}
+                    onChange={(e) => setCollectionStopWhenKnown(e.target.checked)}
+                    className="rounded border-[#DFC067] text-[#9E7722] focus:ring-[#C69A3B]"
+                  />
+                  <span>
+                    Save credits: stop checking next pages once a page has only already-synced models (uncheck if you added new models at the end of your collection)
+                  </span>
+                </label>
                 {collectionSyncResult && (
                   <div className="space-y-1">
                     <p
@@ -2781,8 +2854,17 @@ export const AdminPage: React.FC<{ initialTab?: AdminTab }> = ({ initialTab = 'h
                       }`}
                     >
                       {collectionSyncResult.collectionTitle ? `${collectionSyncResult.collectionTitle}: ` : ''}
-                      Fetched {collectionSyncResult.modelsFetched} • Created {collectionSyncResult.modelsCreated} • Updated {collectionSyncResult.modelsUpdated} • Published {collectionSyncResult.modelsPublished} • Credits {collectionSyncResult.creditsOrRequestsUsed}
-                      {collectionSyncResult.nextCursor ? ' • More models available' : ' • Complete'}
+                      Fetched {collectionSyncResult.modelsFetched} • New Created {collectionSyncResult.modelsCreated} • Updated {collectionSyncResult.modelsUpdated}
+                      {typeof collectionSyncResult.modelsSkippedExisting === 'number' &&
+                      collectionSyncResult.modelsSkippedExisting > 0
+                        ? ` • Skipped Already-Synced ${collectionSyncResult.modelsSkippedExisting}`
+                        : ''}
+                      {` • Published ${collectionSyncResult.modelsPublished} • Credits ${collectionSyncResult.creditsOrRequestsUsed}`}
+                      {collectionSyncResult.stoppedEarly
+                        ? ' • Stopped early (reached already-synced models)'
+                        : collectionSyncResult.nextCursor
+                        ? ' • More models available'
+                        : ' • Complete'}
                     </p>
                     {collectionSyncResult.providerNotes &&
                       collectionSyncResult.providerNotes.length > 0 && (

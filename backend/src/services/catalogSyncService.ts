@@ -47,6 +47,7 @@ export interface SyncRunOptions {
   markCollectionFeatured?: boolean;
   markActionFigureFeatured?: boolean;
   forceCategorySlug?: string;
+  onlyNew?: boolean;
 }
 
 export interface SyncRunSummary {
@@ -62,6 +63,7 @@ export interface SyncRunSummary {
   modelsPublished: number;
   modelsHeldForReview: number;
   modelsSkippedLicense: number;
+  modelsSkippedExisting?: number;
   creditsOrRequestsUsed: number;
   nextCursor?: string;
   providerNotes: string[];
@@ -81,6 +83,7 @@ export interface CollectionSyncOptions {
   markCollectionFeatured?: boolean;
   markActionFigureFeatured?: boolean;
   forceCategorySlug?: string;
+  onlyNew?: boolean;
 }
 
 export interface CollectionSyncSummary extends SyncRunSummary {
@@ -191,6 +194,7 @@ async function runPagedImportSync(params: {
     | 'markCollectionFeatured'
     | 'markActionFigureFeatured'
     | 'forceCategorySlug'
+    | 'onlyNew'
   >;
   fetchPage: (
     cursor: string | undefined
@@ -204,6 +208,7 @@ async function runPagedImportSync(params: {
   const markCollectionFeatured = options.markCollectionFeatured ?? false;
   const markActionFigureFeatured = options.markActionFigureFeatured ?? false;
   const forceCategorySlug = options.forceCategorySlug?.trim() || undefined;
+  const onlyNew = Boolean(options.onlyNew);
   const allowOwnerApprovedMedia = Boolean(
     options.allowOwnerApprovedMedia || autoPublishAllImported
   );
@@ -229,6 +234,7 @@ async function runPagedImportSync(params: {
   let modelsPublished = 0;
   let modelsHeldForReview = 0;
   let modelsSkippedLicense = 0;
+  let modelsSkippedExisting = 0;
   let creditsOrRequestsUsed = 0;
   let cursor = options.cursor;
   const allNotes: string[] = [];
@@ -745,13 +751,41 @@ async function runPagedImportSync(params: {
         }
       };
 
+      let itemsToProcess = searchRes.items;
+      if (onlyNew && searchRes.items.length > 0 && typeof prisma.makerWorldModel?.findMany === 'function') {
+        const pageModelIds = searchRes.items.map((item) => item.makerworldModelId).filter(Boolean);
+        const existingRows = await prisma.makerWorldModel.findMany({
+          where: {
+            makerworldModelId: { in: pageModelIds },
+            product: {
+              is: {
+                deletedAt: null,
+                publishStatus: { not: 'ARCHIVED' },
+              },
+            },
+          },
+          select: { makerworldModelId: true },
+        });
+        const existingSet = new Set(existingRows.map((r) => r.makerworldModelId));
+        if (existingSet.size > 0) {
+          const skippedCount = searchRes.items.filter((item) =>
+            existingSet.has(item.makerworldModelId)
+          ).length;
+          modelsFetched += skippedCount;
+          modelsSkippedExisting += skippedCount;
+          itemsToProcess = searchRes.items.filter(
+            (item) => !existingSet.has(item.makerworldModelId)
+          );
+        }
+      }
+
       const itemConcurrency = 8;
       let itemCursor = 0;
       await Promise.all(
-        Array.from({ length: Math.min(itemConcurrency, searchRes.items.length) }, async () => {
-          while (itemCursor < searchRes.items.length) {
+        Array.from({ length: Math.min(itemConcurrency, itemsToProcess.length) }, async () => {
+          while (itemCursor < itemsToProcess.length) {
             const idx = itemCursor++;
-            await processItem(searchRes.items[idx]);
+            await processItem(itemsToProcess[idx]);
           }
         })
       );
@@ -793,6 +827,7 @@ async function runPagedImportSync(params: {
       modelsPublished,
       modelsHeldForReview,
       modelsSkippedLicense,
+      modelsSkippedExisting,
       creditsOrRequestsUsed,
       nextCursor: cursor,
       providerNotes: [...new Set(allNotes)],

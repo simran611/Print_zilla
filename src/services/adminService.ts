@@ -425,6 +425,7 @@ export const adminService = {
     limit?: number;
     cursor?: string;
     fetchDetails?: boolean;
+    onlyNew?: boolean;
   }): Promise<{
     summary: {
       collectionTitle?: string;
@@ -432,6 +433,7 @@ export const adminService = {
       modelsCreated: number;
       modelsUpdated: number;
       modelsPublished: number;
+      modelsSkippedExisting?: number;
       creditsOrRequestsUsed: number;
       nextCursor?: string;
       providerNotes?: string[];

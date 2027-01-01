@@ -1405,6 +1405,7 @@ export async function registerAdminRoutes(
         limit: z.coerce.number().int().min(1).max(30).default(15),
         cursor: z.string().trim().max(200).optional(),
         fetchDetails: z.boolean().optional(),
+        onlyNew: z.boolean().optional(),
       })
       .parse(request.body);
 
@@ -1419,6 +1420,7 @@ export async function registerAdminRoutes(
         pages: 1,
         cursor: body.cursor,
         fetchDetails: body.fetchDetails ?? false,
+        onlyNew: body.onlyNew ?? false,
         cacheImages: true,
         autoImagePolicy: env.MAKERWORLD_AUTO_IMAGE_POLICY,
         allowOwnerApprovedMedia: true,
