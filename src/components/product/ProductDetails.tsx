@@ -197,6 +197,11 @@ export const ProductDetails: React.FC<ProductDetailsProps> = ({ product }) => {
         </div>
       )}
 
+      {/* Single-Colour Availability Notice */}
+      <div className="px-3.5 py-2.5 rounded-xl bg-amber-50/75 border border-[#DFC067]/70 text-xs text-zinc-700 leading-relaxed">
+        <span className="font-bold text-[#8E6919]">Note:</span> Only single colour is available right now — multicolour printing will be available soon. Multi-colour models shown will be printed in a single colour only.
+      </div>
+
       {/* Additional Note (Optional) */}
       <div className="p-4 rounded-xl bg-[#FAF3DE]/40 border border-[#DFC067] space-y-2.5">
         <label className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#8E6919]">

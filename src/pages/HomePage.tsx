@@ -196,57 +196,73 @@ export const HomePage: React.FC = () => {
               />
             </div>
 
-            {/* Right Studio Options: Active Model Spotlight + Social Icons */}
-            <div className="lg:col-span-3 order-3 flex flex-col justify-between gap-6 lg:items-end lg:text-right lg:pb-3">
-              {currentHeroSlide && (
-                <Link
-                  to={currentHeroSlide.to}
-                  className="group w-full lg:max-w-[235px] rounded-2xl bg-white/65 hover:bg-white/90 backdrop-blur-md border border-[#111111]/10 hover:border-[#C69A3B] p-3.5 shadow-2xs transition text-left"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[10px] font-bold uppercase tracking-widest text-[#9E7722] truncate">
-                      {currentHeroSlide.spotlightLabel}
-                    </span>
-                    <ArrowUpRight className="w-3.5 h-3.5 text-[#111111] group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition shrink-0" />
-                  </div>
-                  <p className="mt-1 text-xs font-bold text-[#111111] line-clamp-2 leading-snug">
-                    {currentHeroSlide.spotlightTitle}
-                  </p>
-                  {typeof currentHeroSlide.priceInr === 'number' && currentHeroSlide.priceInr > 0 && (
-                    <p className="mt-1.5 text-[11px] font-extrabold text-[#111111]">
-                      ₹{currentHeroSlide.priceInr.toLocaleString('en-IN')}
-                    </p>
-                  )}
-                </Link>
-              )}
-
-              <div className="flex items-center justify-between lg:justify-end gap-3">
-                <div className="flex lg:hidden items-center gap-2 text-[11px] font-semibold text-zinc-600">
-                  <Link to="/shop?category=anime-figures" className="hover:text-[#111111]">
-                    Action Figures
-                  </Link>
-                  <span>•</span>
-                  <Link to="/shop?category=lamps-lighting" className="hover:text-[#111111]">
-                    Lamps
-                  </Link>
+            {/* Right Studio Options: Single-Colour Notice + Active Model Spotlight + Social Icons */}
+            <div className="lg:col-span-3 order-3 lg:self-stretch flex flex-col justify-between gap-4 lg:items-end lg:pb-3">
+              {/* Top-Right Single-Colour Availability Note */}
+              <div className="w-full lg:max-w-[245px] rounded-2xl bg-white/75 backdrop-blur-md border border-[#DFC067]/75 px-3.5 py-3 shadow-2xs text-left">
+                <div className="flex items-center gap-1.5">
+                  <span className="w-1.5 h-1.5 rounded-full bg-[#9E7722] shrink-0" />
+                  <span className="text-[10px] font-extrabold uppercase tracking-[0.16em] text-[#8E6919]">
+                    Note • Print Finish
+                  </span>
                 </div>
-                <div className="flex items-center gap-2.5">
-                  <a
-                    href="https://www.instagram.com/printora__lim?bqrl=cnM1NGh3ZjM2enMx"
-                    target="_blank"
-                    rel="noreferrer"
-                    aria-label="Printora Instagram"
-                    className="w-9 h-9 rounded-full bg-[#111111] text-white hover:bg-[#9E7722] flex items-center justify-center shadow-xs transition"
+                <p className="mt-1 text-[11px] text-zinc-700 leading-relaxed">
+                  Only <span className="font-bold text-[#111111]">single colour</span> is available right now —{' '}
+                  <span className="font-semibold text-[#111111]">multicolour will be available soon</span>. Multi-colour models shown will be printed in a single colour only.
+                </p>
+              </div>
+
+              <div className="w-full flex flex-col gap-4 lg:items-end">
+                {currentHeroSlide && (
+                  <Link
+                    to={currentHeroSlide.to}
+                    className="group w-full lg:max-w-[245px] rounded-2xl bg-white/65 hover:bg-white/90 backdrop-blur-md border border-[#111111]/10 hover:border-[#C69A3B] p-3.5 shadow-2xs transition text-left"
                   >
-                    <InstagramIcon className="w-4 h-4" />
-                  </a>
-                  <a
-                    href="mailto:printora.lim@gmail.com"
-                    aria-label="Email Printora"
-                    className="w-9 h-9 rounded-full bg-[#111111] text-white hover:bg-[#9E7722] flex items-center justify-center shadow-xs transition"
-                  >
-                    <Mail className="w-4 h-4" />
-                  </a>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[10px] font-bold uppercase tracking-widest text-[#9E7722] truncate">
+                        {currentHeroSlide.spotlightLabel}
+                      </span>
+                      <ArrowUpRight className="w-3.5 h-3.5 text-[#111111] group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition shrink-0" />
+                    </div>
+                    <p className="mt-1 text-xs font-bold text-[#111111] line-clamp-2 leading-snug">
+                      {currentHeroSlide.spotlightTitle}
+                    </p>
+                    {typeof currentHeroSlide.priceInr === 'number' && currentHeroSlide.priceInr > 0 && (
+                      <p className="mt-1.5 text-[11px] font-extrabold text-[#111111]">
+                        ₹{currentHeroSlide.priceInr.toLocaleString('en-IN')}
+                      </p>
+                    )}
+                  </Link>
+                )}
+
+                <div className="flex items-center justify-between lg:justify-end gap-3">
+                  <div className="flex lg:hidden items-center gap-2 text-[11px] font-semibold text-zinc-600">
+                    <Link to="/shop?category=anime-figures" className="hover:text-[#111111]">
+                      Action Figures
+                    </Link>
+                    <span>•</span>
+                    <Link to="/shop?category=lamps-lighting" className="hover:text-[#111111]">
+                      Lamps
+                    </Link>
+                  </div>
+                  <div className="flex items-center gap-2.5">
+                    <a
+                      href="https://www.instagram.com/printora__lim?bqrl=cnM1NGh3ZjM2enMx"
+                      target="_blank"
+                      rel="noreferrer"
+                      aria-label="Printora Instagram"
+                      className="w-9 h-9 rounded-full bg-[#111111] text-white hover:bg-[#9E7722] flex items-center justify-center shadow-xs transition"
+                    >
+                      <InstagramIcon className="w-4 h-4" />
+                    </a>
+                    <a
+                      href="mailto:printora.lim@gmail.com"
+                      aria-label="Email Printora"
+                      className="w-9 h-9 rounded-full bg-[#111111] text-white hover:bg-[#9E7722] flex items-center justify-center shadow-xs transition"
+                    >
+                      <Mail className="w-4 h-4" />
+                    </a>
+                  </div>
                 </div>
               </div>
             </div>

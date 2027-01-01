@@ -20,9 +20,9 @@ interface HeroShowcaseProps {
 
 const FEATHER_MASK_STYLE: React.CSSProperties = {
   maskImage:
-    'radial-gradient(ellipse 78% 76% at 50% 48%, #000 44%, rgba(0,0,0,0.82) 64%, rgba(0,0,0,0.28) 82%, transparent 98%)',
+    'radial-gradient(closest-side at 50% 50%, #000 44%, rgba(0,0,0,0.72) 70%, rgba(0,0,0,0.22) 87%, transparent 100%)',
   WebkitMaskImage:
-    'radial-gradient(ellipse 78% 76% at 50% 48%, #000 44%, rgba(0,0,0,0.82) 64%, rgba(0,0,0,0.28) 82%, transparent 98%)',
+    'radial-gradient(closest-side at 50% 50%, #000 44%, rgba(0,0,0,0.72) 70%, rgba(0,0,0,0.22) 87%, transparent 100%)',
 };
 
 export const HeroShowcase: React.FC<HeroShowcaseProps> = ({
