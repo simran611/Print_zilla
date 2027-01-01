@@ -1460,6 +1460,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         return {
           productId: c.product.id,
           ...(matchedSku ? { variantSku: matchedSku } : {}),
+          ...(c.selectedSize ? { sizeLabel: c.selectedSize } : {}),
           quantity: c.quantity,
           ...(c.customWeightGrams ? { customWeightGrams: c.customWeightGrams } : {}),
         };

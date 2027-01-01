@@ -29,6 +29,16 @@ import {
 import { sendTransactionalSms } from '../services/smsService.js';
 import { isSafeExternalHttpUrl } from '../services/pipelineGuard.js';
 import { calculateWeightBasedPricePaise } from '../services/pricingEngine.js';
+import {
+  buildSizeVariantSku,
+  computeDiscountPercent,
+  DEFAULT_SIZE_TIER,
+  LAMP_FLAT_PRICE_PAISE,
+  LAMP_MRP_PAISE,
+  resolveCatalogPolicyPricing,
+  resolvePricingPolicyKind,
+  SIZE_VARIANT_TIERS,
+} from '../services/sizePricingPolicy.js';
 import { enforceAdminAccess } from '../utils/auth.js';
 import { invalidateAllCatalogCaches } from '../utils/responseCache.js';
 import { resolveStorageDir } from '../utils/storagePath.js';
@@ -638,7 +648,6 @@ export async function registerAdminRoutes(
         : Promise.resolve([]),
     ]);
 
-    // Group variants by sizeLabel so admin can edit weight-tier price & availability cleanly
     const tierMap = new Map<
       string,
       {
@@ -649,7 +658,35 @@ export async function registerAdminRoutes(
         stockCount: number;
       }
     >();
-    for (const v of product.variants) {
+    const policyPreview = resolveCatalogPolicyPricing({
+      productId: product.id,
+      slug: product.slug,
+      name: product.name,
+      categorySlug: product.category.slug,
+      baseMaterial: product.baseMaterial,
+      sellingPricePaise: product.sellingPricePaise,
+      mrpPaise: product.mrpPaise,
+      discountPercent: product.discountPercent,
+      isAutoPriced: product.isAutoPriced,
+      priceOverridePaise: product.priceOverridePaise,
+      isAvailable: product.isAvailable,
+      variants: product.variants,
+    });
+    const sourceVariants =
+      !policyPreview.isManualOverride && policyPreview.kind === 'lamp'
+        ? []
+        : !policyPreview.isManualOverride && policyPreview.kind === 'size_tiers'
+          ? policyPreview.variantOptions.map((v) => ({
+              sizeLabel: v.sizeLabel,
+              sellingPricePaise: v.price * 100,
+              priceDeltaPaise: v.priceDelta * 100,
+              estimatedFilamentG: v.estimatedFilamentG,
+              inStock: v.inStock,
+              stockCount: 25,
+            }))
+          : product.variants;
+
+    for (const v of sourceVariants) {
       const existingTier = tierMap.get(v.sizeLabel);
       const vPriceInr = Math.round(
         (v.sellingPricePaise ?? product.sellingPricePaise + v.priceDeltaPaise) / 100
@@ -670,7 +707,7 @@ export async function registerAdminRoutes(
 
     const baseWeightG = product.makerworldRef?.estimatedFilamentG
       ? Math.round(Number(product.makerworldRef.estimatedFilamentG))
-      : Math.max(5, Math.round(product.sellingPricePaise / 500));
+      : Math.max(5, Math.round(policyPreview.sellingPricePaise / 500));
 
     return {
       product: {
@@ -678,14 +715,14 @@ export async function registerAdminRoutes(
         slug: product.slug,
         name: product.name,
         categoryName: product.category.name,
-        priceInr: Math.round(product.sellingPricePaise / 100),
-        mrpInr: Math.round(product.mrpPaise / 100),
-        discountPercent: product.discountPercent,
+        priceInr: Math.round(policyPreview.sellingPricePaise / 100),
+        mrpInr: Math.round(policyPreview.mrpPaise / 100),
+        discountPercent: policyPreview.discountPercent,
         isAutoPriced: product.isAutoPriced,
         isAvailable: product.isAvailable,
         inStock:
           product.isAvailable &&
-          (product.variants.length === 0 || product.variants.some((v) => v.inStock)),
+          (sourceVariants.length === 0 || sourceVariants.some((v) => v.inStock)),
         weightGrams: baseWeightG,
         ratingAvg: product.reviewCount > 0 ? Number(product.ratingAvg) : 0,
         reviewCount: product.reviewCount,
@@ -745,6 +782,7 @@ export async function registerAdminRoutes(
     const existing = await prisma.product.findFirst({
       where: isUuid ? { OR: [{ id }, { slug: id }] } : { slug: id },
       include: {
+        category: { select: { slug: true } },
         makerworldRef: true,
         variants: { where: { deletedAt: null } },
       },
@@ -765,13 +803,25 @@ export async function registerAdminRoutes(
     let nextIsAutoPriced = existing.isAutoPriced;
     let nextOverridePaise = existing.priceOverridePaise;
 
+    const policyKind = resolvePricingPolicyKind(
+      (existing as { category?: { slug?: string | null } | null }).category?.slug ?? null,
+      existing.name
+    );
+
     if (body.resetToAutoPrice) {
-      nextSellingPaise = calculateWeightBasedPricePaise(effectiveWeightG);
-      nextMrpPaise = Math.round((nextSellingPaise * 1.25) / 100) * 100;
-      nextDiscount =
-        nextMrpPaise > nextSellingPaise
-          ? Math.round(((nextMrpPaise - nextSellingPaise) / nextMrpPaise) * 100)
-          : 0;
+      if (policyKind === 'lamp') {
+        nextSellingPaise = LAMP_FLAT_PRICE_PAISE;
+        nextMrpPaise = LAMP_MRP_PAISE;
+        nextDiscount = computeDiscountPercent(nextMrpPaise, nextSellingPaise);
+      } else if (policyKind === 'size_tiers') {
+        nextSellingPaise = DEFAULT_SIZE_TIER.pricePaise;
+        nextMrpPaise = DEFAULT_SIZE_TIER.mrpPaise;
+        nextDiscount = computeDiscountPercent(nextMrpPaise, nextSellingPaise);
+      } else {
+        nextSellingPaise = calculateWeightBasedPricePaise(effectiveWeightG);
+        nextMrpPaise = Math.round((nextSellingPaise * 1.25) / 100) * 100;
+        nextDiscount = computeDiscountPercent(nextMrpPaise, nextSellingPaise);
+      }
       nextIsAutoPriced = true;
       nextOverridePaise = null;
     } else if (
@@ -832,11 +882,42 @@ export async function registerAdminRoutes(
 
       if (body.variantUpdates && body.variantUpdates.length > 0) {
         const updateBySize = new Map(body.variantUpdates.map((u) => [u.sizeLabel, u]));
+        if (
+          policyKind === 'size_tiers' &&
+          typeof (tx.productVariant as { createMany?: unknown }).createMany === 'function'
+        ) {
+          const existingSizes = new Set(existing.variants.map((v) => v.sizeLabel));
+          const missingRows = SIZE_VARIANT_TIERS.filter((t) => !existingSizes.has(t.sizeLabel)).map((t) => {
+            const patch = updateBySize.get(t.sizeLabel);
+            const vPaise = patch?.priceInr !== undefined ? patch.priceInr * 100 : t.pricePaise;
+            const vStock = body.isAvailable !== undefined ? body.isAvailable && (patch?.inStock ?? true) : (patch?.inStock ?? true);
+            return {
+              productId: existing.id,
+              sku: buildSizeVariantSku(existing.id || existing.slug, t.skuSuffix),
+              sizeLabel: t.sizeLabel,
+              colorName: 'Obsidian Black',
+              colorHex: '#18181B',
+              material: existing.baseMaterial || 'PLA+',
+              scaleMultiplier: t.scaleMultiplier,
+              priceDeltaPaise: vPaise - nextSellingPaise,
+              sellingPricePaise: vPaise,
+              estimatedFilamentG: t.estimatedGrams,
+              inStock: vStock,
+              stockCount: vStock ? 25 : 0,
+            };
+          });
+          if (missingRows.length > 0) {
+            await tx.productVariant.createMany({ data: missingRows, skipDuplicates: true });
+          }
+        }
         for (const variant of existing.variants) {
           const patch = updateBySize.get(variant.sizeLabel);
+          const matchedCm = SIZE_VARIANT_TIERS.find((t) => t.sizeLabel === variant.sizeLabel);
           const vSellingPaise =
             patch?.priceInr !== undefined
               ? patch.priceInr * 100
+              : body.resetToAutoPrice && policyKind === 'size_tiers' && matchedCm
+              ? matchedCm.pricePaise
               : body.resetToAutoPrice && variant.estimatedFilamentG
               ? calculateWeightBasedPricePaise(Number(variant.estimatedFilamentG))
               : undefined;

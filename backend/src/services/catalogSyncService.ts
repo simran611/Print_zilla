@@ -8,6 +8,13 @@ import { buildProductDescription } from './descriptionGenerator.js';
 import { cacheProductImages } from './imageCacheService.js';
 import { type AutoImagePolicy, verifyCommercialLicense } from './licenseVerifier.js';
 import { calculateProductPricing } from './pricingEngine.js';
+import {
+  computeDiscountPercent,
+  DEFAULT_SIZE_TIER,
+  LAMP_FLAT_PRICE_PAISE,
+  LAMP_MRP_PAISE,
+  resolvePricingPolicyKind,
+} from './sizePricingPolicy.js';
 import { sanitizeMakerWorldModelForPipeline, selectPipelineImageUrls } from './pipelineGuard.js';
 import {
   detectFunctionalFitModel,
@@ -452,6 +459,21 @@ async function runPagedImportSync(params: {
           priceOverridePaise: existingMw?.product?.priceOverridePaise,
           materialCostMultiplier: materialInfo.materialCostMultiplier,
         });
+        if (!existingMw?.product?.priceOverridePaise && existingMw?.product?.isAutoPriced !== false) {
+          const policyKind = resolvePricingPolicyKind(targetCategory.slug, enriched.title);
+          if (policyKind === 'lamp') {
+            pricing.finalSellingPaise = LAMP_FLAT_PRICE_PAISE;
+            pricing.mrpPaise = LAMP_MRP_PAISE;
+            pricing.discountPercent = computeDiscountPercent(LAMP_MRP_PAISE, LAMP_FLAT_PRICE_PAISE);
+          } else if (policyKind === 'size_tiers') {
+            pricing.finalSellingPaise = DEFAULT_SIZE_TIER.pricePaise;
+            pricing.mrpPaise = DEFAULT_SIZE_TIER.mrpPaise;
+            pricing.discountPercent = computeDiscountPercent(
+              DEFAULT_SIZE_TIER.mrpPaise,
+              DEFAULT_SIZE_TIER.pricePaise
+            );
+          }
+        }
         const needsSpecReview =
           pricing.needsSpecReview || Boolean(profileSelection.suspiciousSpecNote);
 
@@ -610,6 +632,7 @@ async function runPagedImportSync(params: {
             productId: product.id,
             makerworldModelId: enriched.makerworldModelId,
             categorySlug: targetCategory.slug,
+            productName: enriched.title,
             baseMaterial,
             baseWeightGrams: pricing.effectiveFilamentGrams,
             baseSellingPaise: pricing.finalSellingPaise,

@@ -340,12 +340,7 @@ export const ShopPage: React.FC = () => {
 
       {(filters.search ||
         (filters.category && filters.category !== 'all') ||
-        filters.section ||
-        (filters.materials && filters.materials.length > 0) ||
-        (filters.colors && filters.colors.length > 0) ||
-        (filters.sizes && filters.sizes.length > 0) ||
-        filters.customizableOnly ||
-        filters.inStockOnly) && (
+        filters.section) && (
         <div className="flex flex-wrap items-center gap-2 py-3">
           {filters.search && (
             <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#FAF3DE] border border-[#DFC067] text-xs font-semibold">
@@ -365,18 +360,6 @@ export const ShopPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => handleFilterChange({ ...filters, section: undefined })}
-                className="cursor-pointer"
-              >
-                <X className="w-3 h-3" />
-              </button>
-            </span>
-          )}
-          {filters.customizableOnly && (
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#FAF9F6] border border-[#E6E2D8] text-xs font-semibold">
-              Customizable Only
-              <button
-                type="button"
-                onClick={() => handleFilterChange({ ...filters, customizableOnly: false })}
                 className="cursor-pointer"
               >
                 <X className="w-3 h-3" />

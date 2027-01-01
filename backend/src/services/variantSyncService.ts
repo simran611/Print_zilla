@@ -1,6 +1,12 @@
 import type { Prisma, PrismaClient, PricingRule } from '@prisma/client';
 import { calculateWeightBasedPricePaise } from './pricingEngine.js';
 import {
+  buildSizeVariantSku,
+  DEFAULT_SIZE_TIER,
+  resolvePricingPolicyKind,
+  SIZE_VARIANT_TIERS,
+} from './sizePricingPolicy.js';
+import {
   type EvaluatedProfile,
   resolveMaterialsFromProfiles,
 } from './profileSelector.js';
@@ -50,6 +56,7 @@ export async function syncProductVariants(params: {
   productId: string;
   makerworldModelId: string;
   categorySlug: string;
+  productName?: string;
   baseMaterial: string;
   baseWeightGrams?: number;
   baseSellingPaise: number;
@@ -62,6 +69,7 @@ export async function syncProductVariants(params: {
     productId,
     makerworldModelId,
     categorySlug,
+    productName,
     baseMaterial,
     baseWeightGrams,
     baseSellingPaise,
@@ -69,6 +77,48 @@ export async function syncProductVariants(params: {
     validCustomerProfiles,
     isFunctionalFit,
   } = params;
+
+  const policyKind = resolvePricingPolicyKind(categorySlug, productName);
+  if (policyKind === 'lamp') {
+    await prisma.productVariant.deleteMany({
+      where: {
+        productId,
+        cartItems: { none: {} },
+        orderItems: { none: {} },
+      },
+    });
+    return 0;
+  }
+
+  if (policyKind === 'size_tiers') {
+    const sizeRows: Prisma.ProductVariantCreateManyInput[] = SIZE_VARIANT_TIERS.map((tier) => ({
+      productId,
+      sku: buildSizeVariantSku(productId || makerworldModelId, tier.skuSuffix),
+      sizeLabel: tier.sizeLabel,
+      colorName: 'Obsidian Black',
+      colorHex: '#18181B',
+      material: baseMaterial || 'PLA+',
+      scaleMultiplier: tier.scaleMultiplier,
+      priceDeltaPaise: tier.pricePaise - DEFAULT_SIZE_TIER.pricePaise,
+      sellingPricePaise: tier.pricePaise,
+      estimatedFilamentG: tier.estimatedGrams,
+      inStock: true,
+      stockCount: 25,
+    }));
+
+    await prisma.productVariant.deleteMany({
+      where: {
+        productId,
+        cartItems: { none: {} },
+        orderItems: { none: {} },
+      },
+    });
+    await prisma.productVariant.createMany({
+      data: sizeRows,
+      skipDuplicates: true,
+    });
+    return sizeRows.length;
+  }
 
   const resolvedBaseGrams =
     typeof baseWeightGrams === 'number' && Number.isFinite(baseWeightGrams) && baseWeightGrams > 0

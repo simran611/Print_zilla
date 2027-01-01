@@ -43,6 +43,12 @@ import {
   calculateDeliveryFeePaise,
   getStoreDeliveryConfig,
 } from '../services/deliveryConfig.js';
+import {
+  hasAdminManualPriceOverride,
+  matchSizeVariantTier,
+  resolveAuthoritativeLinePricing,
+  resolvePricingPolicyKind,
+} from '../services/sizePricingPolicy.js';
 
 const shippingAddressSchema = z.object({
   fullName: z.string().trim().min(2).max(160),
@@ -293,6 +299,7 @@ export async function registerOrderRoutes(
             z.object({
               productId: z.string().uuid(),
               variantSku: z.string().trim().max(120).optional(),
+              sizeLabel: z.string().trim().max(80).optional(),
               quantity: z.coerce.number().int().min(1).max(20),
               customWeightGrams: z.coerce.number().int().min(5).max(5000).optional(),
             })
@@ -312,7 +319,10 @@ export async function registerOrderRoutes(
       const productIds = Array.from(new Set(body.items.map((i) => i.productId)));
       const dbProducts = await prisma.product.findMany({
         where: { id: { in: productIds }, publishStatus: 'PUBLISHED', deletedAt: null },
-        include: { variants: { where: { deletedAt: null } } },
+        include: {
+          category: { select: { slug: true } },
+          variants: { where: { deletedAt: null } },
+        },
       });
       const byId = new Map(dbProducts.map((p) => [p.id, p]));
       let itemCount = 0;
@@ -320,12 +330,21 @@ export async function registerOrderRoutes(
       for (const line of body.items) {
         const product = byId.get(line.productId);
         if (!product) continue;
-        const variant = line.variantSku
-          ? product.variants.find((v) => v.sku === line.variantSku)
-          : product.variants[0];
-        const baseSellingPaise =
-          variant?.sellingPricePaise ??
-          (variant ? product.sellingPricePaise + variant.priceDeltaPaise : product.sellingPricePaise);
+        const variant =
+          (line.variantSku
+            ? product.variants.find((v) => v.sku === line.variantSku)
+            : undefined) ??
+          (line.sizeLabel
+            ? product.variants.find((v) => v.sizeLabel === line.sizeLabel)
+            : undefined) ??
+          product.variants[0];
+        const linePricing = resolveAuthoritativeLinePricing({
+          product,
+          variant,
+          requestedSizeLabel: line.sizeLabel,
+          requestedVariantSku: line.variantSku,
+        });
+        const baseSellingPaise = linePricing.unitSellingPaise;
         const unitPaise =
           line.customWeightGrams && product.isCustomizable
             ? Math.max(baseSellingPaise, calculateWeightBasedPricePaise(line.customWeightGrams))
@@ -341,8 +360,20 @@ export async function registerOrderRoutes(
           items: {
             where: { savedForLater: false, deletedAt: null },
             include: {
-              product: { select: { sellingPricePaise: true, isCustomizable: true, deletedAt: true, publishStatus: true } },
-              variant: { select: { sellingPricePaise: true, priceDeltaPaise: true } },
+              product: {
+                select: {
+                  name: true,
+                  sellingPricePaise: true,
+                  mrpPaise: true,
+                  isAutoPriced: true,
+                  priceOverridePaise: true,
+                  isCustomizable: true,
+                  deletedAt: true,
+                  publishStatus: true,
+                  category: { select: { slug: true } },
+                },
+              },
+              variant: { select: { sku: true, sizeLabel: true, sellingPricePaise: true, priceDeltaPaise: true } },
             },
           },
         },
@@ -351,9 +382,11 @@ export async function registerOrderRoutes(
         let sellingPaise = 0;
         for (const ci of cart.items) {
           if (ci.product.deletedAt || ci.product.publishStatus !== 'PUBLISHED') continue;
-          const baseSellingPaise =
-            ci.variant?.sellingPricePaise ??
-            (ci.variant ? ci.product.sellingPricePaise + ci.variant.priceDeltaPaise : ci.product.sellingPricePaise);
+          const linePricing = resolveAuthoritativeLinePricing({
+            product: ci.product,
+            variant: ci.variant,
+          });
+          const baseSellingPaise = linePricing.unitSellingPaise;
           const unitPaise =
             ci.customWeightGrams && ci.product.isCustomizable
               ? Math.max(baseSellingPaise, calculateWeightBasedPricePaise(ci.customWeightGrams))
@@ -515,7 +548,7 @@ export async function registerOrderRoutes(
         include: {
           items: {
             where: { savedForLater: false, deletedAt: null },
-            include: { variant: { select: { sku: true } } },
+            include: { variant: { select: { sku: true, sizeLabel: true } } },
           },
         },
       }),
@@ -566,6 +599,7 @@ export async function registerOrderRoutes(
       requestedLines = dbCart.items.map((ci) => ({
         productId: ci.productId,
         variantSku: ci.variant?.sku,
+        sizeLabel: ci.variant?.sizeLabel,
         quantity: ci.quantity,
         customWeightGrams: ci.customWeightGrams ?? undefined,
         customNote: ci.customNote ?? undefined,
@@ -580,6 +614,7 @@ export async function registerOrderRoutes(
         deletedAt: null,
       },
       include: {
+        category: { select: { slug: true } },
         variants: { where: { deletedAt: null } },
         images: { where: { deletedAt: null }, orderBy: { sortOrder: 'asc' }, take: 4 },
         makerworldRef: {
@@ -633,21 +668,41 @@ export async function registerOrderRoutes(
         );
       }
 
+      const productWithPolicy = product as typeof product & {
+        category?: { slug?: string | null } | null;
+        isAutoPriced?: boolean;
+        priceOverridePaise?: number | null;
+      };
+      const policyKind = resolvePricingPolicyKind(
+        productWithPolicy.category?.slug ?? null,
+        productWithPolicy.name
+      );
+      const manualOverride = hasAdminManualPriceOverride(productWithPolicy);
+      const requestedTier =
+        !manualOverride && policyKind === 'size_tiers'
+          ? matchSizeVariantTier(line.sizeLabel, line.variantSku)
+          : null;
+
       const variant =
-        (line.variantSku
-          ? product.variants.find((v) => v.sku === line.variantSku)
-          : undefined) ??
-        product.variants.find(
-          (v) =>
-            (!line.sizeLabel || v.sizeLabel === line.sizeLabel) &&
-            (!line.colorName || v.colorName === line.colorName)
-        ) ??
-        product.variants[0] ??
-        null;
+        !manualOverride && policyKind === 'lamp'
+          ? null
+          : (line.variantSku
+              ? product.variants.find((v) => v.sku === line.variantSku)
+              : undefined) ??
+            (requestedTier
+              ? product.variants.find((v) => v.sizeLabel === requestedTier.sizeLabel)
+              : undefined) ??
+            product.variants.find(
+              (v) =>
+                (!line.sizeLabel || v.sizeLabel === line.sizeLabel) &&
+                (!line.colorName || v.colorName === line.colorName)
+            ) ??
+            product.variants[0] ??
+            null;
 
       if (
         (variant && !variant.inStock) ||
-        (product.variants.length > 0 && product.variants.every((v) => !v.inStock))
+        (!variant && policyKind !== 'lamp' && product.variants.length > 0 && product.variants.every((v) => !v.inStock))
       ) {
         throw new AppError(
           `"${product.name}" is currently not available in stock`,
@@ -664,13 +719,17 @@ export async function registerOrderRoutes(
           'INVALID_PRINT_OPTION'
         );
       }
-      const baseSellingPaise =
-        variant?.sellingPricePaise ??
-        (variant ? product.sellingPricePaise + variant.priceDeltaPaise : product.sellingPricePaise);
+      const authoritativeLine = resolveAuthoritativeLinePricing({
+        product: productWithPolicy,
+        variant,
+        requestedSizeLabel: line.sizeLabel,
+        requestedVariantSku: line.variantSku,
+      });
+      const baseSellingPaise = authoritativeLine.unitSellingPaise;
       const unitPricePaise = customWeightG
         ? Math.max(baseSellingPaise, calculateWeightBasedPricePaise(customWeightG))
         : baseSellingPaise;
-      const unitMrpPaise = Math.max(unitPricePaise, product.mrpPaise);
+      const unitMrpPaise = Math.max(unitPricePaise, authoritativeLine.unitMrpPaise);
 
       subtotalSellingPaise += unitPricePaise * line.quantity;
       subtotalMrpPaise += unitMrpPaise * line.quantity;
@@ -686,7 +745,7 @@ export async function registerOrderRoutes(
         imageUrlSnapshot: primaryImg?.cdnUrl ?? primaryImg?.sourceUrl ?? null,
         sizeSnapshot: customWeightG
           ? `${customWeightG}g (Custom)`
-          : variant?.sizeLabel ?? line.sizeLabel ?? 'Standard',
+          : authoritativeLine.resolvedSizeLabel,
         colorSnapshot: variant?.colorName ?? line.colorName ?? 'Obsidian Black',
         materialSnapshot: variant?.material ?? product.baseMaterial,
         customWeightGrams: customWeightG,

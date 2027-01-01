@@ -4,6 +4,13 @@ import { z } from 'zod';
 import { AppError } from '../middleware/errorHandler.js';
 import { calculateWeightBasedPricePaise } from '../services/pricingEngine.js';
 import {
+  ensureProductSizeVariantsPersisted,
+  hasAdminManualPriceOverride,
+  matchSizeVariantTier,
+  resolveAuthoritativeLinePricing,
+  resolvePricingPolicyKind,
+} from '../services/sizePricingPolicy.js';
+import {
   calculateDeliveryFeePaise,
   calculateFreeDeliveryRemainingPaise,
   DEFAULT_FREE_DELIVERY_THRESHOLD_PAISE,
@@ -135,16 +142,16 @@ async function buildCartResponse(prisma: PrismaClient, cartId: string | null) {
       continue;
     }
 
-    const baseSellingPaise =
-      row.variant?.sellingPricePaise ??
-      (row.variant
-        ? row.product.sellingPricePaise + row.variant.priceDeltaPaise
-        : row.product.sellingPricePaise);
+    const policyPricing = resolveAuthoritativeLinePricing({
+      product: row.product,
+      variant: row.variant,
+    });
+    const baseSellingPaise = policyPricing.unitSellingPaise;
     const unitSellingPaise =
       row.customWeightGrams && row.product.isCustomizable
         ? Math.max(baseSellingPaise, calculateWeightBasedPricePaise(row.customWeightGrams))
         : baseSellingPaise;
-    const unitMrpPaise = Math.max(unitSellingPaise, row.product.mrpPaise);
+    const unitMrpPaise = Math.max(unitSellingPaise, policyPricing.unitMrpPaise);
     const primaryImg =
       row.product.images.find((i) => i.cacheStatus === 'CACHED' && i.cdnUrl) ??
       row.product.images[0];
@@ -160,7 +167,7 @@ async function buildCartResponse(prisma: PrismaClient, cartId: string | null) {
       variantSku: row.variant?.sku ?? null,
       selectedSize: row.customWeightGrams
         ? `${row.customWeightGrams}g (Custom)`
-        : row.variant?.sizeLabel ?? 'Standard',
+        : policyPricing.resolvedSizeLabel,
       selectedColor: row.variant?.colorName ?? 'Obsidian Black',
       material: row.variant?.material ?? row.product.baseMaterial,
       customWeightGrams: row.customWeightGrams ?? undefined,
@@ -249,7 +256,10 @@ export async function registerCartRoutes(
       getOrCreateActorCart(prisma, actor, true),
       prisma.product.findFirst({
         where: { id: body.productId, publishStatus: 'PUBLISHED', deletedAt: null },
-        include: { variants: { where: { deletedAt: null } } },
+        include: {
+          category: { select: { slug: true } },
+          variants: { where: { deletedAt: null } },
+        },
       }),
     ]);
     if (!cart) {
@@ -269,21 +279,57 @@ export async function registerCartRoutes(
       );
     }
 
+    const productRecord = product as typeof product & {
+      category?: { slug?: string | null } | null;
+      isAutoPriced?: boolean;
+      priceOverridePaise?: number | null;
+      isAvailable?: boolean;
+      baseMaterial?: string;
+    };
+    const policyKind = resolvePricingPolicyKind(
+      productRecord.category?.slug ?? null,
+      productRecord.name
+    );
+    const manualOverride = hasAdminManualPriceOverride(productRecord);
+    const activeVariants =
+      !manualOverride && policyKind === 'size_tiers'
+        ? await ensureProductSizeVariantsPersisted({
+            prisma,
+            product: {
+              ...productRecord,
+              baseMaterial: productRecord.baseMaterial ?? 'PLA+',
+            },
+          })
+        : product.variants;
+
+    const requestedTier =
+      !manualOverride && policyKind === 'size_tiers'
+        ? matchSizeVariantTier(body.sizeLabel, body.variantSku)
+        : null;
+
     const matchedVariant =
-      (body.variantSku
-        ? product.variants.find((v) => v.sku === body.variantSku)
-        : undefined) ??
-      product.variants.find(
-        (v) =>
-          (!body.sizeLabel || v.sizeLabel === body.sizeLabel) &&
-          (!body.colorName || v.colorName === body.colorName)
-      ) ??
-      product.variants[0] ??
-      null;
+      !manualOverride && policyKind === 'lamp'
+        ? null
+        : (body.variantSku
+            ? activeVariants.find((v) => v.sku === body.variantSku)
+            : undefined) ??
+          (requestedTier
+            ? activeVariants.find((v) => v.sizeLabel === requestedTier.sizeLabel)
+            : undefined) ??
+          activeVariants.find(
+            (v) =>
+              (!body.sizeLabel || v.sizeLabel === body.sizeLabel) &&
+              (!body.colorName || v.colorName === body.colorName)
+          ) ??
+          (requestedTier
+            ? activeVariants.find((v) => v.sizeLabel === '8 cm')
+            : undefined) ??
+          activeVariants[0] ??
+          null;
 
     if (
       (matchedVariant && !matchedVariant.inStock) ||
-      (product.variants.length > 0 && product.variants.every((v) => !v.inStock))
+      (!matchedVariant && activeVariants.length > 0 && policyKind !== 'lamp' && activeVariants.every((v) => !v.inStock))
     ) {
       throw new AppError('This option is currently not available', 400, 'PRODUCT_OUT_OF_STOCK');
     }

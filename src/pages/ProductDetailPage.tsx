@@ -83,6 +83,7 @@ export const ProductDetailPage: React.FC = () => {
   );
 
   useEffect(() => {
+    window.scrollTo({ top: 0, behavior: 'smooth' });
     const controller = new AbortController();
     void loadProduct(controller.signal);
     return () => controller.abort();
@@ -150,7 +151,7 @@ export const ProductDetailPage: React.FC = () => {
           />
         </div>
         <div className="lg:col-span-6">
-          <ProductDetails product={product} />
+          <ProductDetails key={product.id} product={product} />
         </div>
       </div>
 
@@ -578,9 +579,19 @@ export const ProductDetailPage: React.FC = () => {
 
       {related.length > 0 && (
         <section className="space-y-5">
-          <div className="flex items-center gap-2">
-            <span className="w-5 h-[2px] gold-metallic-bg rounded-full" />
-            <h2 className="text-xl sm:text-2xl font-bold text-[#111111]">You may also like</h2>
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <span className="w-5 h-[2px] gold-metallic-bg rounded-full" />
+              <h2 className="text-xl sm:text-2xl font-bold text-[#111111]">
+                Similar Models &amp; Products
+              </h2>
+            </div>
+            <Link
+              to={`/shop?category=${product.categoryId}`}
+              className="text-xs font-bold text-[#9E7722] hover:underline"
+            >
+              View All {product.categoryName} →
+            </Link>
           </div>
           <ProductGrid products={related} />
         </section>
@@ -590,7 +601,9 @@ export const ProductDetailPage: React.FC = () => {
         <section className="space-y-5">
           <div className="flex items-center gap-2">
             <span className="w-5 h-[2px] gold-metallic-bg rounded-full" />
-            <h2 className="text-xl sm:text-2xl font-bold text-[#111111]">Customers also bought</h2>
+            <h2 className="text-xl sm:text-2xl font-bold text-[#111111]">
+              More in {product.categoryName}
+            </h2>
           </div>
           <ProductGrid products={alsoBought} />
         </section>

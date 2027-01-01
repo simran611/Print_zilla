@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { ArrowUpRight, Flame, RotateCcw, SlidersHorizontal, X } from 'lucide-react';
 import { CATEGORY_FALLBACK_IMAGES } from '../../data/bootstrapCatalog';
 import { productService } from '../../services/productService';
-import type { Category, MaterialType, ProductFilterState } from '../../types';
+import type { Category, ProductFilterState } from '../../types';
 
 interface FilterSidebarProps {
   filters: ProductFilterState;
@@ -11,24 +11,6 @@ interface FilterSidebarProps {
   isMobileDrawer?: boolean;
   onCloseMobile?: () => void;
 }
-
-const MATERIALS: MaterialType[] = [
-  'PLA+',
-  'Silk Gold PLA',
-  'Matte Obsidian PLA',
-  'Tough Resin',
-  'Marble PLA',
-  'Wood-Fill PLA',
-];
-
-const COLORS = [
-  { label: 'Obsidian Black', hex: '#18181B' },
-  { label: 'Pearl White', hex: '#F4F4F0' },
-  { label: 'Metallic Gold', hex: '#C69A3B' },
-  { label: 'Marble Stone', hex: '#DCDAD3' },
-];
-
-const SIZES = ['Small', 'Medium', 'Large', 'Standard'];
 
 export const FilterSidebar: React.FC<FilterSidebarProps> = ({
   filters,
@@ -49,11 +31,6 @@ export const FilterSidebar: React.FC<FilterSidebarProps> = ({
       .catch(() => {});
     return () => controller.abort();
   }, []);
-
-  const toggleArrayValue = <T,>(arr: T[] | undefined, value: T): T[] => {
-    const current = arr ?? [];
-    return current.includes(value) ? current.filter((v) => v !== value) : [...current, value];
-  };
 
   const selectCategory = (slug: string) => {
     onChange({ ...filters, category: slug, page: 1 });
@@ -197,123 +174,6 @@ export const FilterSidebar: React.FC<FilterSidebarProps> = ({
             );
           })}
         </div>
-      </div>
-
-      {/* Material Filter */}
-      <div className="pt-4 border-t border-zinc-100">
-        <h4 className="text-xs font-bold uppercase tracking-wider text-zinc-500 mb-2.5">
-          Material
-        </h4>
-        <div className="space-y-1.5">
-          {MATERIALS.map((mat) => (
-            <label key={mat} className="flex items-center gap-2.5 text-sm cursor-pointer py-0.5">
-              <input
-                type="checkbox"
-                checked={filters.materials?.includes(mat) ?? false}
-                onChange={() =>
-                  onChange({
-                    ...filters,
-                    materials: toggleArrayValue(filters.materials, mat),
-                    page: 1,
-                  })
-                }
-                className="accent-[#C69A3B]"
-              />
-              <span className="text-zinc-700">{mat}</span>
-            </label>
-          ))}
-        </div>
-      </div>
-
-      {/* Color Filter */}
-      <div className="pt-4 border-t border-zinc-100">
-        <h4 className="text-xs font-bold uppercase tracking-wider text-zinc-500 mb-2.5">
-          Color
-        </h4>
-        <div className="space-y-1.5">
-          {COLORS.map((c) => {
-            const active = filters.colors?.includes(c.label) ?? false;
-            return (
-              <label key={c.label} className="flex items-center gap-2.5 text-sm cursor-pointer py-0.5">
-                <input
-                  type="checkbox"
-                  checked={active}
-                  onChange={() =>
-                    onChange({
-                      ...filters,
-                      colors: toggleArrayValue(filters.colors, c.label),
-                      page: 1,
-                    })
-                  }
-                  className="accent-[#C69A3B]"
-                />
-                <span
-                  className="w-3.5 h-3.5 rounded-full border border-zinc-300 shrink-0"
-                  style={{ backgroundColor: c.hex }}
-                />
-                <span className="text-zinc-700">{c.label}</span>
-              </label>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* Size Filter */}
-      <div className="pt-4 border-t border-zinc-100">
-        <h4 className="text-xs font-bold uppercase tracking-wider text-zinc-500 mb-2.5">
-          Size
-        </h4>
-        <div className="flex flex-wrap gap-1.5">
-          {SIZES.map((size) => {
-            const active = filters.sizes?.includes(size) ?? false;
-            return (
-              <button
-                key={size}
-                type="button"
-                onClick={() =>
-                  onChange({
-                    ...filters,
-                    sizes: toggleArrayValue(filters.sizes, size),
-                    page: 1,
-                  })
-                }
-                className={`px-2.5 py-1 rounded-md text-xs font-semibold border transition cursor-pointer ${
-                  active
-                    ? 'border-[#C69A3B] bg-[#111111] text-[#EAD28B]'
-                    : 'border-zinc-200 bg-white text-zinc-700 hover:border-[#C69A3B]'
-                }`}
-              >
-                {size}
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* Customizable & Availability */}
-      <div className="pt-4 border-t border-zinc-100 space-y-2.5">
-        <label className="flex items-center justify-between text-sm cursor-pointer">
-          <span className="font-medium text-[#111111]">Customizable Only</span>
-          <input
-            type="checkbox"
-            checked={Boolean(filters.customizableOnly)}
-            onChange={(e) =>
-              onChange({ ...filters, customizableOnly: e.target.checked, page: 1 })
-            }
-            className="accent-[#C69A3B]"
-          />
-        </label>
-        <label className="flex items-center justify-between text-sm cursor-pointer">
-          <span className="font-medium text-[#111111]">In Stock Only</span>
-          <input
-            type="checkbox"
-            checked={Boolean(filters.inStockOnly)}
-            onChange={(e) =>
-              onChange({ ...filters, inStockOnly: e.target.checked, page: 1 })
-            }
-            className="accent-[#C69A3B]"
-          />
-        </label>
       </div>
     </aside>
   );

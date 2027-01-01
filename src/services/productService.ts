@@ -2,12 +2,41 @@ import { BOOTSTRAP_CATEGORIES, BOOTSTRAP_HOME_DATA } from '../data/bootstrapCata
 import type { Category, PaginatedResult, Product, ProductFilterState, ProductQuestion, Review } from '../types';
 import { apiGet, apiPost, resolveMediaUrl } from './apiClient';
 
+const LAMP_TITLE_REGEX = /\b(lamp|lamps|lantern|lanterns|l[aá]mpara|l[aá]mparas|lightbox|light\s*box)\b/i;
+
 function normalizeProduct(product: Product): Product {
-  return {
+  const base: Product = {
     ...product,
     images: product.images.map(resolveMediaUrl),
     fallbackImage: product.fallbackImage ? resolveMediaUrl(product.fallbackImage) : undefined,
   };
+
+  // Upgrade offline/bootstrap fallback records that still carry legacy gram sizes
+  const hasLegacyGramSizes =
+    base.sizes.length > 0 && base.sizes.every((s) => /^\d+g$/i.test(s.trim()));
+  if (hasLegacyGramSizes && base.categoryId !== 'keychains') {
+    const isLamp =
+      base.categoryId === 'lamps-lighting' || LAMP_TITLE_REGEX.test(base.name);
+    if (isLamp) {
+      return {
+        ...base,
+        price: 1599,
+        originalPrice: 1999,
+        discountPercent: 20,
+        sizes: ['Standard'],
+        variantOptions: [],
+      };
+    }
+    return {
+      ...base,
+      price: 899,
+      originalPrice: 1129,
+      discountPercent: 20,
+      sizes: ['8 cm', '10 cm', '15 cm'],
+    };
+  }
+
+  return base;
 }
 
 function normalizeCategory(cat: Category): Category {
@@ -36,8 +65,8 @@ export interface ProductDetailResponse {
 }
 
 const CLIENT_CACHE_TTL_MS = 180_000;
-const SWR_STORAGE_PREFIX = 'printora_swr_v1:';
-const SESSION_CACHE_PREFIX = 'printora_nav_v1:';
+const SWR_STORAGE_PREFIX = 'printora_swr_v2:';
+const SESSION_CACHE_PREFIX = 'printora_nav_v2:';
 const SWR_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const clientCache = new Map<string, { value: unknown; expiresAt: number }>();
 const clientInFlight = new Map<string, Promise<unknown>>();

@@ -26,7 +26,7 @@ interface ProductDetailsProps {
 }
 
 export const ProductDetails: React.FC<ProductDetailsProps> = ({ product }) => {
-  const selectedSize = product.sizes[0] ?? 'Standard';
+  const [selectedSize, setSelectedSize] = useState<string>(() => product.sizes[0] ?? 'Standard');
   const selectedColor = product.colors[0]?.name ?? 'Default';
   const [quantity, setQuantity] = useState(1);
   const [customNote, setCustomNote] = useState('');
@@ -151,6 +151,44 @@ export const ProductDetails: React.FC<ProductDetailsProps> = ({ product }) => {
         />
         <p className="text-xs text-zinc-500 mt-1">Inclusive of all taxes</p>
       </div>
+
+      {/* Size Variants */}
+      {product.sizes.length > 1 && (
+        <div className="space-y-2.5">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-bold uppercase tracking-wider text-[#111111]">
+              Choose Size
+            </span>
+            <span className="text-xs font-semibold text-[#8E6919]">{selectedSize}</span>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {product.sizes.map((size) => {
+              const sizeVariant =
+                product.variantOptions?.find(
+                  (v) => v.sizeLabel === size && v.colorName === selectedColor
+                ) ?? product.variantOptions?.find((v) => v.sizeLabel === size);
+              const sizePrice = sizeVariant?.price ?? product.price;
+              const sizeAvailable = product.inStock && (sizeVariant?.inStock ?? true);
+              const active = selectedSize === size;
+              return (
+                <button
+                  key={size}
+                  type="button"
+                  disabled={!sizeAvailable}
+                  onClick={() => setSelectedSize(size)}
+                  className={`px-3.5 py-2 rounded-xl border text-xs sm:text-sm font-bold transition cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
+                    active
+                      ? 'bg-[#111111] border-[#111111] text-[#EAD28B] shadow-2xs'
+                      : 'bg-white border-[#E6E2D8] text-[#111111] hover:border-[#C69A3B]'
+                  }`}
+                >
+                  {size} • ₹{sizePrice.toLocaleString('en-IN')}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {/* Additional Note (Optional) */}
       <div className="p-4 rounded-xl bg-[#FAF3DE]/40 border border-[#DFC067] space-y-2.5">
@@ -399,7 +437,9 @@ export const ProductDetails: React.FC<ProductDetailsProps> = ({ product }) => {
         <div className="flex items-center gap-1.5">
           <Check className="w-3.5 h-3.5 text-[#9E7722]" />
           <span className="text-zinc-500">Size / Height:</span>
-          <span className="font-semibold text-[#111111]">{product.specifications.dimensions}</span>
+          <span className="font-semibold text-[#111111]">
+            {product.sizes.length > 1 ? selectedSize : product.specifications.dimensions}
+          </span>
         </div>
         <div className="flex items-center gap-1.5">
           <Check className="w-3.5 h-3.5 text-[#9E7722]" />

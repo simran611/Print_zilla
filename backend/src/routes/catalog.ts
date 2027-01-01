@@ -27,6 +27,15 @@ import {
   notifyStudioAdmins,
 } from '../services/notificationService.js';
 import { isSafeExternalHttpUrl } from '../services/pipelineGuard.js';
+import {
+  resolveCatalogPolicyPricing,
+  triggerCatalogSizePricingBackfill,
+} from '../services/sizePricingPolicy.js';
+import {
+  buildSimilarityKeywordWhere,
+  extractSimilarityProfile,
+  rankSimilarCandidates,
+} from '../services/similarProducts.js';
 import { enforceRateLimit } from '../middleware/rateLimit.js';
 import { getOptionalAuthUser, requireActiveSession } from '../utils/auth.js';
 import {
@@ -204,6 +213,21 @@ function serializeProduct(
     ? primaryImage.cdnUrl ?? primaryImage.sourceUrl
     : null;
 
+  const policy = resolveCatalogPolicyPricing({
+    productId: p.id,
+    slug: p.slug,
+    name: p.name,
+    categorySlug: p.category.slug,
+    baseMaterial: p.baseMaterial,
+    sellingPricePaise: p.sellingPricePaise,
+    mrpPaise: p.mrpPaise,
+    discountPercent: p.discountPercent,
+    isAutoPriced: p.isAutoPriced,
+    priceOverridePaise: p.priceOverridePaise,
+    isAvailable: p.isAvailable,
+    variants: p.variants,
+  });
+
   const colorMap = new Map<string, string>();
   for (const v of p.variants) {
     if (!colorMap.has(v.colorName)) {
@@ -222,7 +246,7 @@ function serializeProduct(
   if (p.isBestseller) sections.push('bestsellers');
   if (p.isNewArrival) sections.push('new-arrivals');
   if (p.isCustomizable) sections.push('personalized');
-  if (p.sellingPricePaise <= 50000) sections.push('under-500');
+  if (policy.sellingPricePaise <= 50000) sections.push('under-500');
 
   const filamentG = p.makerworldRef?.estimatedFilamentG
     ? Number(p.makerworldRef.estimatedFilamentG)
@@ -240,14 +264,7 @@ function serializeProduct(
   const dimensionsText = p.makerworldRef?.dimensionsText ?? null;
   const resolvedBaseWeightG = filamentG
     ? Math.round(filamentG)
-    : Math.max(5, Math.round(p.sellingPricePaise / 500));
-
-  const sortedVariants = [...p.variants].sort((a, b) => {
-    const wa = a.estimatedFilamentG ? Number(a.estimatedFilamentG) : 0;
-    const wb = b.estimatedFilamentG ? Number(b.estimatedFilamentG) : 0;
-    return wa - wb;
-  });
-  const uniqueSizes = [...new Set(sortedVariants.map((v) => v.sizeLabel))];
+    : Math.max(5, Math.round(policy.sellingPricePaise / 500));
 
   return {
     id: p.id,
@@ -259,15 +276,15 @@ function serializeProduct(
     categoryName: p.category.name,
     images: compact ? imageUrls.slice(0, 2) : imageUrls,
     fallbackImage: fallbackImageUrl,
-    originalPrice: Math.round(p.mrpPaise / 100),
-    price: Math.round(p.sellingPricePaise / 100),
+    originalPrice: Math.round(policy.mrpPaise / 100),
+    price: Math.round(policy.sellingPricePaise / 100),
     pricePerGramInr: 5,
     weightGrams: resolvedBaseWeightG,
     heightMm,
     nozzleDiameterMm: nozzleMm,
     layerHeightMm: layerMm,
     dimensionsText,
-    discountPercent: p.discountPercent,
+    discountPercent: policy.discountPercent,
     isAutoPriced: p.isAutoPriced,
     rating: p.reviewCount > 0 ? Number(p.ratingAvg) : 0,
     reviewCount: p.reviewCount,
@@ -276,34 +293,25 @@ function serializeProduct(
       p.compatibleMaterials.length > 0 ? p.compatibleMaterials : [p.baseMaterial],
     isFunctionalFit: p.isFunctionalFit,
     badges,
-    sizes: uniqueSizes.length > 0 ? uniqueSizes : [`${resolvedBaseWeightG}g`],
+    sizes: policy.sizes,
     colors:
       colors.length > 0
         ? colors
         : [{ name: 'Obsidian Black', hex: '#18181B' }],
-    variantOptions: compact
-      ? undefined
-      : sortedVariants.map((v) => ({
-          sku: v.sku,
-          sizeLabel: v.sizeLabel,
-          colorName: v.colorName,
-          colorHex: v.colorHex,
-          material: v.material,
-          price: Math.round((v.sellingPricePaise ?? p.sellingPricePaise + v.priceDeltaPaise) / 100),
-          priceDelta: Math.round(v.priceDeltaPaise / 100),
-          estimatedFilamentG: v.estimatedFilamentG ? Number(v.estimatedFilamentG) : null,
-          estimatedPrintTimeMin: v.estimatedPrintTimeMin ?? null,
-          inStock: p.isAvailable !== false && v.inStock,
-        })),
+    variantOptions: compact ? undefined : policy.variantOptions,
     material: p.baseMaterial,
     customizable: p.isCustomizable,
     customizationHint: p.customizationHint ?? undefined,
-    inStock: p.isAvailable !== false && (p.variants.length === 0 ? true : p.variants.some((v) => v.inStock)),
+    inStock:
+      p.isAvailable !== false &&
+      (policy.variantOptions.length === 0
+        ? true
+        : policy.variantOptions.some((v) => v.inStock)),
     stockCount: p.isAvailable === false
       ? 0
-      : p.variants.length === 0
+      : policy.variantOptions.length === 0
       ? 25
-      : p.variants.reduce((sum, v) => sum + (v.inStock ? v.stockCount : 0), 0),
+      : policy.variantOptions.length * 25,
     deliveryDays: '3–5 business days',
     tags: p.tags,
     sections,
@@ -1087,6 +1095,7 @@ export async function registerCatalogRoutes(
   if (!isTestEnv) {
     catalogCache.attachRedis(options?.redis);
     registerCatalogCache(catalogCache);
+    triggerCatalogSizePricingBackfill(prisma, () => invalidateAllCatalogCaches());
   }
 
   const cachedCompute = async <T>(
@@ -1137,7 +1146,7 @@ export async function registerCatalogRoutes(
 
   app.get('/api/v1/home', async (_request, reply) => {
     reply.header('Cache-Control', 'public, max-age=60, stale-while-revalidate=300');
-    return cachedCompute('home:v6', 300_000, async () => {
+    return cachedCompute('home:v7', 300_000, async () => {
       const categories = await prisma.category.findMany({
         where: { isActive: true, deletedAt: null },
         orderBy: { displayOrder: 'asc' },
@@ -1264,7 +1273,7 @@ export async function registerCatalogRoutes(
     const query = queryProductsSchema.parse(request.query);
     reply.header('Cache-Control', 'public, max-age=45, stale-while-revalidate=180');
 
-    const cacheKey = `products:${JSON.stringify(query)}`;
+    const cacheKey = `products:v2:${JSON.stringify(query)}`;
     return cachedCompute(
       cacheKey,
       120_000,
@@ -1577,7 +1586,7 @@ export async function registerCatalogRoutes(
     const { slugOrId } = z.object({ slugOrId: z.string().min(1) }).parse(request.params);
     reply.header('Cache-Control', 'public, max-age=60, stale-while-revalidate=180');
 
-    return cachedCompute(`product:${slugOrId}`, 60_000, async () => {
+    return cachedCompute(`product:v3:${slugOrId}`, 60_000, async () => {
       const isUuid =
         /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
           slugOrId
@@ -1597,58 +1606,98 @@ export async function registerCatalogRoutes(
         throw new AppError('Product not found', 404, 'PRODUCT_NOT_FOUND');
       }
 
-      const [related, alsoBought, reviews, questions] = await Promise.all([
-        prisma.product.findMany({
-          where: {
-            AND: [
-              publishedWhereClause(),
-              { id: { not: product.id }, categoryId: product.categoryId },
-            ],
-          },
-          take: 4,
-          include: PRODUCT_SERIALIZE_INCLUDE,
-        }),
-        prisma.product.findMany({
-          where: {
-            AND: [
-              publishedWhereClause(),
-              { id: { not: product.id }, isBestseller: true },
-            ],
-          },
-          take: 4,
-          include: PRODUCT_SERIALIZE_INCLUDE,
-        }),
-        isFirestoreEnabledForEnv(options?.env)
-          ? listFirestoreProductReviews(product.id, 50)
-              .then((fsRows): SerializedReviewRow[] =>
-                fsRows.map((r) => ({
-                  id: r.id,
-                  rating: r.rating,
-                  title: r.title,
-                  comment: r.comment,
-                  variantLabel: r.variantLabel,
-                  photoUrls: r.photoUrls ?? [],
-                  helpfulCount: r.helpfulCount ?? 0,
-                  isVerifiedPurchase: r.isVerifiedPurchase,
-                  createdAt: new Date(r.createdAt),
-                  user: { fullName: r.userName },
-                }))
-              )
-              .catch(() => [] as SerializedReviewRow[])
-          : prisma.productReview.findMany({
-              where: { productId: product.id, deletedAt: null },
-              orderBy: [{ helpfulCount: 'desc' }, { createdAt: 'desc' }],
-              take: 50,
-              include: {
-                user: { select: { fullName: true } },
-              },
-            }),
-        prisma.productQuestion.findMany({
-          where: { productId: product.id, isPublished: true },
-          orderBy: [{ helpfulCount: 'desc' }, { createdAt: 'desc' }],
-          take: 30,
-        }),
+      const simProfile = extractSimilarityProfile({
+        name: product.name,
+        tags: product.tags,
+        categorySlug: product.category.slug,
+      });
+      const simKeywordWhere = buildSimilarityKeywordWhere(simProfile);
+
+      const [keywordMatches, sameCategoryMatches, fallbackPopular, reviews, questions] =
+        await Promise.all([
+          simKeywordWhere
+            ? prisma.product.findMany({
+                where: {
+                  AND: [publishedWhereClause(), { id: { not: product.id } }, simKeywordWhere],
+                },
+                orderBy: [{ externalPrintsCount: 'desc' }, { reviewCount: 'desc' }],
+                take: 32,
+                include: PRODUCT_SERIALIZE_INCLUDE,
+              })
+            : Promise.resolve([]),
+          prisma.product.findMany({
+            where: {
+              AND: [
+                publishedWhereClause(),
+                { id: { not: product.id }, categoryId: product.categoryId },
+              ],
+            },
+            orderBy: [{ externalPrintsCount: 'desc' }, { reviewCount: 'desc' }],
+            take: 24,
+            include: PRODUCT_SERIALIZE_INCLUDE,
+          }),
+          prisma.product.findMany({
+            where: {
+              AND: [
+                publishedWhereClause(),
+                { id: { not: product.id } },
+              ],
+            },
+            orderBy: [{ isFeaturedTrending: 'desc' }, { externalPrintsCount: 'desc' }],
+            take: 16,
+            include: PRODUCT_SERIALIZE_INCLUDE,
+          }),
+          isFirestoreEnabledForEnv(options?.env)
+            ? listFirestoreProductReviews(product.id, 50)
+                .then((fsRows): SerializedReviewRow[] =>
+                  fsRows.map((r) => ({
+                    id: r.id,
+                    rating: r.rating,
+                    title: r.title,
+                    comment: r.comment,
+                    variantLabel: r.variantLabel,
+                    photoUrls: r.photoUrls ?? [],
+                    helpfulCount: r.helpfulCount ?? 0,
+                    isVerifiedPurchase: r.isVerifiedPurchase,
+                    createdAt: new Date(r.createdAt),
+                    user: { fullName: r.userName },
+                  }))
+                )
+                .catch(() => [] as SerializedReviewRow[])
+            : prisma.productReview.findMany({
+                where: { productId: product.id, deletedAt: null },
+                orderBy: [{ helpfulCount: 'desc' }, { createdAt: 'desc' }],
+                take: 50,
+                include: {
+                  user: { select: { fullName: true } },
+                },
+              }),
+          prisma.productQuestion.findMany({
+            where: { productId: product.id, isPublished: true },
+            orderBy: [{ helpfulCount: 'desc' }, { createdAt: 'desc' }],
+            take: 30,
+          }),
+        ]);
+
+      const rankedSimilar = rankSimilarCandidates(product, [
+        ...keywordMatches,
+        ...sameCategoryMatches,
+        ...fallbackPopular,
       ]);
+      const related = rankedSimilar.slice(0, 8);
+      const relatedIds = new Set(related.map((p) => p.id));
+      const alsoBoughtPool = [
+        ...sameCategoryMatches.filter((p) => !relatedIds.has(p.id)),
+        ...rankedSimilar.filter((p) => !relatedIds.has(p.id)),
+      ];
+      const alsoBoughtSeen = new Set<string>();
+      const alsoBought = alsoBoughtPool
+        .filter((p) => {
+          if (alsoBoughtSeen.has(p.id)) return false;
+          alsoBoughtSeen.add(p.id);
+          return true;
+        })
+        .slice(0, 8);
 
       return {
         product: serializeFullProduct(product, reviews, questions),
